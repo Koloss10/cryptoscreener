@@ -17,7 +17,7 @@
         const items = sources.map(src => {
             const row = src.rows ? src.rows.find(r => r.symbol === symbol) || null : null;
             const stale = row !== null && src.ageMs !== null && src.ageMs > staleMs;
-            return { ex: src.ex, name: src.name, row, ageMs: src.ageMs, stale, loaded: !!src.rows, error: src.error || '' };
+            return { ex: src.ex, name: src.name, row, ageMs: src.ageMs, stale, loaded: !!src.rows, error: src.error || '', mode: src.mode || '' };
         });
         const fresh = items.filter(i => i.row && !i.stale && i.row.price > 0);
         const med = median(fresh.map(i => i.row.price));

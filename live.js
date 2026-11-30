@@ -33,13 +33,13 @@
     ];
     const SOURCES = {
         binance: { name: 'Binance Futures', columns: BINANCE_COLUMNS, defaultSort: 'vol1h' },
-        okx: { name: 'OKX (знімок раз на 5 хв)', columns: OKX_COLUMNS, defaultSort: 'vol24', snap: true },
-        bitget: { name: 'Bitget (знімок раз на 5 хв)', columns: OKX_COLUMNS, defaultSort: 'vol24', snap: true },
-        gate: { name: 'Gate (знімок раз на 5 хв)', columns: OKX_COLUMNS, defaultSort: 'vol24', snap: true },
-        mexc: { name: 'MEXC (знімок раз на 5 хв)', columns: OKX_COLUMNS, defaultSort: 'vol24', snap: true }
+        okx: { name: 'OKX', columns: OKX_COLUMNS, defaultSort: 'vol24', snap: true },
+        bitget: { name: 'Bitget', columns: OKX_COLUMNS, defaultSort: 'vol24', snap: true },
+        gate: { name: 'Gate', columns: OKX_COLUMNS, defaultSort: 'vol24', snap: true },
+        mexc: { name: 'MEXC (знімок збирача)', columns: OKX_COLUMNS, defaultSort: 'vol24', snap: true }
     };
 
-    const freshSnap = () => ({ rows: [], status: 'connecting', detail: '', ageMs: null });
+    const freshSnap = () => ({ rows: [], status: 'connecting', detail: '', ageMs: null, mode: '' });
     const state = { rules: DEFAULT_RULES.map(r => ({ ...r })), source: 'binance', snaps: { okx: freshSnap(), bitget: freshSnap(), gate: freshSnap(), mexc: freshSnap() }, rows: [], sortKey: 'vol1h', sortDir: 'desc', filters: { minVol1h: 0, minNatr: 0, minSpike: 0, search: '' }, cryptoOnly: true, notice: '', status: 'connecting', detail: '' };
 
     function pct(v) { return (v >= 0 ? '+' : '') + v.toFixed(2) + '%'; }
@@ -148,6 +148,9 @@
         save(); renderRules(); render();
     }
 
+    // «5 год 12 хв», «40 хв»
+    const fmtAge = ms => { const m = Math.max(0, Math.round(ms / 60000)); return m >= 60 ? `${Math.floor(m / 60)} год ${m % 60} хв` : `${m} хв`; };
+
     function renderSource() {
         document.querySelectorAll('#lvSource [data-src]').forEach(b => { b.classList.toggle('lv-on', b.dataset.src === state.source); b.setAttribute('aria-pressed', String(b.dataset.src === state.source)); });
         const okx = isSnap();
@@ -155,9 +158,15 @@
         document.getElementById('lvCryptoOnly').disabled = okx;
         for (const id of ['lvMinNatr', 'lvMinSpike']) document.getElementById(id).disabled = okx;
         const age = isSnap() ? state.snaps[state.source].ageMs : null;
+        const slot = isSnap() ? state.snaps[state.source] : null;
+        const wallsNote = '«Стіна» — найбільша заявка стакана в межах ±3% (лише для топ-30 за обсягом; глибина стакана обмежена біржею, для великих монет це лише біля ціни).';
+        const common = 'Хвилинних метрик, NATR і сплеску тут немає: пошук і мінімальний обсяг працюють. Клік по рядку відкриває графік Binance Futures (якщо такої монети там немає, графік не завантажиться).';
+        const mexcNote = state.source === 'mexc' ? ' Увага: колонка «24г» у MEXC — зміна від початку доби за UTC+8, а не за ковзні 24 години, тож з іншими біржами її порівнювати не можна.' : '';
+        const liveText = `Усі USDT-перпетуали ${state.source.toUpperCase()} (разом із токенізованими акціями, якщо вони є на біржі): дані напряму з публічного API біржі, оновлення раз на 10 с. Стін стакана й${state.source === 'okx' ? ' фандингу' : ''} в цьому режимі немає${state.source === 'okx' ? ' (OKX не віддає його в тікерах)' : ''}. `;
+        const snapText = `Усі USDT-перпетуали ${state.source.toUpperCase()} (разом із токенізованими акціями, якщо вони є на біржі) зі знімка, який збирач на GitHub Actions оновлює нерегулярно${slot && slot.ageMs !== null ? ` (зараз знімку ${fmtAge(slot.ageMs)})` : ''}. ${wallsNote} `;
         document.getElementById('lvNote').textContent = okx
-            ? `Усі USDT-перпетуали ${state.source.toUpperCase()} (разом із токенізованими акціями, якщо вони є на біржі) зі знімка, який збирач на GitHub Actions оновлює раз на 5 хв${age === null ? '' : ` (зараз знімку ${Math.max(0, Math.round(age / 60000))} хв)`}. «Стіна» — найбільша заявка стакана в межах ±3% (лише для топ-30 за обсягом; глибина стакана обмежена біржею, для великих монет це лише біля ціни). Хвилинних метрик, NATR і сплеску тут немає: пошук і мінімальний обсяг працюють. Клік по рядку відкриває графік Binance Futures (якщо такої монети там немає, графік не завантажиться).${state.source === 'mexc' ? ' Увага: колонка «24г» у MEXC — зміна від початку доби за UTC+8, а не за ковзні 24 години, тож з іншими біржами її порівнювати не можна.' : ''} Це аналітика, а не рекомендація.`
-            : "Топ-40 USDT-ф'ючерсів за обсягом. Дані Binance Futures по WebSocket, метрики оновлюються раз на 2 с. Підсвітка — за правилами над таблицею. Клік по рядку відкриває графік. Це аналітика, а не рекомендація.";
+            ? (slot && slot.mode === 'live' ? liveText : snapText) + common + mexcNote + ' Це аналітика, а не рекомендація.'
+        : "Топ-40 USDT-ф'ючерсів за обсягом. Дані Binance Futures по WebSocket, метрики оновлюються раз на 2 с. Підсвітка — за правилами над таблицею. Клік по рядку відкриває графік. Це аналітика, а не рекомендація.";
     }
 
     let snapFeed = null;                  // опитуємо знімок лише активної біржі
@@ -167,7 +176,8 @@
         const slot = state.snaps[ex];
         snapFeed = window.OkxSource.createExchangeFeed({
             ex, fetchImpl: (u, o) => fetch(u, o), now: () => Date.now(),
-            onRows: (rows, ageMs) => { slot.rows = rows; slot.ageMs = ageMs; render(); },
+            live: window.ExchangeLive.createLive(ex, (u, o) => fetch(u, o)),        // OKX, Bitget, Gate напряму з браузера; MEXC (без CORS) — лише знімок
+            onRows: (rows, ageMs, mode) => { slot.rows = rows; slot.ageMs = ageMs; slot.mode = mode; render(); },
             onStatus: (s, detail) => { slot.status = s; slot.detail = s === 'live' ? '' : detail; render(); }
         });
         snapFeed.start();

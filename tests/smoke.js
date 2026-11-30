@@ -195,6 +195,7 @@ async function run(name, fn, browser) {
             return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
         });
         await page.route('**/api/v3/**', r => r.abort());
+        await page.route(/\/\/(www\.okx\.com|api\.bitget\.com|api\.gateio\.ws|contract\.mexc\.com)\//, r => r.abort());      // пряме читання бірж: за замовчуванням недоступне
         await page.goto(PAGE); await page.waitForTimeout(500);
         // сокет відкрито й пішли перші дані (порожній масив markPrice) → «Наживо»
         await page.evaluate(() => {
@@ -1209,6 +1210,71 @@ async function run(name, fn, browser) {
         await page.click('#sgNotify'); await page.waitForTimeout(100);
         assert.equal(await page.isChecked('#sgNotify'), false);                                    // дозволу немає — перемикач сам повертається
         assert.match(await page.textContent('#sgPerm'), /заблоковано/);
+    }, browser);
+
+    // --- пряме читання OKX / Bitget / Gate з браузера (відповіді підроблено) ---
+    const okxLive = { tickers: { code: '0', data: [
+        { instId: 'BTC-USDT-SWAP', last: '60000', open24h: '57000', volCcy24h: '1000' },
+        { instId: 'SOL-USDT-SWAP', last: '150', open24h: '150', volCcy24h: '100' }] },
+        oi: { code: '0', data: [{ instId: 'BTC-USDT-SWAP', oiUsd: '1800000000' }] } };
+    async function liveExSetup(page, { snap, withMexc = false } = {}) {
+        const hits = await okxSetup(page, snap ? { snap } : undefined);
+        hits.live = { okx: 0, bitget: 0, gate: 0, mexc: 0 };
+        const ok = body => ({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
+        await page.route('**/www.okx.com/api/v5/market/tickers**', r => { hits.live.okx++; return r.fulfill(ok(okxLive.tickers)); });
+        await page.route('**/www.okx.com/api/v5/public/open-interest**', r => r.fulfill(ok(okxLive.oi)));
+        await page.route('**/api.bitget.com/**', r => { hits.live.bitget++; return r.fulfill(ok({ code: '00000', data: [{ symbol: 'BTCUSDT', lastPr: '61000', change24h: '0.02', usdtVolume: '4e9', holdingAmount: '1000', fundingRate: '0.0001', deliveryTime: null }] })); });
+        await page.route('**/api.gateio.ws/**', r => { hits.live.gate++; return r.fulfill(ok([{ contract: 'BTC_USDT', last: '60500', change_percentage: '1.5', volume_24h_quote: '5e9', funding_rate: '-0.0002', total_size: '100000', mark_price: '60500', quanto_multiplier: '0.0001' }])); });
+        await page.route('**/contract.mexc.com/**', r => { hits.live.mexc++; return r.abort(); });
+        return hits;
+    }
+
+    await run('live exchange: OKX is read directly (no snapshot request), shown as live with its own note', async page => {
+        const hits = await liveExSetup(page);
+        await page.click('#lvSource [data-src="okx"]'); await page.waitForTimeout(600);
+        assert.equal(await page.locator('#lvBody tr[data-sym]').count(), 2);
+        assert.match(await page.$eval('#lvBody tr[data-sym="BTCUSDT"]', tr => tr.textContent.replace(/\s+/g, ' ')), /60,?000.*\+5\.26%/);
+        assert.equal(await page.textContent('#lvStatus'), 'Наживо');
+        assert.match(await page.textContent('#lvNote'), /напряму з публічного API біржі/);
+        assert.equal(hits.live.okx, 1);
+        assert.equal(hits.by.okx, undefined);                                              // файл збирача не запитували
+        assert.equal(await page.isDisabled('#lvMinNatr'), true);
+    }, browser);
+
+    await run('live exchange: Bitget and Gate are read directly too; MEXC never gets a direct request (no CORS)', async page => {
+        const hits = await liveExSetup(page);
+        await page.click('#lvSource [data-src="bitget"]'); await page.waitForTimeout(500);
+        assert.match(await page.$eval('#lvBody tr[data-sym="BTCUSDT"]', tr => tr.textContent.replace(/\s+/g, ' ')), /61,?000/);
+        await page.click('#lvSource [data-src="gate"]'); await page.waitForTimeout(500);
+        assert.match(await page.$eval('#lvBody tr[data-sym="BTCUSDT"]', tr => tr.textContent.replace(/\s+/g, ' ')), /60,?500/);
+        await page.click('#lvSource [data-src="mexc"]'); await page.waitForTimeout(500);
+        assert.equal(hits.live.mexc, 0);
+        assert.equal(hits.by.mexc, 1);                                                      // лише знімок
+        assert.match(await page.textContent('#lvNote'), /зі знімка/);
+        assert.equal(hits.by.bitget, undefined); assert.equal(hits.by.gate, undefined);
+    }, browser);
+
+    await run('live exchange: when the direct read fails the snapshot is shown and the reason is named', async page => {
+        await okxSetup(page, { snap: okxSnap(5 * 3600000) });                              // знімок старий, 5 год
+        await page.route('**/www.okx.com/**', r => r.fulfill({ status: 403, body: 'blocked' }));
+        await page.click('#lvSource [data-src="okx"]'); await page.waitForTimeout(600);
+        assert.notEqual(await page.textContent('#lvStatus'), 'Наживо');
+        const detail = await page.textContent('#lvDetail');
+        assert.match(detail, /застаріли на 5 год/);
+        assert.match(detail, /Пряме читання API біржі не вдалось \(HTTP 403\)/);
+        assert.equal(await page.locator('#lvBody tr[data-sym]').count(), 3);                // рядки зі знімка все одно показано
+        assert.match(await page.textContent('#lvNote'), /зі знімка/);
+    }, browser);
+
+    await run('live exchange: the comparison tab shows live rows as «наживо» and MEXC from the snapshot with its age', async page => {
+        await liveExSetup(page);
+        await page.evaluate(() => window.openTab('cmp', document.getElementById('nav-cmp')));
+        await page.waitForTimeout(800);
+        assert.match(await cmpRow(page, 'okx'), /наживо/);
+        assert.match(await cmpRow(page, 'bitget'), /\$61,?000/);
+        assert.match(await cmpRow(page, 'gate'), /наживо/);
+        assert.doesNotMatch(await cmpRow(page, 'mexc'), /наживо/);
+        assert.match(await cmpRow(page, 'mexc'), /хв/);
     }, browser);
 
     await run('TradingView script is not loaded with the page, only on demand', async page => {

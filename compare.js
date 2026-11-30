@@ -17,6 +17,8 @@
     const pct = (v, d = 2) => (v === null || v === undefined ? '—' : (v >= 0 ? '+' : '') + v.toFixed(d) + '%');
     const tone = v => (v > 0 ? 'lv-up' : v < 0 ? 'lv-dn' : '');
 
+    const fmtAge = ms => { const m = Math.max(0, Math.round(ms / 60000)); return m >= 60 ? `${Math.floor(m / 60)} год ${m % 60} хв` : `${m} хв`; };
+
     function load() {
         try { const s = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); if (s && SYMBOL_RE.test(s.symbol)) state.symbol = s.symbol; }
         catch (e) { /* сховище недоступне — лишаємо значення за замовчуванням */ }
@@ -29,7 +31,7 @@
         for (const ex of EXCHANGES) {
             const s = state.slots[ex] || {};
             // вік рахуємо при кожному малюванні: якщо оновлення збоїть, знімок чесно «старіє» на екрані
-            list.push({ ex, name: NAMES[ex], rows: s.rows || null, ageMs: s.at === undefined ? null : Date.now() - s.at, error: s.error || '' });
+            list.push({ ex, name: NAMES[ex], rows: s.rows || null, ageMs: s.at === undefined ? null : Date.now() - s.at, error: s.error || '', mode: s.mode || '' });
         }
         return list;
     }
@@ -38,7 +40,7 @@
         if (!i.loaded) return `<td colspan="8" class="lv-mu">${i.error ? esc(i.error) : 'Завантаження…'}</td>`;
         if (!i.row) return `<td colspan="8" class="lv-mu">${i.ex === 'binance' ? 'немає серед топ-40 за обсягом (Binance Futures)' : 'монети немає на цій біржі'}</td>`;
         const r = i.row;
-        const age = i.ex === 'binance' ? 'наживо' : `${Math.max(0, Math.round(i.ageMs / 60000))} хв${i.stale ? ' (застарілі)' : ''}`;
+        const age = i.ex === 'binance' || i.mode === 'live' ? 'наживо' : `${fmtAge(i.ageMs)}${i.stale ? ' (застарілі)' : ''}`;
         const fund = r.funding === null || r.funding === undefined ? '—' : (r.funding * 100).toFixed(4) + '%';
         const wall = r.wallUsd === null || r.wallUsd === undefined ? '—' : usd(r.wallUsd) + ' (' + pct(r.wallDist) + ')';
         return `<td>$${esc(window.fmt(r.price))}</td><td><span class="${tone(i.dev)}">${i.dev === null ? '—' : esc(pct(i.dev))}</span></td>`
@@ -75,7 +77,8 @@
             state.slots[ex] = state.slots[ex] || {};
             const feed = window.OkxSource.createExchangeFeed({
                 ex, fetchImpl: (u, o) => fetch(u, o), now: () => Date.now(),
-                onRows: (rows, ageMs) => { Object.assign(state.slots[ex], { rows, at: Date.now() - ageMs, error: '' }); render(); },
+                live: window.ExchangeLive.createLive(ex, (u, o) => fetch(u, o)),
+                onRows: (rows, ageMs, mode) => { Object.assign(state.slots[ex], { rows, at: Date.now() - ageMs, error: '', mode }); render(); },
                 onStatus: (s, detail) => { if (s === 'error') { state.slots[ex].error = detail; render(); } }
             });
             feed.start();
