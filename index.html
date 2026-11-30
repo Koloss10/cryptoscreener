@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://s3.tradingview.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://www.okx.com https://api.bitget.com https://api.gateio.ws https://fapi.binance.com wss://fstream.binance.com https://api.binance.com https://data-api.binance.vision https://ozffbhmfyoerdiosbfqq.supabase.co https://raw.githubusercontent.com https://api.telegram.org; frame-src https://*.tradingview.com; object-src 'none'; base-uri 'none'; form-action 'self'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://s3.tradingview.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://www.okx.com https://api.bitget.com https://api.gateio.ws https://fapi.binance.com wss://fstream.binance.com https://api.binance.com https://data-api.binance.vision https://ozffbhmfyoerdiosbfqq.supabase.co https://raw.githubusercontent.com https://api.telegram.org; frame-src https://*.tradingview.com; object-src 'none'; base-uri 'none'; form-action 'self'">
     <title>CryptoScreener — скринер криптовалют</title>
     <meta name="description" content="Скринер ф'ючерсів, плотності в стакані, формації, порівняння бірж, симулятор Veles і торгівля на Demo/Testnet.">
     <meta name="theme-color" content="#0B0D12">
@@ -41,15 +41,15 @@
         </div>
 
         <div class="flex flex-wrap items-center justify-between gap-2">
-            <select id="coinSelect" onchange="window.changeSymbol(this.value)" class="bg-[#1a202c] text-white font-bold text-xs px-3 py-2 rounded-lg border border-slate-700 outline-none"></select>
+            <select id="coinSelect" data-onchange="window.changeSymbol(this.value)" class="bg-[#1a202c] text-white font-bold text-xs px-3 py-2 rounded-lg border border-slate-700 outline-none"></select>
 
             <div class="flex flex-wrap bg-[#1a202c] p-1 rounded-lg border border-slate-700 gap-0.5">
-                <button onclick="window.changeTF('15m','15',this)" class="tf-b px-2 py-1 rounded text-xs font-bold text-slate-400">15m</button>
-                <button onclick="window.changeTF('1h','60',this)" class="tf-b px-2 py-1 rounded text-xs font-bold gold-btn">1H</button>
-                <button onclick="window.changeTF('4h','240',this)" class="tf-b px-2 py-1 rounded text-xs font-bold text-slate-400">4H</button>
-                <button onclick="window.changeTF('1d','D',this)" class="tf-b px-2 py-1 rounded text-xs font-bold text-slate-400">1D</button>
-                <button onclick="window.changeTF('1w','W',this)" class="tf-b px-2 py-1 rounded text-xs font-bold text-slate-400">1W</button>
-                <button onclick="window.changeTF('1M','M',this)" class="tf-b px-2 py-1 rounded text-xs font-bold text-slate-400">1M</button>
+                <button data-onclick="window.changeTF('15m','15',this)" class="tf-b px-2 py-1 rounded text-xs font-bold text-slate-400">15m</button>
+                <button data-onclick="window.changeTF('1h','60',this)" class="tf-b px-2 py-1 rounded text-xs font-bold gold-btn">1H</button>
+                <button data-onclick="window.changeTF('4h','240',this)" class="tf-b px-2 py-1 rounded text-xs font-bold text-slate-400">4H</button>
+                <button data-onclick="window.changeTF('1d','D',this)" class="tf-b px-2 py-1 rounded text-xs font-bold text-slate-400">1D</button>
+                <button data-onclick="window.changeTF('1w','W',this)" class="tf-b px-2 py-1 rounded text-xs font-bold text-slate-400">1W</button>
+                <button data-onclick="window.changeTF('1M','M',this)" class="tf-b px-2 py-1 rounded text-xs font-bold text-slate-400">1M</button>
             </div>
 
             <div class="flex items-center gap-1.5">
@@ -58,7 +58,7 @@
                 <span id="activeBotHeaderBadge" class="hidden px-2.5 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold animate-pulse">
                     🤖 Бот Активний
                 </span>
-                <button onclick="window.downloadAppFile()" class="gold-btn px-3 py-2 rounded-lg text-xs flex items-center gap-1 shadow-md active:scale-95 transition">
+                <button data-onclick="window.downloadAppFile()" class="gold-btn px-3 py-2 rounded-lg text-xs flex items-center gap-1 shadow-md active:scale-95 transition">
                     <span>📥 Скачати .html</span>
                 </button>
             </div>
@@ -67,19 +67,19 @@
 
     <!-- НАВІГАЦІЯ ВКЛАДОК (11 РОЗДІЛІВ) -->
     <nav class="grid grid-cols-3 gap-1.5 mb-2.5 bg-[#131722] p-1.5 rounded-xl border border-[#1e2433]">
-        <button id="nav-live" onclick="window.openTab('live',this)" class="t-btn gold-btn py-1.5 px-2 rounded-lg text-xs">📡 Скринер</button>
-        <button id="nav-dens" onclick="window.openTab('dens',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🧱 Плотності</button>
-        <button id="nav-form" onclick="window.openTab('form',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🎯 Формації</button>
-        <button id="nav-sig" onclick="window.openTab('sig',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🔔 Сигнали</button>
-        <button id="nav-cmp" onclick="window.openTab('cmp',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">⚖️ Порівняння</button>
-        <button id="nav-trade" onclick="window.openTab('trade',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">💼 Торгівля</button>
-        <button id="nav-terminal" onclick="window.openTab('terminal',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">📈 Термінал</button>
-        <button id="nav-velesbot" onclick="window.openTab('velesbot',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-emerald-400 border border-emerald-500/30">🤖 Veles-Бот (симуляція)</button>
-        <button id="nav-backtest" onclick="window.openTab('backtest',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-amber-300">🧪 Veles Бектест</button>
-        <button id="nav-screener" onclick="window.openTab('screener',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🔍 Сигнали</button>
-        <button id="nav-multi" onclick="window.openTab('multi',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🎛️ Мульти (10)</button>
-        <button id="nav-alerts" onclick="window.openTab('alerts',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🔔 Алерти</button>
-        <button id="nav-wiki" onclick="window.openTab('wiki',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">📚 Вікі</button>
+        <button id="nav-live" data-onclick="window.openTab('live',this)" class="t-btn gold-btn py-1.5 px-2 rounded-lg text-xs">📡 Скринер</button>
+        <button id="nav-dens" data-onclick="window.openTab('dens',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🧱 Плотності</button>
+        <button id="nav-form" data-onclick="window.openTab('form',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🎯 Формації</button>
+        <button id="nav-sig" data-onclick="window.openTab('sig',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🔔 Сигнали</button>
+        <button id="nav-cmp" data-onclick="window.openTab('cmp',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">⚖️ Порівняння</button>
+        <button id="nav-trade" data-onclick="window.openTab('trade',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">💼 Торгівля</button>
+        <button id="nav-terminal" data-onclick="window.openTab('terminal',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">📈 Термінал</button>
+        <button id="nav-velesbot" data-onclick="window.openTab('velesbot',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-emerald-400 border border-emerald-500/30">🤖 Veles-Бот (симуляція)</button>
+        <button id="nav-backtest" data-onclick="window.openTab('backtest',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-amber-300">🧪 Veles Бектест</button>
+        <button id="nav-screener" data-onclick="window.openTab('screener',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🔍 Сигнали</button>
+        <button id="nav-multi" data-onclick="window.openTab('multi',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🎛️ Мульти (10)</button>
+        <button id="nav-alerts" data-onclick="window.openTab('alerts',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🔔 Алерти</button>
+        <button id="nav-wiki" data-onclick="window.openTab('wiki',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">📚 Вікі</button>
     </nav>
 
     <!-- =========================================================================
@@ -245,29 +245,29 @@
                 <p id="hotkeyHint" class="lv-note" style="margin:0 0 6px"><b>Клавіші:</b> Пробіл або ↓ — наступна монета, ↑ — попередня, Alt+1…6 — таймфрейм (15m…1M), Shift+D — плотності. Не працюють, поки курсор у полі введення.</p>
                 <div id="chartPanel" class="panel p-2.5 flex flex-col">
                     <div class="grid grid-cols-2 gap-1 bg-[#0b0e14] p-1 rounded-lg border border-slate-800 mb-2">
-                        <button id="btnModeCanvas" onclick="window.switchChartEngine('canvas')" class="gold-btn py-1.5 rounded text-xs">⚡ Графік (MTF + SMC + Сітка Veles)</button>
-                        <button id="btnModeTV" onclick="window.switchChartEngine('tv')" class="py-1.5 rounded text-xs font-bold text-slate-400">📊 TradingView Термінал</button>
+                        <button id="btnModeCanvas" data-onclick="window.switchChartEngine('canvas')" class="gold-btn py-1.5 rounded text-xs">⚡ Графік (MTF + SMC + Сітка Veles)</button>
+                        <button id="btnModeTV" data-onclick="window.switchChartEngine('tv')" class="py-1.5 rounded text-xs font-bold text-slate-400">📊 TradingView Термінал</button>
                     </div>
 
                     <div id="layerBar" class="flex flex-wrap gap-1.5 mb-2">
-                        <button onclick="window.toggleLayer('dens',this)" class="layer-on px-2 py-1 rounded border border-slate-700 text-[11px] font-bold">🧱 Плотності</button>
-                        <button onclick="window.toggleLayer('mtf',this)" class="layer-on px-2 py-1 rounded border border-slate-700 text-[11px] font-bold">🎯 MTF Зони</button>
-                        <button onclick="window.toggleLayer('fib',this)" class="layer-on px-2 py-1 rounded border border-slate-700 text-[11px] font-bold">🌀 Фібоначчі</button>
-                        <button onclick="window.toggleLayer('smc',this)" class="layer-on px-2 py-1 rounded border border-slate-700 text-[11px] font-bold">🧠 SMC (OB/FVG)</button>
-                        <button onclick="window.toggleLayer('pat',this)" class="layer-on px-2 py-1 rounded border border-slate-700 text-[11px] font-bold">📐 Фігури ТА</button>
-                        <button onclick="window.toggleLayer('can',this)" class="layer-on px-2 py-1 rounded border border-slate-700 text-[11px] font-bold">🕯️ Свічки</button>
-                        <button onclick="window.toggleLayer('vpvr',this)" class="layer-on px-2 py-1 rounded border border-slate-700 text-[11px] font-bold">📊 VPVR + POC</button>
-                        <button onclick="window.toggleLayer('liq',this)" class="layer-on px-2 py-1 rounded border border-slate-700 text-[11px] font-bold">🧲 Ліквідації</button>
-                        <button onclick="window.toggleLayer('botgrid',this)" id="btnLayerBotGrid" class="layer-on px-2 py-1 rounded border border-slate-700 text-[11px] font-bold">🤖 Сітка Veles-Бота</button>
+                        <button data-onclick="window.toggleLayer('dens',this)" class="layer-on px-2 py-1 rounded border border-slate-700 text-[11px] font-bold">🧱 Плотності</button>
+                        <button data-onclick="window.toggleLayer('mtf',this)" class="layer-on px-2 py-1 rounded border border-slate-700 text-[11px] font-bold">🎯 MTF Зони</button>
+                        <button data-onclick="window.toggleLayer('fib',this)" class="layer-on px-2 py-1 rounded border border-slate-700 text-[11px] font-bold">🌀 Фібоначчі</button>
+                        <button data-onclick="window.toggleLayer('smc',this)" class="layer-on px-2 py-1 rounded border border-slate-700 text-[11px] font-bold">🧠 SMC (OB/FVG)</button>
+                        <button data-onclick="window.toggleLayer('pat',this)" class="layer-on px-2 py-1 rounded border border-slate-700 text-[11px] font-bold">📐 Фігури ТА</button>
+                        <button data-onclick="window.toggleLayer('can',this)" class="layer-on px-2 py-1 rounded border border-slate-700 text-[11px] font-bold">🕯️ Свічки</button>
+                        <button data-onclick="window.toggleLayer('vpvr',this)" class="layer-on px-2 py-1 rounded border border-slate-700 text-[11px] font-bold">📊 VPVR + POC</button>
+                        <button data-onclick="window.toggleLayer('liq',this)" class="layer-on px-2 py-1 rounded border border-slate-700 text-[11px] font-bold">🧲 Ліквідації</button>
+                        <button data-onclick="window.toggleLayer('botgrid',this)" id="btnLayerBotGrid" class="layer-on px-2 py-1 rounded border border-slate-700 text-[11px] font-bold">🤖 Сітка Veles-Бота</button>
                     </div>
 
                     <div class="flex items-center justify-between gap-2 mb-2">
                         <span class="text-[11px] text-amber-400/90 font-semibold">👆 Тягніть графік вліво/вправо або використовуйте зум</span>
                         <div class="flex items-center gap-1">
-                            <button onclick="window.zoomChart(10)" class="px-2.5 py-1 rounded bg-[#1e2433] text-white font-bold text-xs">+</button>
-                            <button onclick="window.zoomChart(-10)" class="px-2.5 py-1 rounded bg-[#1e2433] text-white font-bold text-xs">−</button>
-                            <button onclick="window.resetChartZoom()" class="px-2.5 py-1 rounded bg-[#1e2433] text-slate-300 font-bold text-xs">Скинути</button>
-                            <button onclick="window.toggleFS()" class="px-2.5 py-1 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 font-bold text-xs">⛶ Екран</button>
+                            <button data-onclick="window.zoomChart(10)" class="px-2.5 py-1 rounded bg-[#1e2433] text-white font-bold text-xs">+</button>
+                            <button data-onclick="window.zoomChart(-10)" class="px-2.5 py-1 rounded bg-[#1e2433] text-white font-bold text-xs">−</button>
+                            <button data-onclick="window.resetChartZoom()" class="px-2.5 py-1 rounded bg-[#1e2433] text-slate-300 font-bold text-xs">Скинути</button>
+                            <button data-onclick="window.toggleFS()" class="px-2.5 py-1 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 font-bold text-xs">⛶ Екран</button>
                         </div>
                     </div>
 
@@ -358,23 +358,23 @@
 
                     <!-- Вибір біржі (Топ-10) -->
                     <div class="grid grid-cols-2 sm:grid-cols-5 gap-1.5" id="exchangeSelectorGrid">
-                        <button onclick="window.selectExchange('Binance',this)" class="ex-btn gold-btn py-1.5 px-2 rounded-lg text-xs">1. Binance</button>
-                        <button onclick="window.selectExchange('Bybit',this)" class="ex-btn bg-[#1a202c] text-slate-300 py-1.5 px-2 rounded-lg text-xs font-bold">2. Bybit</button>
-                        <button onclick="window.selectExchange('OKX',this)" class="ex-btn bg-[#1a202c] text-slate-300 py-1.5 px-2 rounded-lg text-xs font-bold">3. OKX</button>
-                        <button onclick="window.selectExchange('Bitget',this)" class="ex-btn bg-[#1a202c] text-slate-300 py-1.5 px-2 rounded-lg text-xs font-bold">4. Bitget</button>
-                        <button onclick="window.selectExchange('BingX',this)" class="ex-btn bg-[#1a202c] text-slate-300 py-1.5 px-2 rounded-lg text-xs font-bold">5. BingX</button>
-                        <button onclick="window.selectExchange('Gate.io',this)" class="ex-btn bg-[#1a202c] text-slate-300 py-1.5 px-2 rounded-lg text-xs font-bold">6. Gate.io</button>
-                        <button onclick="window.selectExchange('KuCoin',this)" class="ex-btn bg-[#1a202c] text-slate-300 py-1.5 px-2 rounded-lg text-xs font-bold">7. KuCoin</button>
-                        <button onclick="window.selectExchange('MEXC',this)" class="ex-btn bg-[#1a202c] text-slate-300 py-1.5 px-2 rounded-lg text-xs font-bold">8. MEXC</button>
-                        <button onclick="window.selectExchange('HTX',this)" class="ex-btn bg-[#1a202c] text-slate-300 py-1.5 px-2 rounded-lg text-xs font-bold">9. HTX</button>
-                        <button onclick="window.selectExchange('Kraken',this)" class="ex-btn bg-[#1a202c] text-slate-300 py-1.5 px-2 rounded-lg text-xs font-bold">10. Kraken</button>
+                        <button data-onclick="window.selectExchange('Binance',this)" class="ex-btn gold-btn py-1.5 px-2 rounded-lg text-xs">1. Binance</button>
+                        <button data-onclick="window.selectExchange('Bybit',this)" class="ex-btn bg-[#1a202c] text-slate-300 py-1.5 px-2 rounded-lg text-xs font-bold">2. Bybit</button>
+                        <button data-onclick="window.selectExchange('OKX',this)" class="ex-btn bg-[#1a202c] text-slate-300 py-1.5 px-2 rounded-lg text-xs font-bold">3. OKX</button>
+                        <button data-onclick="window.selectExchange('Bitget',this)" class="ex-btn bg-[#1a202c] text-slate-300 py-1.5 px-2 rounded-lg text-xs font-bold">4. Bitget</button>
+                        <button data-onclick="window.selectExchange('BingX',this)" class="ex-btn bg-[#1a202c] text-slate-300 py-1.5 px-2 rounded-lg text-xs font-bold">5. BingX</button>
+                        <button data-onclick="window.selectExchange('Gate.io',this)" class="ex-btn bg-[#1a202c] text-slate-300 py-1.5 px-2 rounded-lg text-xs font-bold">6. Gate.io</button>
+                        <button data-onclick="window.selectExchange('KuCoin',this)" class="ex-btn bg-[#1a202c] text-slate-300 py-1.5 px-2 rounded-lg text-xs font-bold">7. KuCoin</button>
+                        <button data-onclick="window.selectExchange('MEXC',this)" class="ex-btn bg-[#1a202c] text-slate-300 py-1.5 px-2 rounded-lg text-xs font-bold">8. MEXC</button>
+                        <button data-onclick="window.selectExchange('HTX',this)" class="ex-btn bg-[#1a202c] text-slate-300 py-1.5 px-2 rounded-lg text-xs font-bold">9. HTX</button>
+                        <button data-onclick="window.selectExchange('Kraken',this)" class="ex-btn bg-[#1a202c] text-slate-300 py-1.5 px-2 rounded-lg text-xs font-bold">10. Kraken</button>
                     </div>
 
                     <!-- Ринок та комісія -->
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 bg-[#0b0e14] p-3 rounded-xl border border-slate-800">
                         <div>
                             <label class="text-[10px] text-slate-400 font-bold block mb-1">Комісія біржі (%)</label>
-                            <input type="number" id="botExchangeFee" value="0.05" step="0.01" onchange="window.updateBotGridPreview()" class="w-full bg-[#131722] text-white text-xs font-bold p-2 rounded border border-slate-700">
+                            <input type="number" id="botExchangeFee" value="0.05" step="0.01" data-onchange="window.updateBotGridPreview()" class="w-full bg-[#131722] text-white text-xs font-bold p-2 rounded border border-slate-700">
                         </div>
                     </div>
 
@@ -392,9 +392,9 @@
                         </div>
                         <!-- Шаблони режимів Veles -->
                         <div class="flex flex-wrap gap-1">
-                            <button onclick="window.applyVelesTemplate('conservative')" class="px-2 py-1 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold">🛡️ Консервативний</button>
-                            <button onclick="window.applyVelesTemplate('moderate')" class="px-2 py-1 rounded bg-blue-500/15 border border-blue-500/40 text-blue-300 text-[10px] font-bold">⚖️ Помірний</button>
-                            <button onclick="window.applyVelesTemplate('aggressive')" class="px-2 py-1 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[10px] font-bold">🔥 Агресивний</button>
+                            <button data-onclick="window.applyVelesTemplate('conservative')" class="px-2 py-1 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold">🛡️ Консервативний</button>
+                            <button data-onclick="window.applyVelesTemplate('moderate')" class="px-2 py-1 rounded bg-blue-500/15 border border-blue-500/40 text-blue-300 text-[10px] font-bold">⚖️ Помірний</button>
+                            <button data-onclick="window.applyVelesTemplate('aggressive')" class="px-2 py-1 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[10px] font-bold">🔥 Агресивний</button>
                         </div>
                     </div>
 
@@ -402,44 +402,44 @@
                     <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 bg-[#0b0e14] p-3 rounded-xl border border-slate-800">
                         <div>
                             <label class="text-[10px] text-slate-400 font-bold block mb-1">Алгоритм Veles</label>
-                            <select id="vBotAlgo" onchange="window.updateBotGridPreview()" class="w-full bg-[#131722] text-emerald-400 text-xs font-extrabold p-2 rounded border border-slate-700">
+                            <select id="vBotAlgo" data-onchange="window.updateBotGridPreview()" class="w-full bg-[#131722] text-emerald-400 text-xs font-extrabold p-2 rounded border border-slate-700">
                                 <option value="LONG">🟢 LONG (Купівля)</option>
                                 <option value="SHORT">🔴 SHORT (Продаж)</option>
                             </select>
                         </div>
                         <div>
                             <label class="text-[10px] text-slate-400 font-bold block mb-1">Депозит Бота ($ USDT)</label>
-                            <input type="number" id="vBotDeposit" value="500" step="50" min="10" onchange="window.updateBotGridPreview()" class="w-full bg-[#131722] text-white text-xs font-bold p-2 rounded border border-slate-700">
+                            <input type="number" id="vBotDeposit" value="500" step="50" min="10" data-onchange="window.updateBotGridPreview()" class="w-full bg-[#131722] text-white text-xs font-bold p-2 rounded border border-slate-700">
                         </div>
                         <div>
                             <label class="text-[10px] text-slate-400 font-bold block mb-1">Кредитне плече (x)</label>
-                            <input type="number" id="vBotLeverage" value="10" step="1" min="1" max="50" onchange="window.updateBotGridPreview()" class="w-full bg-[#131722] text-amber-400 text-xs font-bold p-2 rounded border border-slate-700">
+                            <input type="number" id="vBotLeverage" value="10" step="1" min="1" max="50" data-onchange="window.updateBotGridPreview()" class="w-full bg-[#131722] text-amber-400 text-xs font-bold p-2 rounded border border-slate-700">
                         </div>
                         <div>
                             <label class="text-[10px] text-slate-400 font-bold block mb-1">Відступ 1-го ордера (%)</label>
-                            <input type="number" id="vBotIndent" value="0.0" step="0.1" min="0" onchange="window.updateBotGridPreview()" class="w-full bg-[#131722] text-white text-xs font-bold p-2 rounded border border-slate-700" title="0% = Вхід за ринком (Market)">
+                            <input type="number" id="vBotIndent" value="0.0" step="0.1" min="0" data-onchange="window.updateBotGridPreview()" class="w-full bg-[#131722] text-white text-xs font-bold p-2 rounded border border-slate-700" title="0% = Вхід за ринком (Market)">
                         </div>
 
                         <div>
                             <label class="text-[10px] text-slate-400 font-bold block mb-1">Перекриття ціни (Overlap %)</label>
-                            <input type="number" id="vBotOverlap" value="20" step="1" min="1" max="80" onchange="window.updateBotGridPreview()" class="w-full bg-[#131722] text-cyan-400 text-xs font-bold p-2 rounded border border-slate-700">
+                            <input type="number" id="vBotOverlap" value="20" step="1" min="1" max="80" data-onchange="window.updateBotGridPreview()" class="w-full bg-[#131722] text-cyan-400 text-xs font-bold p-2 rounded border border-slate-700">
                         </div>
                         <div>
                             <label class="text-[10px] text-slate-400 font-bold block mb-1">Ордерів у сітці (1–12)</label>
-                            <input type="number" id="vBotOrders" value="5" step="1" min="1" max="12" onchange="window.updateBotGridPreview()" class="w-full bg-[#131722] text-white text-xs font-bold p-2 rounded border border-slate-700">
+                            <input type="number" id="vBotOrders" value="5" step="1" min="1" max="12" data-onchange="window.updateBotGridPreview()" class="w-full bg-[#131722] text-white text-xs font-bold p-2 rounded border border-slate-700">
                         </div>
                         <div>
                             <label class="text-[10px] text-slate-400 font-bold block mb-1">Мартингейл (% обсягу)</label>
-                            <input type="number" id="vBotMartingale" value="15" step="5" min="0" max="100" onchange="window.updateBotGridPreview()" class="w-full bg-[#131722] text-purple-400 text-xs font-bold p-2 rounded border border-slate-700">
+                            <input type="number" id="vBotMartingale" value="15" step="5" min="0" max="100" data-onchange="window.updateBotGridPreview()" class="w-full bg-[#131722] text-purple-400 text-xs font-bold p-2 rounded border border-slate-700">
                         </div>
                         <div>
                             <label class="text-[10px] text-slate-400 font-bold block mb-1">Логарифм цін (0.5–2.0)</label>
-                            <input type="number" id="vBotLog" value="1.1" step="0.1" min="0.5" max="2.0" onchange="window.updateBotGridPreview()" class="w-full bg-[#131722] text-white text-xs font-bold p-2 rounded border border-slate-700">
+                            <input type="number" id="vBotLog" value="1.1" step="0.1" min="0.5" max="2.0" data-onchange="window.updateBotGridPreview()" class="w-full bg-[#131722] text-white text-xs font-bold p-2 rounded border border-slate-700">
                         </div>
 
                         <div>
                             <label class="text-[10px] text-slate-400 font-bold block mb-1">Режим Тейк-Профіту</label>
-                            <select id="vBotTpMode" onchange="window.updateBotGridPreview()" class="w-full bg-[#131722] text-emerald-400 text-xs font-bold p-2 rounded border border-slate-700">
+                            <select id="vBotTpMode" data-onchange="window.updateBotGridPreview()" class="w-full bg-[#131722] text-emerald-400 text-xs font-bold p-2 rounded border border-slate-700">
                                 <option value="simple">Простий (% від середньої)</option>
                                 <option value="partial">Свій (Частковий 50/30/20% + БУ)</option>
                                 <option value="signal">За сигналом індикатора</option>
@@ -447,27 +447,27 @@
                         </div>
                         <div>
                             <label class="text-[10px] text-slate-400 font-bold block mb-1">Тейк-Профіт (TP %)</label>
-                            <input type="number" id="vBotTpPct" value="1.5" step="0.1" min="0.2" onchange="window.updateBotGridPreview()" class="w-full bg-[#131722] text-emerald-400 text-xs font-bold p-2 rounded border border-slate-700">
+                            <input type="number" id="vBotTpPct" value="1.5" step="0.1" min="0.2" data-onchange="window.updateBotGridPreview()" class="w-full bg-[#131722] text-emerald-400 text-xs font-bold p-2 rounded border border-slate-700">
                         </div>
                         <div>
                             <label class="text-[10px] text-slate-400 font-bold block mb-1">Стоп-Лосс за сітку (%)</label>
-                            <input type="number" id="vBotSlPct" value="2.0" step="0.2" min="0" onchange="window.updateBotGridPreview()" class="w-full bg-[#131722] text-red-400 text-xs font-bold p-2 rounded border border-slate-700">
+                            <input type="number" id="vBotSlPct" value="2.0" step="0.2" min="0" data-onchange="window.updateBotGridPreview()" class="w-full bg-[#131722] text-red-400 text-xs font-bold p-2 rounded border border-slate-700">
                         </div>
                         <div>
                             <label class="text-[10px] text-slate-400 font-bold block mb-1">Підтяжка сітки (Pull-up %)</label>
-                            <input type="number" id="vBotPullup" value="0.8" step="0.1" min="0.1" onchange="window.updateBotGridPreview()" class="w-full bg-[#131722] text-slate-300 text-xs font-bold p-2 rounded border border-slate-700">
+                            <input type="number" id="vBotPullup" value="0.8" step="0.1" min="0.1" data-onchange="window.updateBotGridPreview()" class="w-full bg-[#131722] text-slate-300 text-xs font-bold p-2 rounded border border-slate-700">
                         </div>
                     </div>
 
                     <!-- Кнопки дій Бота -->
                     <div class="flex flex-wrap gap-2 pt-1">
-                        <button onclick="window.toggleBotActiveState()" id="btnStartBot" class="veles-btn px-4 py-2.5 rounded-xl text-xs shadow-lg active:scale-95 transition flex items-center gap-1.5">
+                        <button data-onclick="window.toggleBotActiveState()" id="btnStartBot" class="veles-btn px-4 py-2.5 rounded-xl text-xs shadow-lg active:scale-95 transition flex items-center gap-1.5">
                             <span>🚀 ЗАПУСТИТИ СИМУЛЯЦІЮ</span>
                         </button>
-                        <button onclick="window.openTab('backtest',document.getElementById('nav-backtest'))" class="gold-btn px-4 py-2.5 rounded-xl text-xs shadow-md active:scale-95 transition">
+                        <button data-onclick="window.openTab('backtest',document.getElementById('nav-backtest'))" class="gold-btn px-4 py-2.5 rounded-xl text-xs shadow-md active:scale-95 transition">
                             🧪 Протестувати цю сітку в Бектестері
                         </button>
-                        <button onclick="window.openTab('terminal',document.getElementById('nav-terminal'))" class="bg-[#1a202c] hover:bg-slate-800 text-slate-200 px-3 py-2.5 rounded-xl text-xs font-bold border border-slate-700">
+                        <button data-onclick="window.openTab('terminal',document.getElementById('nav-terminal'))" class="bg-[#1a202c] hover:bg-slate-800 text-slate-200 px-3 py-2.5 rounded-xl text-xs font-bold border border-slate-700">
                             👁️ Показати сітку на Графіку
                         </button>
                     </div>
@@ -514,8 +514,8 @@
 
                     <!-- Ручне керування відкритою угодою (як у Veles) -->
                     <div class="flex flex-wrap gap-1.5 pt-1">
-                        <button onclick="window.botManualAverage()" class="px-2.5 py-1.5 rounded bg-blue-600/20 border border-blue-500/40 text-blue-300 text-[11px] font-bold">➕ Усереднити вручну (+1 ордер)</button>
-                        <button onclick="window.botPanicSell()" class="px-2.5 py-1.5 rounded bg-red-600/20 border border-red-500/40 text-red-300 text-[11px] font-bold">🚨 Panic Sell (Закрити за ринком)</button>
+                        <button data-onclick="window.botManualAverage()" class="px-2.5 py-1.5 rounded bg-blue-600/20 border border-blue-500/40 text-blue-300 text-[11px] font-bold">➕ Усереднити вручну (+1 ордер)</button>
+                        <button data-onclick="window.botPanicSell()" class="px-2.5 py-1.5 rounded bg-red-600/20 border border-red-500/40 text-red-300 text-[11px] font-bold">🚨 Panic Sell (Закрити за ринком)</button>
                     </div>
 
                     <!-- Лог подій бота -->
@@ -605,11 +605,11 @@
         <!-- Швидкі пресети комбінацій -->
         <div class="flex flex-wrap items-center gap-1.5 bg-[#0b0e14] p-2.5 rounded-xl border border-slate-800">
             <span class="text-[11px] text-slate-400 font-bold mr-1">⚡ Готові комбо-фільтри старту Veles:</span>
-            <button onclick="window.applyBtPreset(['smc','fib','rsi'],'synergy2')" class="px-2.5 py-1 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold">🔥 SMC + Фібо + RSI</button>
-            <button onclick="window.applyBtPreset(['ta','vwap','macd'],'synergy2')" class="px-2.5 py-1 rounded bg-blue-500/15 border border-blue-500/40 text-blue-300 text-[11px] font-bold">📐 Фігури ТА + VWAP + MACD</button>
-            <button onclick="window.applyBtPreset(['sr','pa','bb','stoch'],'synergy2')" class="px-2.5 py-1 rounded bg-purple-500/15 border border-purple-500/40 text-purple-300 text-[11px] font-bold">🎯 Рівні П/С + Свічки + Bollinger</button>
-            <button onclick="window.applyBtPreset(['st','ema','ichi'],'synergy2')" class="px-2.5 py-1 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[11px] font-bold">📈 Тренд + EMA + Ішімоку</button>
-            <button onclick="window.applyBtPreset(['smc','sr','fib','pa','ta','liq','st','rsi','macd','bb','ema','ichi','vwap','stoch'],'synergy3')" class="px-2.5 py-1 rounded bg-slate-800 text-white text-[11px] font-bold">✅ Усі 14 модулів (Мін. 3 збіги)</button>
+            <button data-onclick="window.applyBtPreset(['smc','fib','rsi'],'synergy2')" class="px-2.5 py-1 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold">🔥 SMC + Фібо + RSI</button>
+            <button data-onclick="window.applyBtPreset(['ta','vwap','macd'],'synergy2')" class="px-2.5 py-1 rounded bg-blue-500/15 border border-blue-500/40 text-blue-300 text-[11px] font-bold">📐 Фігури ТА + VWAP + MACD</button>
+            <button data-onclick="window.applyBtPreset(['sr','pa','bb','stoch'],'synergy2')" class="px-2.5 py-1 rounded bg-purple-500/15 border border-purple-500/40 text-purple-300 text-[11px] font-bold">🎯 Рівні П/С + Свічки + Bollinger</button>
+            <button data-onclick="window.applyBtPreset(['st','ema','ichi'],'synergy2')" class="px-2.5 py-1 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[11px] font-bold">📈 Тренд + EMA + Ішімоку</button>
+            <button data-onclick="window.applyBtPreset(['smc','sr','fib','pa','ta','liq','st','rsi','macd','bb','ema','ichi','vwap','stoch'],'synergy3')" class="px-2.5 py-1 rounded bg-slate-800 text-white text-[11px] font-bold">✅ Усі 14 модулів (Мін. 3 збіги)</button>
         </div>
 
         <!-- Мульти-вибір фільтрів старту угоди -->
@@ -617,26 +617,26 @@
             <div class="bg-[#0b0e14] p-3 rounded-xl border border-slate-800 space-y-2">
                 <span class="text-xs font-extrabold text-amber-400 uppercase block">1. Структурний Аналіз &amp; Price Action (Фільтри входу)</span>
                 <div class="flex flex-wrap gap-1.5">
-                    <button data-mod="smc" onclick="window.toggleBtMod('smc')" class="bt-chip bt-chip-on px-2.5 py-1.5 rounded-lg border border-slate-700 text-xs font-bold transition">🧠 Smart Money (OB + FVG)</button>
-                    <button data-mod="sr" onclick="window.toggleBtMod('sr')" class="bt-chip bt-chip-on px-2.5 py-1.5 rounded-lg border border-slate-700 text-xs font-bold transition">🎯 Зони Підтримки / Спротиву</button>
-                    <button data-mod="fib" onclick="window.toggleBtMod('fib')" class="bt-chip bt-chip-on px-2.5 py-1.5 rounded-lg border border-slate-700 text-xs font-bold transition">🌀 Фібоначчі OTE (0.5–0.618)</button>
-                    <button data-mod="pa" onclick="window.toggleBtMod('pa')" class="bt-chip px-2.5 py-1.5 rounded-lg border border-slate-700 text-slate-400 text-xs font-bold transition">🕯️ Свічкові Патерни (Pin/Engulf)</button>
-                    <button data-mod="ta" onclick="window.toggleBtMod('ta')" class="bt-chip px-2.5 py-1.5 rounded-lg border border-slate-700 text-slate-400 text-xs font-bold transition">📐 Фігури ТА (Трикутник/Прапор)</button>
-                    <button data-mod="liq" onclick="window.toggleBtMod('liq')" class="bt-chip px-2.5 py-1.5 rounded-lg border border-slate-700 text-slate-400 text-xs font-bold transition">🧲 Зняття Ліквідності (Sweep)</button>
+                    <button data-mod="smc" data-onclick="window.toggleBtMod('smc')" class="bt-chip bt-chip-on px-2.5 py-1.5 rounded-lg border border-slate-700 text-xs font-bold transition">🧠 Smart Money (OB + FVG)</button>
+                    <button data-mod="sr" data-onclick="window.toggleBtMod('sr')" class="bt-chip bt-chip-on px-2.5 py-1.5 rounded-lg border border-slate-700 text-xs font-bold transition">🎯 Зони Підтримки / Спротиву</button>
+                    <button data-mod="fib" data-onclick="window.toggleBtMod('fib')" class="bt-chip bt-chip-on px-2.5 py-1.5 rounded-lg border border-slate-700 text-xs font-bold transition">🌀 Фібоначчі OTE (0.5–0.618)</button>
+                    <button data-mod="pa" data-onclick="window.toggleBtMod('pa')" class="bt-chip px-2.5 py-1.5 rounded-lg border border-slate-700 text-slate-400 text-xs font-bold transition">🕯️ Свічкові Патерни (Pin/Engulf)</button>
+                    <button data-mod="ta" data-onclick="window.toggleBtMod('ta')" class="bt-chip px-2.5 py-1.5 rounded-lg border border-slate-700 text-slate-400 text-xs font-bold transition">📐 Фігури ТА (Трикутник/Прапор)</button>
+                    <button data-mod="liq" data-onclick="window.toggleBtMod('liq')" class="bt-chip px-2.5 py-1.5 rounded-lg border border-slate-700 text-slate-400 text-xs font-bold transition">🧲 Зняття Ліквідності (Sweep)</button>
                 </div>
             </div>
 
             <div class="bg-[#0b0e14] p-3 rounded-xl border border-slate-800 space-y-2">
                 <span class="text-xs font-extrabold text-cyan-400 uppercase block">2. Індикатори &amp; Стратегії TradingView (Фільтри входу)</span>
                 <div class="flex flex-wrap gap-1.5">
-                    <button data-mod="rsi" onclick="window.toggleBtMod('rsi')" class="bt-chip bt-chip-on px-2.5 py-1.5 rounded-lg border border-slate-700 text-xs font-bold transition">📊 RSI (14) Розворот</button>
-                    <button data-mod="st" onclick="window.toggleBtMod('st')" class="bt-chip px-2.5 py-1.5 rounded-lg border border-slate-700 text-slate-400 text-xs font-bold transition">📈 Тренд (Close/EMA20)</button>
-                    <button data-mod="macd" onclick="window.toggleBtMod('macd')" class="bt-chip px-2.5 py-1.5 rounded-lg border border-slate-700 text-slate-400 text-xs font-bold transition">⚡ MACD Кросовер</button>
-                    <button data-mod="bb" onclick="window.toggleBtMod('bb')" class="bt-chip px-2.5 py-1.5 rounded-lg border border-slate-700 text-slate-400 text-xs font-bold transition">💥 Bollinger Squeeze</button>
-                    <button data-mod="ema" onclick="window.toggleBtMod('ema')" class="bt-chip px-2.5 py-1.5 rounded-lg border border-slate-700 text-slate-400 text-xs font-bold transition">🌊 EMA Ribbon (20/50)</button>
-                    <button data-mod="ichi" onclick="window.toggleBtMod('ichi')" class="bt-chip px-2.5 py-1.5 rounded-lg border border-slate-700 text-slate-400 text-xs font-bold transition">☁️ Хмара Ішімоку</button>
-                    <button data-mod="vwap" onclick="window.toggleBtMod('vwap')" class="bt-chip px-2.5 py-1.5 rounded-lg border border-slate-700 text-slate-400 text-xs font-bold transition">💎 VWAP + Сплеск Об'єму</button>
-                    <button data-mod="stoch" onclick="window.toggleBtMod('stoch')" class="bt-chip px-2.5 py-1.5 rounded-lg border border-slate-700 text-slate-400 text-xs font-bold transition">🎯 Стохастик (9)</button>
+                    <button data-mod="rsi" data-onclick="window.toggleBtMod('rsi')" class="bt-chip bt-chip-on px-2.5 py-1.5 rounded-lg border border-slate-700 text-xs font-bold transition">📊 RSI (14) Розворот</button>
+                    <button data-mod="st" data-onclick="window.toggleBtMod('st')" class="bt-chip px-2.5 py-1.5 rounded-lg border border-slate-700 text-slate-400 text-xs font-bold transition">📈 Тренд (Close/EMA20)</button>
+                    <button data-mod="macd" data-onclick="window.toggleBtMod('macd')" class="bt-chip px-2.5 py-1.5 rounded-lg border border-slate-700 text-slate-400 text-xs font-bold transition">⚡ MACD Кросовер</button>
+                    <button data-mod="bb" data-onclick="window.toggleBtMod('bb')" class="bt-chip px-2.5 py-1.5 rounded-lg border border-slate-700 text-slate-400 text-xs font-bold transition">💥 Bollinger Squeeze</button>
+                    <button data-mod="ema" data-onclick="window.toggleBtMod('ema')" class="bt-chip px-2.5 py-1.5 rounded-lg border border-slate-700 text-slate-400 text-xs font-bold transition">🌊 EMA Ribbon (20/50)</button>
+                    <button data-mod="ichi" data-onclick="window.toggleBtMod('ichi')" class="bt-chip px-2.5 py-1.5 rounded-lg border border-slate-700 text-slate-400 text-xs font-bold transition">☁️ Хмара Ішімоку</button>
+                    <button data-mod="vwap" data-onclick="window.toggleBtMod('vwap')" class="bt-chip px-2.5 py-1.5 rounded-lg border border-slate-700 text-slate-400 text-xs font-bold transition">💎 VWAP + Сплеск Об'єму</button>
+                    <button data-mod="stoch" data-onclick="window.toggleBtMod('stoch')" class="bt-chip px-2.5 py-1.5 rounded-lg border border-slate-700 text-slate-400 text-xs font-bold transition">🎯 Стохастик (9)</button>
                 </div>
             </div>
         </div>
@@ -645,14 +645,14 @@
         <div class="grid grid-cols-2 sm:grid-cols-6 gap-2 bg-[#0b0e14] p-3 rounded-xl border border-slate-800">
             <div>
                 <label class="text-[10px] text-slate-400 font-bold block mb-1">Режим виконання Veles</label>
-                <select id="btVelesGridMode" onchange="window.executeBacktest()" class="w-full bg-[#131722] text-emerald-400 text-xs font-bold p-2 rounded border border-slate-700">
+                <select id="btVelesGridMode" data-onchange="window.executeBacktest()" class="w-full bg-[#131722] text-emerald-400 text-xs font-bold p-2 rounded border border-slate-700">
                     <option value="dca">🤖 Сітка усереднень Veles (DCA)</option>
                     <option value="single">⚡ 1 Ордер без усереднень</option>
                 </select>
             </div>
             <div>
                 <label class="text-[10px] text-slate-400 font-bold block mb-1">Логіка комбінації</label>
-                <select id="btLogic" onchange="window.executeBacktest()" class="w-full bg-[#131722] text-amber-300 text-xs font-bold p-2 rounded border border-slate-700">
+                <select id="btLogic" data-onchange="window.executeBacktest()" class="w-full bg-[#131722] text-amber-300 text-xs font-bold p-2 rounded border border-slate-700">
                     <option value="synergy2">🤝 Синергія (Мін. 2 збіги)</option>
                     <option value="synergy3">🔥 Синергія PRO (Мін. 3 збіги)</option>
                     <option value="all">🔒 Суворе Комбо (Всі разом)</option>
@@ -661,7 +661,7 @@
             </div>
             <div>
                 <label class="text-[10px] text-slate-400 font-bold block mb-1">Напрямок бота</label>
-                <select id="btDir" onchange="window.executeBacktest()" class="w-full bg-[#131722] text-white text-xs font-bold p-2 rounded border border-slate-700">
+                <select id="btDir" data-onchange="window.executeBacktest()" class="w-full bg-[#131722] text-white text-xs font-bold p-2 rounded border border-slate-700">
                     <option value="both">LONG + SHORT</option>
                     <option value="long">Тільки LONG</option>
                     <option value="short">Тільки SHORT</option>
@@ -669,14 +669,14 @@
             </div>
             <div>
                 <label class="text-[10px] text-slate-400 font-bold block mb-1">Тейк-Профіт (TP %)</label>
-                <input type="number" id="btTp" value="1.6" step="0.2" min="0.2" onchange="window.executeBacktest()" class="w-full bg-[#131722] text-emerald-400 font-bold text-xs p-2 rounded border border-slate-700">
+                <input type="number" id="btTp" value="1.6" step="0.2" min="0.2" data-onchange="window.executeBacktest()" class="w-full bg-[#131722] text-emerald-400 font-bold text-xs p-2 rounded border border-slate-700">
             </div>
             <div>
                 <label class="text-[10px] text-slate-400 font-bold block mb-1">Стоп-Лосс (SL %)</label>
-                <input type="number" id="btSl" value="2.5" step="0.2" min="0.2" onchange="window.executeBacktest()" class="w-full bg-[#131722] text-red-400 font-bold text-xs p-2 rounded border border-slate-700">
+                <input type="number" id="btSl" value="2.5" step="0.2" min="0.2" data-onchange="window.executeBacktest()" class="w-full bg-[#131722] text-red-400 font-bold text-xs p-2 rounded border border-slate-700">
             </div>
             <div class="flex items-end">
-                <button onclick="window.executeBacktest()" class="w-full gold-btn py-2 px-3 rounded text-xs shadow-md active:scale-95 transition">
+                <button data-onclick="window.executeBacktest()" class="w-full gold-btn py-2 px-3 rounded text-xs shadow-md active:scale-95 transition">
                     ▶ Протестувати
                 </button>
             </div>
@@ -715,13 +715,13 @@
     <section id="view-screener" class="tab-view hidden panel p-3.5">
         <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
             <h2 class="font-extrabold text-sm text-white">🔍 Скрінер Топ-20 Монет (Підбір найкращої пари для запуску Veles-Бота)</h2>
-            <button onclick="window.scanTop20()" class="gold-btn px-3 py-1.5 rounded-lg text-xs">🔄 Оновити Скрінер</button>
+            <button data-onclick="window.scanTop20()" class="gold-btn px-3 py-1.5 rounded-lg text-xs">🔄 Оновити Скрінер</button>
         </div>
         <div class="flex flex-wrap gap-1.5 mb-3">
-            <button onclick="window.setScrFilter('all',this)" class="scr-f gold-btn px-2.5 py-1 rounded text-xs">Всі Топ-20</button>
-            <button onclick="window.setScrFilter('vol',this)" class="scr-f px-2.5 py-1 rounded bg-[#1a202c] text-slate-300 font-bold text-xs">🔥 Волатильні для DCA-сітки (&gt;2%)</button>
-            <button onclick="window.setScrFilter('pat',this)" class="scr-f px-2.5 py-1 rounded bg-[#1a202c] text-slate-300 font-bold text-xs">📐 Фігури ТА</button>
-            <button onclick="window.setScrFilter('smc',this)" class="scr-f px-2.5 py-1 rounded bg-[#1a202c] text-slate-300 font-bold text-xs">🧠 Smart Money Bull</button>
+            <button data-onclick="window.setScrFilter('all',this)" class="scr-f gold-btn px-2.5 py-1 rounded text-xs">Всі Топ-20</button>
+            <button data-onclick="window.setScrFilter('vol',this)" class="scr-f px-2.5 py-1 rounded bg-[#1a202c] text-slate-300 font-bold text-xs">🔥 Волатильні для DCA-сітки (&gt;2%)</button>
+            <button data-onclick="window.setScrFilter('pat',this)" class="scr-f px-2.5 py-1 rounded bg-[#1a202c] text-slate-300 font-bold text-xs">📐 Фігури ТА</button>
+            <button data-onclick="window.setScrFilter('smc',this)" class="scr-f px-2.5 py-1 rounded bg-[#1a202c] text-slate-300 font-bold text-xs">🧠 Smart Money Bull</button>
         </div>
         <div class="overflow-x-auto">
             <table class="w-full text-left text-xs">
@@ -742,10 +742,10 @@
         <div class="panel p-3 flex justify-between items-center flex-wrap gap-2">
             <span class="font-bold text-xs text-white">🎛️ Кількість одночасних графіків:</span>
             <div class="flex gap-1.5">
-                <button onclick="window.buildMulti(2)" class="px-3 py-1 rounded bg-[#1a202c] text-xs font-bold">2</button>
-                <button onclick="window.buildMulti(4)" class="px-3 py-1 rounded gold-btn text-xs">4</button>
-                <button onclick="window.buildMulti(6)" class="px-3 py-1 rounded bg-[#1a202c] text-xs font-bold">6</button>
-                <button onclick="window.buildMulti(10)" class="px-3 py-1 rounded bg-[#1a202c] text-xs font-bold">10</button>
+                <button data-onclick="window.buildMulti(2)" class="px-3 py-1 rounded bg-[#1a202c] text-xs font-bold">2</button>
+                <button data-onclick="window.buildMulti(4)" class="px-3 py-1 rounded gold-btn text-xs">4</button>
+                <button data-onclick="window.buildMulti(6)" class="px-3 py-1 rounded bg-[#1a202c] text-xs font-bold">6</button>
+                <button data-onclick="window.buildMulti(10)" class="px-3 py-1 rounded bg-[#1a202c] text-xs font-bold">10</button>
             </div>
         </div>
         <div id="multiGrid" class="grid grid-cols-1 md:grid-cols-2 gap-2.5"></div>
@@ -757,14 +757,14 @@
     <section id="view-alerts" class="tab-view hidden panel p-3.5 space-y-3">
         <h2 class="font-extrabold text-sm text-white">🔔 Звукові Сповіщення та Підключення Telegram-бота</h2>
         <div class="flex flex-wrap gap-2">
-            <button onclick="window.beep(680)" class="px-3 py-1.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-bold">🔊 Тест звуку LONG</button>
-            <button onclick="window.beep(320)" class="px-3 py-1.5 rounded bg-red-500/20 text-red-300 border border-red-500/40 text-xs font-bold">🔊 Тест звуку SHORT</button>
+            <button data-onclick="window.beep(680)" class="px-3 py-1.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-bold">🔊 Тест звуку LONG</button>
+            <button data-onclick="window.beep(320)" class="px-3 py-1.5 rounded bg-red-500/20 text-red-300 border border-red-500/40 text-xs font-bold">🔊 Тест звуку SHORT</button>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <input id="tgTok" placeholder="Telegram Bot Token (від @BotFather)" class="bg-[#0b0e14] text-xs p-2.5 rounded border border-slate-700 text-white">
             <input id="tgCid" placeholder="Telegram Chat ID" class="bg-[#0b0e14] text-xs p-2.5 rounded border border-slate-700 text-white">
         </div>
-        <button onclick="window.sendTgTest()" class="gold-btn px-4 py-2 rounded text-xs">✈️ Надіслати звіт Бота в Telegram</button>
+        <button data-onclick="window.sendTgTest()" class="gold-btn px-4 py-2 rounded text-xs">✈️ Надіслати звіт Бота в Telegram</button>
         <div id="tgStatus" class="text-xs text-emerald-400 font-bold"></div>
     </section>
 
@@ -777,6 +777,7 @@
         <p><b class="text-amber-400">📐 Логарифмічний розподіл цін:</b> Якщо значення <code>&gt; 1.0</code>, перші ордери сітки розташовуються ближче до ціни входу, а останні — ширше (ідеально для високої волатильності). Якщо <code>&lt; 1.0</code> — ордери щільніше концентруються в кінці сітки біля сильних рівнів підтримки.</p>
         <p><b class="text-cyan-400">🛡️ Що таке % MAE у Бектестері Veles:</b> <i>Maximum Adverse Excursion</i> — це максимальне просідання ціни проти відкритої позиції бота до моменту її закриття. Чим більший MAE, тим більший запас маржі потрібен, щоб не ліквідуватися на різких тінях (сквізах). Дивіться також «Макс. просадка капіталу» — це просадка всього рахунку, а не однієї угоди.</p>
     </section>
+    <script src="actions.js" defer></script>
     <script src="analysis.js" defer></script>
     <script src="metrics.js" defer></script>
     <script src="feed.js" defer></script>

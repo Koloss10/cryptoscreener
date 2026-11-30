@@ -43,7 +43,7 @@
             const btn = document.querySelectorAll('.tf-b')[action.index];
             if (btn) btn.click();
         } else if (action.type === 'layer') {
-            const btn = [...document.querySelectorAll('#layerBar button')].find(b => (b.getAttribute('onclick') || '').includes(`'${action.key}'`));
+            const btn = [...document.querySelectorAll('#layerBar button')].find(b => (b.getAttribute('data-onclick') || '').includes(`'${action.key}'`));
             if (btn) btn.click();
         }
     }

@@ -141,7 +141,7 @@
                     <td class="p-2 font-mono">$${fmtK(x.vol)}</td>
                     <td class="p-2 text-amber-300">${x.pat}${x.rsi === null ? '' : ` <span class="text-slate-500">RSI ${x.rsi.toFixed(0)}</span>`}</td>
                     <td class="p-2">${x.smc}</td>
-                    <td class="p-2"><button onclick="window.changeSymbol('${x.sym}');window.openTab('velesbot',document.getElementById('nav-velesbot'))" class="gold-btn px-2 py-1 rounded text-[10px]">🤖 У Veles-Бот</button></td>
+                    <td class="p-2"><button data-onclick="window.changeSymbol('${x.sym}');window.openTab('velesbot',document.getElementById('nav-velesbot'))" class="gold-btn px-2 py-1 rounded text-[10px]">🤖 У Veles-Бот</button></td>
                 </tr>`).join('');
         };
 
@@ -149,7 +149,7 @@
             const g = document.getElementById('multiGrid'); g.innerHTML = '';
             COINS.slice(0, n).forEach((s, i) => {
                 const d = document.createElement('div'); d.className = "panel p-2 h-[250px] flex flex-col";
-                d.innerHTML = `<div class="text-xs font-bold text-amber-400 mb-1 flex justify-between"><span>#${i+1} ${s}</span><button onclick="window.changeSymbol('${s}');window.openTab('terminal',document.getElementById('nav-terminal'))" class="text-[10px] text-blue-400">Відкрити →</button></div><div id="mc_${i}" class="flex-1 w-full"></div>`;
+                d.innerHTML = `<div class="text-xs font-bold text-amber-400 mb-1 flex justify-between"><span>#${i+1} ${s}</span><button data-onclick="window.changeSymbol('${s}');window.openTab('terminal',document.getElementById('nav-terminal'))" class="text-[10px] text-blue-400">Відкрити →</button></div><div id="mc_${i}" class="flex-1 w-full"></div>`;
                 g.appendChild(d);
                 window.loadTradingView().then(() => {
                     setTimeout(() => new TradingView.widget({ autosize: true, symbol: "BINANCE:" + s, interval: app.tvTf, theme: "dark", hide_side_toolbar: true, container_id: `mc_${i}` }), i * 120);

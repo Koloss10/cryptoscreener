@@ -1012,6 +1012,29 @@ async function run(name, fn, browser) {
         assert.equal(res.length, 1);
         assert.match(res[0], /^connect-src https:\/\/evil\.example/);
         assert.equal(await page.evaluate(() => document.querySelector('meta[http-equiv="Content-Security-Policy"]').content.includes("object-src 'none'")), true);
+        assert.equal(await page.evaluate(() => document.querySelectorAll('[onclick],[onchange]').length), 0);        // у розмітці немає inline-обробників
+        assert.equal(await page.evaluate(() => !document.querySelector('meta[http-equiv="Content-Security-Policy"]').content.match(/script-src[^;]*unsafe-inline/)), true);
+    }, browser);
+
+    await run('actions: markup handlers work without inline scripts; injected inline handlers and non-whitelisted calls do nothing', async page => {
+        await page.route('**/api/v3/**', r => r.abort());
+        await page.goto(PAGE); await page.waitForTimeout(400);
+        await page.click('#nav-cmp');                                                            // data-onclick="window.openTab('cmp',this)"
+        assert.equal(await page.$eval('#view-cmp', e => e.classList.contains('hidden')), false);
+        assert.deepEqual(await page.evaluate(() => window.Actions.ALLOWED.filter(n => typeof window[n] !== 'function')), []);   // кожна дозволена дія існує
+        page.removeAllListeners('console');                                                      // нижче порушення CSP очікувані
+        const res = await page.evaluate(() => new Promise(resolve => {
+            const violations = [];
+            document.addEventListener('securitypolicyviolation', e => violations.push(e.violatedDirective));
+            window.__pwn = 0; const origOpen = window.open; window.open = () => { window.__pwn++; };
+            const injected = document.createElement('div');
+            injected.innerHTML = '<button id="inj1" onclick="window.__pwn++">x</button><button id="inj2" data-onclick="window.open(\'https://evil.example\')">y</button><button id="inj3" data-onclick="window.eval(\'window.__pwn++\')">z</button>';
+            document.body.appendChild(injected);
+            document.getElementById('inj1').click(); document.getElementById('inj2').click(); document.getElementById('inj3').click();
+            setTimeout(() => { window.open = origOpen; resolve({ pwn: window.__pwn, violations }); }, 300);
+        }));
+        assert.equal(res.pwn, 0);
+        assert.ok(res.violations.some(v => /script-src/.test(v)));                                // inline onclick заблоковано політикою
     }, browser);
 
     // --- правила підсвітки колонок ---
