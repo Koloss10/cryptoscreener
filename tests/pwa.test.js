@@ -27,7 +27,7 @@ test('index.html links the manifest and icons that exist, and has a current titl
         assert.ok(fs.existsSync(path.join(root, rel)), rel);
     }
     assert.deepEqual(pngSize('apple-touch-icon.png'), [180, 180]);
-    assert.match(html, /<title>CryptoScreener — скринер криптовалют<\/title>/);
+    assert.match(html, /<title>Okavo Scope — скринер криптовалют<\/title>/);
     assert.doesNotMatch(html, /<title>[^<]*Veles DCA Simulator/);
 });
 

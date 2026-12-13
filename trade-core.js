@@ -17,7 +17,7 @@
     const SYMBOL = /^[A-Z0-9]{2,20}USDT$/;          // як на сервері (exchanges.ts)
     const LINK = /^cs[0-9a-f]{20}$/;                // ідентифікатор ордера: за ним можна дізнатись долю ордера (action: status)
 
-    // Пари Orbix (BTC/USDT, 1000PEPE/USDT) і символи біржі (BTCUSDT, 1000PEPEUSDT) приводимо до одного вигляду
+    // Пари ботів Okavo (BTC/USDT, 1000PEPE/USDT) і символи біржі (BTCUSDT, 1000PEPEUSDT) приводимо до одного вигляду
     // Приймає й BTCUSDT, BTC/USDT, BTC-USDT, BTC_USDT, BTCUSDT.P, BINANCE:BTCUSDT, BTC/USDT:USDT, BTC (= BTCUSDT)
     function normSymbol(input) {
         let s = String(input || '').toUpperCase().trim().replace(/\.P$/, '');
@@ -29,7 +29,7 @@
         return s.replace(/^(1000000|1000|1M)(?=.+USDT$)/, '');
     }
 
-    // Пари, якими користувач заборонив торгувати вручну (наприклад, де працює бот Orbix на тих самих демо-ключах).
+    // Пари, якими користувач заборонив торгувати вручну (наприклад, де працює бот Okavo на тих самих демо-ключах).
     // Біржа веде одну позицію на пару, тож ручна угода зіллється з ботовою.
     function parseBlocklist(text) {
         return new Set(String(text || '').split(/[\s,;]+/).filter(Boolean).map(normSymbol));
@@ -79,7 +79,7 @@
         return { ok: true };
     }
 
-    // Тексти помилок: ті самі формулювання, що в Orbix (src/js/19-testnet.js)
+    // Тексти помилок: ті самі формулювання, що в ботах Okavo (Koloss10/Orbix, src/js/19-testnet.js)
     const KNOWN = {
         'invalid key format': 'Ключі мають вигляд довгого рядка з латинських літер і цифр.',
         'mfa required': 'Спершу підтвердьте вхід кодом з Google Authenticator.',

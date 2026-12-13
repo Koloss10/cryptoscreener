@@ -1,8 +1,8 @@
 {
-  "name": "cryptoscreener",
+  "name": "okavo-scope",
   "version": "6.1.0",
   "private": true,
-  "description": "CryptoScreener v6 — Veles DCA симулятор, бектестер і скрінер (статичний фронтенд)",
+  "description": "Okavo Scope v6 — Veles DCA симулятор, бектестер і скрінер (статичний фронтенд)",
   "scripts": {
     "test": "node --test tests/*.test.js tests/*.test.mjs && node tests/smoke.js",
     "serve": "python3 -m http.server 8080"
