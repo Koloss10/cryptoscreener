@@ -14,7 +14,7 @@ test('parseRequest accepts a valid order and normalises numbers', () => {
     assert.deepEqual(r.req, { exchange: 'bybit', action: 'order', symbol: 'ETHUSDT', side: 'BUY', notional: 150.46, leverage: 5, link: LINK });
 });
 
-test('parseRequest enforces server-side caps stricter than Orbix (5000 USDT, 10x)', () => {
+test('parseRequest enforces server-side caps stricter than the Okavo bots (5000 USDT, 10x)', () => {
     assert.equal(LIMITS.maxNotional, 5000); assert.equal(LIMITS.maxLeverage, 10);
     for (const bad of [{ notional: 5001 }, { notional: 0 }, { notional: 'x' }, { leverage: 11 }, { leverage: 0 }, { leverage: 2.5 }, { leverage: undefined }]) {
         const r = parseRequest(order(bad));

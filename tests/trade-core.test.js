@@ -41,7 +41,7 @@ test('the client cap is stricter than the server cap (server allows 100000 and l
     assert.ok(T.LIMITS.maxLeverage <= 10);
 });
 
-test('normSymbol makes Orbix pairs (BTC/USDT) and exchange symbols (BTCUSDT, 1000PEPEUSDT) comparable', () => {
+test('normSymbol makes Okavo bot pairs (BTC/USDT) and exchange symbols (BTCUSDT, 1000PEPEUSDT) comparable', () => {
     assert.equal(T.normSymbol('BTC/USDT'), 'BTCUSDT');
     assert.equal(T.normSymbol('btcusdt'), 'BTCUSDT');
     assert.equal(T.normSymbol('1000PEPEUSDT'), 'PEPEUSDT');
@@ -95,7 +95,7 @@ test('isValidTotp accepts exactly 6 digits (spaces ignored)', () => {
     assert.equal(T.cleanTotp('12a456'), null);
 });
 
-test('mapError returns Orbix wording for known server errors and never leaks raw HTML', () => {
+test('mapError returns the Okavo bots wording for known server errors and never leaks raw HTML', () => {
     assert.match(T.mapError('mfa required', null, 'bybit'), /Google Authenticator/);
     assert.match(T.mapError('keys not configured', null, 'bybit'), /ключі/i);
     assert.match(T.mapError('too many requests', null, 'bybit'), /Занадто часто/);

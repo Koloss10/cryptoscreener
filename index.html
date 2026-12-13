@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://s3.tradingview.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://www.okx.com https://api.bitget.com https://api.gateio.ws https://fapi.binance.com wss://fstream.binance.com https://api.binance.com https://data-api.binance.vision https://ozffbhmfyoerdiosbfqq.supabase.co https://raw.githubusercontent.com https://api.telegram.org; frame-src https://*.tradingview.com; object-src 'none'; base-uri 'none'; form-action 'self'">
-    <title>CryptoScreener — скринер криптовалют</title>
+    <title>Okavo Scope — скринер криптовалют</title>
     <meta name="description" content="Скринер ф'ючерсів, плотності в стакані, формації, порівняння бірж, симулятор Veles і торгівля на Demo/Testnet.">
     <meta name="theme-color" content="#0B0D12">
     <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -13,7 +13,7 @@
     <link rel="manifest" href="manifest.webmanifest">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-title" content="CryptoScreener">
+    <meta name="apple-mobile-web-app-title" content="Okavo Scope">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
@@ -25,10 +25,10 @@
     <header class="panel p-3 mb-2.5 space-y-2.5">
         <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-2.5">
-                <div class="w-10 h-10 rounded-xl gold-btn flex items-center justify-center text-sm shadow-lg shadow-amber-500/20">PRO</div>
+                <div class="w-10 h-10 rounded-xl flex items-center justify-center brand-mark"><svg viewBox="0 0 48 48" width="30" height="30" aria-hidden="true"><defs><linearGradient id="okg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F472B6"/><stop offset="1" stop-color="#8B5CF6"/></linearGradient></defs><circle cx="24" cy="25" r="15" fill="none" stroke="url(#okg)" stroke-width="6.6"/><circle cx="27.4" cy="21.6" r="5.4" fill="#F5F3FF"/></svg></div>
                 <div>
                     <div class="flex items-center gap-1.5">
-                        <h1 class="font-extrabold text-base text-white">CryptoScreener</h1>
+                        <h1 class="font-extrabold text-base text-white brand-name">Okavo <span class="brand-sub">Scope</span></h1>
                         <span class="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-bold border border-emerald-500/30">v6.0 VELES</span>
                     </div>
                     <p class="text-[11px] text-slate-400">Симулятор Veles DCA • Скрінер • Комбо-Бектестер (MAE/MFE)</p>
@@ -200,13 +200,13 @@
         <p id="trAuthMsg" class="lv-note" role="status"></p>
 
         <form id="trLogin" class="tr-form" autocomplete="on">
-            <h3>Вхід у власний акаунт CryptoScreener</h3>
+            <h3>Вхід у власний акаунт Okavo Scope</h3>
             <div class="lv-filters">
                 <label>Пошта<input id="trEmail" type="email" autocomplete="username" required></label>
                 <label>Пароль<input id="trPass" type="password" autocomplete="current-password" minlength="8" required></label>
             </div>
             <div class="lv-row"><button type="submit" class="lv-btn lv-on">Увійти</button><button type="button" id="trSignUp" class="lv-btn">Зареєструватися</button></div>
-            <p class="lv-note">Це окремий акаунт цього скрінера (не Orbix). Ключі біржі зберігаються на сервері в Supabase Vault і не потрапляють у браузер.</p>
+            <p class="lv-note">Це окремий акаунт цього скрінера (не акаунт ботів Okavo). Ключі біржі зберігаються на сервері в Supabase Vault і не потрапляють у браузер.</p>
         </form>
 
         <div id="trMfa" class="tr-form" hidden>
@@ -235,7 +235,7 @@
             </form>
         </div>
 
-        <div class="lv-filters"><label>Не чіпати пари (через кому; напр. ті, де працюють боти Orbix)<input id="trBlock" placeholder="BTCUSDT, ETHUSDT" autocomplete="off" spellcheck="false"></label></div>
+        <div class="lv-filters"><label>Не чіпати пари (через кому; напр. ті, де працюють боти Okavo)<input id="trBlock" placeholder="BTCUSDT, ETHUSDT" autocomplete="off" spellcheck="false"></label></div>
         <div id="trBody"></div>
     </section>
 
@@ -772,7 +772,7 @@
          ВКЛАДКА 7: ВІКІ (ДОВІДНИК VELES БОТІВ ТА MTF АНАЛІЗУ)
     ========================================================================== -->
     <section id="view-wiki" class="tab-view hidden panel p-3.5 space-y-2.5 text-xs text-slate-300 leading-relaxed">
-        <h2 class="font-extrabold text-sm text-white">📚 Довідник архітектури Veles.finance у CryptoScreener v6.0</h2>
+        <h2 class="font-extrabold text-sm text-white">📚 Довідник архітектури Veles.finance в Okavo Scope v6.0</h2>
         <p><b class="text-emerald-400">🤖 Сітка ордерів (Overlap % + Мартингейл + Логарифм):</b> Коли бот відкриває угоду за сигналами індикаторів, він виставляє страхувальну сітку лімітних ордерів на випадок руху ціни проти позиції. Кожен наступний ордер має більший обсяг (за рахунок <i>Мартингейлу %</i>), що дозволяє сильно наблизити середню ціну входу до поточної ціни і закрити угоду в плюс навіть на невеликому відскоку.</p>
         <p><b class="text-amber-400">📐 Логарифмічний розподіл цін:</b> Якщо значення <code>&gt; 1.0</code>, перші ордери сітки розташовуються ближче до ціни входу, а останні — ширше (ідеально для високої волатильності). Якщо <code>&lt; 1.0</code> — ордери щільніше концентруються в кінці сітки біля сильних рівнів підтримки.</p>
         <p><b class="text-cyan-400">🛡️ Що таке % MAE у Бектестері Veles:</b> <i>Maximum Adverse Excursion</i> — це максимальне просідання ціни проти відкритої позиції бота до моменту її закриття. Чим більший MAE, тим більший запас маржі потрібен, щоб не ліквідуватися на різких тінях (сквізах). Дивіться також «Макс. просадка капіталу» — це просадка всього рахунку, а не однієї угоди.</p>

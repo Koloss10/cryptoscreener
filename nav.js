@@ -39,7 +39,7 @@
             if (m === 'tv') window.loadTV(); else setTimeout(window.drawChart, 50);
         };
 
-        // Сторонній скрипт TradingView вантажимо лише коли він справді потрібен: сторінка ділить origin із сесією Orbix
+        // Сторонній скрипт TradingView вантажимо лише коли він справді потрібен: сторінка ділить origin із сесією ботів Okavo
         window.loadTradingView = function() {
             if (window.TradingView) return Promise.resolve();
             return new Promise((resolve, reject) => {

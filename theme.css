@@ -1,4 +1,4 @@
-/* Тема Orbix (токени й компоненти з Koloss10/Orbix, src/orbix.css) + приведення старих вкладок до неї.
+/* Тема Okavo (токени й компоненти з ботів Okavo: Koloss10/Orbix, src/orbix.css) + приведення старих вкладок до неї.
    Підключається ПІСЛЯ styles.css, тому перекриває жорстко прописані кольори Tailwind-знімка. */
 :root {
     --bg: #0B0D12; --pan: #12151D; --pan2: #0F1218; --ln: #222838;
@@ -20,9 +20,13 @@ body {
     max-width: 1280px; margin: 0 auto;
 }
 h1 { font-family: 'Space Grotesk', Inter, system-ui, sans-serif; letter-spacing: .04em; }
+/* знак Okavo Scope у шапці: око родини Okavo, рожевий акцент продукту Scope */
+.brand-mark { background: var(--pan2); border: 1px solid var(--ln); box-shadow: 0 8px 22px -12px rgba(244, 114, 182, .55); }
+.brand-name { white-space: nowrap; }
+.brand-sub { color: #F472B6; }
 .font-mono, .mono, .num { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace; }
 
-/* --- компоненти старих вкладок у стилі Orbix --- */
+/* --- компоненти старих вкладок у стилі Okavo --- */
 .panel, .card {
     background: linear-gradient(180deg, rgba(255, 255, 255, .025), rgba(255, 255, 255, 0)), var(--pan);
     border: 1px solid var(--ln); border-radius: var(--r);

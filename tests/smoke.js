@@ -1329,9 +1329,9 @@ async function run(name, fn, browser) {
             const codes = await Promise.all(urls.map(u => fetch(u).then(r => r.status)));
             return { name: manifest.short_name, codes, title: document.title };
         });
-        assert.equal(res.name, 'CryptoScreener');
+        assert.equal(res.name, 'Okavo Scope');
         assert.ok(res.codes.length >= 4 && res.codes.every(c => c === 200), JSON.stringify(res.codes));
-        assert.equal(res.title, 'CryptoScreener — скринер криптовалют');
+        assert.equal(res.title, 'Okavo Scope — скринер криптовалют');
     }, browser);
 
     await run('download bundles a working standalone html', async page => {

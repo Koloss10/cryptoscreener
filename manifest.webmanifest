@@ -1,6 +1,6 @@
 {
-  "name": "CryptoScreener — скринер криптовалют",
-  "short_name": "CryptoScreener",
+  "name": "Okavo Scope — скринер криптовалют",
+  "short_name": "Okavo Scope",
   "description": "Скринер ф'ючерсів, плотності в стакані, формації, порівняння бірж і торгівля на Demo/Testnet.",
   "lang": "uk",
   "start_url": "./",

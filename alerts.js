@@ -51,7 +51,7 @@
         if (!state.notify || !canNotify() || !events.length) return;
         try {
             for (const e of events.slice(0, MAX_NOTIFY_PER_TICK)) new Notification(`${e.symbol.replace(/USDT$/, '')}: сигнал`, { body: eventText(e), tag: e.ruleId + e.symbol });
-            if (events.length > MAX_NOTIFY_PER_TICK) new Notification('CryptoScreener', { body: `Ще ${events.length - MAX_NOTIFY_PER_TICK} ${plural(events.length - MAX_NOTIFY_PER_TICK)}: дивіться журнал.`, tag: 'cs-more' });
+            if (events.length > MAX_NOTIFY_PER_TICK) new Notification('Okavo Scope', { body: `Ще ${events.length - MAX_NOTIFY_PER_TICK} ${plural(events.length - MAX_NOTIFY_PER_TICK)}: дивіться журнал.`, tag: 'cs-more' });
         } catch (e) { /* сповіщення недоступні в цьому контексті */ }
     }
 

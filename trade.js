@@ -1,4 +1,4 @@
-// Вкладка «Торгівля» (Demo/Testnet). Власний проєкт Supabase скрінера (за схемою Orbix):
+// Вкладка «Торгівля» (Demo/Testnet). Власний проєкт Supabase скрінера (за схемою ботів Okavo):
 //  • вхід: пошта + пароль, 2FA (TOTP) обовʼязкова для ключів і ордерів;
 //  • ключі біржі вводяться тут один раз і йдуть у Supabase Vault; у браузері не зберігаються й не повертаються;
 //  • ордери надсилає серверна функція `exchange` (лише Bybit Demo / Binance Futures Testnet).
@@ -82,7 +82,7 @@
         const sb = client();
         const list = await sb.auth.mfa.listFactors();
         for (const f of (list.data && list.data.all) || []) if (f.factor_type === 'totp' && f.status !== 'verified') await sb.auth.mfa.unenroll({ factorId: f.id });
-        const r = await sb.auth.mfa.enroll({ factorType: 'totp', friendlyName: 'CryptoScreener ' + new Date().toISOString().slice(0, 16) });
+        const r = await sb.auth.mfa.enroll({ factorType: 'totp', friendlyName: 'Okavo Scope ' + new Date().toISOString().slice(0, 16) });
         if (r.error) throw r.error;
         const qr = String(r.data.totp.qr_code || '');
         $('trQr').src = /^data:image\/svg\+xml/.test(qr) ? qr : '';       // секрет живе лише в DOM, не в стані
