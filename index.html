@@ -111,6 +111,8 @@
         <div id="navMore" class="sc-more" hidden>
             <button id="nav-dens" data-onclick="window.openTab('dens',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🧱 Плотності</button>
             <button id="nav-form" data-onclick="window.openTab('form',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🎯 Формації</button>
+            <button id="nav-listings" data-onclick="window.openTab('listings',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🆕 Лістинги</button>
+            <button id="nav-psych" data-onclick="window.openTab('psych',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🧠 Психологія</button>
             <button id="nav-sig" data-onclick="window.openTab('sig',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🔔 Сигнали</button>
             <button id="nav-cmp" data-onclick="window.openTab('cmp',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">⚖️ Порівняння</button>
             <button id="nav-alerts" data-onclick="window.openTab('alerts',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">⏰ Алерти</button>
@@ -261,20 +263,77 @@
         <p class="lv-note">Крупні лімітні заявки в книзі: рівень, що в ≥ 8 разів більший за медіанний рівень свого боку. Книга береться по 1000 рівнів, тому видно лише в межах колонки «Глибина книги» (для BTC це лише десяті частки відсотка, для дрібних монет — кілька %). Монети опитуються по черзі, тож кожна оновлюється раз на ≈ 75 с; монета з відкритого графіка — частіше. «Розїдання» — за скільки хвилин плотність зʼїсть поточний обсяг торгів. Заявки можуть зникнути до того, як ціна їх торкнеться. Це аналітика, а не рекомендація.</p>
     </section>
 
+    <section id="view-listings" class="tab-view hidden panel p-3.5">
+        <div class="lv-top">
+            <h2>🆕 Лістинги ф'ючерсів</h2>
+            <span id="lsState" class="lv-mu" style="font-size:12px"></span>
+        </div>
+        <div class="lv-wrap" style="margin-bottom:10px">
+            <table class="lv-table lv-stats">
+                <thead><tr><th>Біржа</th><th>24 год</th><th>7 днів</th><th>30 днів</th></tr></thead>
+                <tbody id="lsCounts"></tbody>
+            </table>
+        </div>
+        <canvas id="lsChart" class="ls-chart" height="140" aria-label="Кількість нових монет по днях за 30 днів"></canvas>
+        <div class="lv-filters">
+            <label>Біржа<select id="lsEx"><option value="all">Усі</option><option value="binance">Binance</option><option value="bybit">Bybit</option></select></label>
+            <label>Період<select id="lsDays"><option value="7">7 днів</option><option value="30" selected>30 днів</option><option value="90">90 днів</option></select></label>
+            <label><span>&nbsp;</span><button id="lsReload" type="button" class="lv-btn">Оновити</button></label>
+            <label><span>&nbsp;</span><button id="lsAlert" type="button" class="lv-btn">🔔 Сповіщати про нові (Telegram)</button></label>
+        </div>
+        <p id="lsErr" class="lv-note lv-warn"></p>
+        <div class="lv-wrap">
+            <table class="lv-table">
+                <thead><tr><th>Запуск</th><th>Монета</th><th>Біржі</th><th>Скільки торгується</th></tr></thead>
+                <tbody id="lsBody"></tbody>
+            </table>
+        </div>
+        <p class="lv-note">Безстрокові USDT-контракти, що торгуються, за датою запуску з публічних довідників Binance Futures і Bybit; оновлюється раз на 5 хв, поки вкладка відкрита. «Нова» — зʼявилась після вашого попереднього перегляду. Клік по монеті відкриває її на екрані «Монети». Сповіщення 24/7 — серверний алерт «Лістинг» у вкладці «Алерти».</p>
+    </section>
+
+    <section id="view-psych" class="tab-view hidden panel p-3.5">
+        <div class="lv-top">
+            <h2>🧠 Психологія: нагадування</h2>
+            <span id="psCount" class="lv-mu" style="font-size:12px"></span>
+        </div>
+        <p class="lv-note" style="margin-top:0">Ваші правила спливають поверх будь-якої вкладки за розкладом, поки сторінка відкрита. Зберігаються лише в цьому браузері.</p>
+        <div class="lv-filters">
+            <label style="grid-column: 1 / -1">Текст<input id="psText" type="text" maxlength="200" autocomplete="off" placeholder="Напр. Стоп ставлю до входу"></label>
+            <label>Кожні, хв<input id="psEvery" type="number" min="5" max="720" step="5" inputmode="numeric"></label>
+            <label>З<input id="psFrom" type="time"></label>
+            <label>До<input id="psTo" type="time"></label>
+            <label class="lv-check"><input id="psSound" type="checkbox"> Зі звуком</label>
+        </div>
+        <div id="psDays" class="fm-styles"></div>
+        <div class="lv-row" style="margin-top:8px">
+            <button type="button" id="psSave" class="lv-btn lv-on">Додати нагадування</button>
+            <button type="button" id="psCancel" class="lv-btn" hidden>Скасувати зміну</button>
+        </div>
+        <p id="psMsg" class="lv-note" role="status"></p>
+        <div class="lv-wrap"><table class="lv-table"><thead><tr><th>Правило</th><th>Розклад</th><th>Дні</th><th></th></tr></thead><tbody id="psList"></tbody></table></div>
+        <h3 class="bo-h">Бібліотека правил</h3>
+        <ul id="psLib" class="ps-lib"></ul>
+    </section>
+
     <section id="view-form" class="tab-view hidden panel p-3.5">
         <div class="lv-top">
-            <h2>🎯 Формації (1m, Binance Futures)</h2>
+            <h2>🎯 Формації</h2>
             <span id="fmCount" class="lv-mu" style="font-size:12px"></span>
         </div>
         <div class="lv-wrap" style="margin-bottom:12px">
             <table class="lv-table lv-stats">
-                <thead><tr><th>Формація</th><th>24 год</th><th>7 днів</th><th>Весь час</th></tr></thead>
+                <thead><tr><th>Формація</th><th>24 год</th><th>7 днів</th><th>30 днів</th><th>Весь час</th></tr></thead>
                 <tbody id="fmStats"></tbody>
             </table>
         </div>
         <p class="lv-note" style="margin:-4px 2px 12px">У клітинці: кількість сигналів · відсоток перемог (тейк до стопу) · середній результат в R · у дужках «нетто» — після кругової комісії 0.1%. Стоп = −1R, тейк = +2R: щоб бути в плюсі, потрібно понад 33% перемог. Подивіться на «нетто» — типовий стоп на 1-хвилинках дорівнює лише 0.1–0.3% ціни, тож комісія зʼїдає значну частину R.</p>
         <div class="lv-filters">
-            <label>Формація<select id="fmType"><option value="all">Усі</option><option value="breakout">Пробій рівня</option><option value="retest">Ретест рівня</option><option value="surge">Сплеск обсягу</option><option value="bounce">Відскок від плотності</option></select></label>
+            <label>Формація<select id="fmType"><option value="all">Усі</option></select></label>
+            <label>Показати стиль<select id="fmStyle"><option value="all">Усі</option><option value="scalp">Скальпінг (1m)</option><option value="mid">Середньострок (5m)</option><option value="long">Довгострок (15m)</option></select></label>
+            <div id="fmStyles" class="fm-styles"><span class="lv-mu">Шукати:</span>
+                <label class="lv-check"><input type="checkbox" data-style="scalp"> 1m</label>
+                <label class="lv-check"><input type="checkbox" data-style="mid"> 5m</label>
+                <label class="lv-check"><input type="checkbox" data-style="long"> 15m</label></div>
             <label class="lv-check"><input id="fmOpen" type="checkbox"> Лише відкриті</label>
             <label class="lv-check"><input id="fmSound" type="checkbox"> 🔔 Звук при новій формації</label>
             <label><span>&nbsp;</span><button id="fmClear" type="button" class="lv-btn">Очистити історію</button></label>
@@ -285,7 +344,7 @@
                 <tbody id="fmBody"></tbody>
             </table>
         </div>
-        <p class="lv-note">Детектор шукає сигнали на закритих 1-хвилинних свічках 40 монет зі «Скринера», поки ця сторінка відкрита; історія й статистика зберігаються лише в цьому браузері (до 500 сигналів). Результат — за наступними свічками, до 60 хв: якщо стоп і тейк у межах однієї свічки, рахується стоп; комісії й проковзування не враховані; «невідомо» — коли свічок для перевірки вже немає. «Відскок від плотності» працює лише коли відкрито «Плотності», «Формації» або «Термінал» (інакше стіни не оновлюються й ігноруються). Правила й пороги — мої власні, не Digash; вони не доведені як прибуткові. Це аналітика й навчальна статистика, а не рекомендація.</p>
+        <p class="lv-note">Детектор шукає 13 формацій на закритих свічках 40 монет зі «Скринера» у трьох стилях: скальпінг (1m), середньострок (5m) і довгострок (15m, лише з ~8 годин історії), поки ця сторінка відкрита; історія й статистика зберігаються лише в цьому браузері (до 500 сигналів). Результат — за наступними свічками, до 60 свічок відповідного таймфрейму: якщо стоп і тейк у межах однієї свічки, рахується стоп; комісії й проковзування не враховані; «невідомо» — коли свічок для перевірки вже немає. «Відскок від плотності» працює лише коли відкрито «Плотності», «Формації» або «Термінал» (інакше стіни не оновлюються й ігноруються). Правила й пороги — мої власні, не Digash; вони не доведені як прибуткові. Це аналітика й навчальна статистика, а не рекомендація.</p>
     </section>
 
     <section id="view-sig" class="tab-view hidden panel p-3.5">
@@ -991,6 +1050,9 @@
         <p><b class="text-amber-400">📐 Логарифмічний розподіл цін:</b> Якщо значення <code>&gt; 1.0</code>, перші ордери сітки розташовуються ближче до ціни входу, а останні — ширше (ідеально для високої волатильності). Якщо <code>&lt; 1.0</code> — ордери щільніше концентруються в кінці сітки біля сильних рівнів підтримки.</p>
         <p><b class="text-cyan-400">🛡️ Що таке % MAE у Бектестері Veles:</b> <i>Maximum Adverse Excursion</i> — це максимальне просідання ціни проти відкритої позиції бота до моменту її закриття. Чим більший MAE, тим більший запас маржі потрібен, щоб не ліквідуватися на різких тінях (сквізах). Дивіться також «Макс. просадка капіталу» — це просадка всього рахунку, а не однієї угоди.</p>
     </section>
+    <div id="psToast" class="ps-toast" role="alertdialog" aria-live="assertive" hidden>
+        <span>🧠</span><p id="psToastText"></p><button type="button" id="psToastOk" class="lv-btn lv-on">Зрозумів</button>
+    </div>
     <script src="actions.js" defer></script>
     <script src="analysis.js" defer></script>
     <script src="metrics.js" defer></script>
@@ -1007,6 +1069,8 @@
     <script src="compare-core.js" defer></script>
     <script src="alerts-core.js" defer></script>
     <script src="alert-rules.js" defer></script>
+    <script src="listings-core.js" defer></script>
+    <script src="psych-core.js" defer></script>
     <script src="density.js" defer></script>
     <script src="density-feed.js" defer></script>
     <script src="formations.js" defer></script>
@@ -1026,6 +1090,8 @@
     <script src="compare.js" defer></script>
     <script src="alerts.js" defer></script>
     <script src="server-alerts.js" defer></script>
+    <script src="listings.js" defer></script>
+    <script src="psych.js" defer></script>
     <script src="hotkeys.js" defer></script>
     <script src="profile-core.js" defer></script>
     <script src="profile.js" defer></script>

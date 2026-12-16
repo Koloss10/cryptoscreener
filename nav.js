@@ -94,6 +94,8 @@
             if (id === 'trade' && window.renderTrade) window.renderTrade();
             if (id === 'bot' && window.renderBot) window.renderBot();
             if (id === 'alerts' && window.renderServerAlerts) window.renderServerAlerts();
+            if (id === 'listings' && window.renderListings) window.renderListings();
+            if (id === 'psych' && window.renderPsych) window.renderPsych();
             if (id === 'cmp' && window.renderCompare) window.renderCompare();
             if (id === 'sig' && window.renderSignals) window.renderSignals();
             if (id !== 'cmp' && window.leaveCompare) window.leaveCompare();

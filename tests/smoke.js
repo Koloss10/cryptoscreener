@@ -850,12 +850,19 @@ async function run(name, fn, browser) {
         await liveSetup(page, { kl: breakoutKlines(now) });
         await page.evaluate(() => window.formationsScan());
         await page.click('#navMoreBtn'); await page.click('#nav-form');
+        await page.selectOption('#fmType', 'breakout');
         const row = await page.$eval('#fmBody tr[data-sym="BTCUSDT"]', tr => tr.textContent.replace(/\s+/g, ' '));
-        assert.match(row, /Пробій рівня/);
+        assert.match(row, /Пробій рівня · 1m/);
         assert.match(row, /LONG/);
         assert.match(row, /відкрита/);
         assert.match(await page.textContent('#fmStats'), /Пробій рівня\s*1/);
-        assert.equal((await page.$$('#fmBody tr[data-sym]')).length, 1);                // інші монети — без сигналів
+        // той самий вихід із вузького боксу з обсягом — ще й «Вихід із проторговки»; інші монети — без сигналів
+        await page.selectOption('#fmType', 'all');
+        const syms = await page.$$eval('#fmBody tr[data-sym]', trs => trs.map(t => t.dataset.sym + ':' + t.children[2].textContent));
+        assert.deepEqual(syms.sort(), ['BTCUSDT:Вихід із проторговки · 1m', 'BTCUSDT:Пробій рівня · 1m']);
+        // стиль 5m на цих даних мовчить: 130 хвилинних свічок дають лише 26 п'ятихвилинних
+        await page.selectOption('#fmStyle', 'mid');
+        assert.equal((await page.$$('#fmBody tr[data-sym]')).length, 0);
     }, browser);
 
     await run('formations: take hit on later candles is recorded as a win and the history survives a reload', async page => {
@@ -1089,6 +1096,58 @@ async function run(name, fn, browser) {
         await page.waitForFunction(() => /ще немає/.test(document.getElementById('saRules').textContent));
         assert.match(await page.textContent('#saMsg'), /Алерт видалено/);
         assert.equal(calls.exchange.length, 0);
+    }, browser);
+
+    await run('listings: counts, a 30-day chart and new coins since the last visit; a click opens the coin', async page => {
+        const now = Date.now(), DAY = 86400000;
+        await page.addInitScript(() => { window.WebSocket = class { close() {} }; if (!sessionStorage.getItem('seeded')) { localStorage.setItem('cs_listings_v1', JSON.stringify({ symbols: ['OLDUSDT', 'MIDUSDT'] })); sessionStorage.setItem('seeded', '1'); } });
+        await page.route('**/api/v3/**', r => r.abort());
+        await page.route('**/fapi/v1/**', r => r.abort());
+        await page.route('**/api.bybit.com/**', r => r.abort());
+        const J = (r, b) => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(b) });
+        await page.route('**/fapi/v1/exchangeInfo', r => J(r, { symbols: [
+            { symbol: 'NEWUSDT', contractType: 'PERPETUAL', quoteAsset: 'USDT', status: 'TRADING', onboardDate: now - 3 * 3600e3 },
+            { symbol: 'MIDUSDT', contractType: 'PERPETUAL', quoteAsset: 'USDT', status: 'TRADING', onboardDate: now - 5 * DAY },
+            { symbol: 'OLDUSDT', contractType: 'PERPETUAL', quoteAsset: 'USDT', status: 'TRADING', onboardDate: now - 200 * DAY }] }));
+        await page.route('**/v5/market/instruments-info**', r => J(r, { retCode: 0, result: { nextPageCursor: '', list: [
+            { symbol: 'NEWUSDT', contractType: 'LinearPerpetual', quoteCoin: 'USDT', status: 'Trading', launchTime: String(now - 2 * 3600e3) },
+            { symbol: 'BYBUSDT', contractType: 'LinearPerpetual', quoteCoin: 'USDT', status: 'Trading', launchTime: String(now - 10 * DAY) }] } }));
+        await page.goto(PAGE + '#listings');
+        await page.waitForFunction(() => document.querySelectorAll('#lsBody tr[data-sym]').length === 3);
+        const rows = await page.$$eval('#lsBody tr[data-sym]', trs => trs.map(t => t.dataset.sym + (t.classList.contains('ls-new') ? '*' : '')));
+        assert.deepEqual(rows, ['NEWUSDT*', 'MIDUSDT', 'BYBUSDT*']);
+        assert.match(await page.textContent('#lsBody tr[data-sym="NEWUSDT"]'), /Binance.*Bybit/);
+        assert.match((await page.textContent('#lsCounts')).replace(/\s+/g, ' '), /Binance 1 2 2.*Bybit 1 1 2.*Разом 2 3 4/);
+        await page.selectOption('#lsEx', 'bybit');
+        assert.equal((await page.$$('#lsBody tr[data-sym]')).length, 2);
+        await page.click('#lsBody tr[data-sym="NEWUSDT"]');
+        assert.equal(await page.$eval('#view-coins', e => e.classList.contains('hidden')), false);
+    }, browser);
+
+    await run('psychology: a library rule is added, a due reminder pops up over any tab and is dismissed', async page => {
+        await page.addInitScript(() => { window.WebSocket = class { close() {} }; });
+        await page.route('**/api/v3/**', r => r.abort());
+        await page.route('**/fapi/v1/**', r => r.abort());
+        await page.route('**/api.bybit.com/**', r => r.abort());
+        await page.goto(PAGE + '#psych'); await page.waitForTimeout(300);
+        assert.equal(await page.locator('#psLib li').count(), 12);
+        await page.click('#psLib [data-lib="0"]');
+        assert.match(await page.textContent('#psList'), /Стоп ставлю до входу/);
+        assert.equal(await page.textContent('#psLib [data-lib="0"]'), 'Є');
+        // своє правило на весь день, щоб тест не залежав від години
+        await page.fill('#psText', 'Пауза після двох стопів'); await page.fill('#psEvery', '5');
+        await page.fill('#psFrom', '00:00'); await page.fill('#psTo', '23:59');
+        await page.click('#psSave');
+        assert.match(await page.textContent('#psCount'), /2 з 10/);
+        await page.click('#nav-charts');
+        await page.evaluate(() => window.psychTick());
+        await page.waitForFunction(() => !document.getElementById('psToast').hidden);
+        assert.match(await page.textContent('#psToastText'), /Пауза після двох стопів|Стоп ставлю/);
+        for (let i = 0; i < 2 && await page.isVisible('#psToast'); i++) await page.click('#psToastOk');
+        await page.evaluate(() => window.psychTick());
+        assert.equal(await page.isVisible('#psToast'), false, 'наступне — лише через 5 хв');
+        await page.reload(); await page.waitForTimeout(300);
+        assert.match(await page.textContent('#psList'), /Пауза після двох стопів/);
     }, browser);
 
     await run('profile menu: shows the Scope account with a masked email and 2FA, leads to «Торгівля» and signs out', async page => {
