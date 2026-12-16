@@ -271,3 +271,21 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 .sa-ev { display: flex; gap: 10px; padding: 6px 2px; border-bottom: 1px solid var(--ln); font-size: 12px; }
 .sa-ev time { color: var(--mu); white-space: nowrap; }
 .sa-ev b { color: var(--tx); }
+.fm-styles { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 12px; }
+
+/* Лістинги (listings.js) і Психологія (psych.js) */
+.ls-chart { width: 100%; height: 140px; display: block; margin: 4px 0 12px; }
+.ls-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
+.ls-binance { background: var(--warn); }
+.ls-bybit { background: var(--ac2); }
+.ls-total td { font-weight: 600; }
+.ls-new td { background: color-mix(in srgb, var(--ac) 8%, transparent); }
+.ls-badge { font-size: 10px; padding: 1px 6px; border-radius: 8px; background: var(--ac); color: var(--actx); }
+#lsBody tr[data-sym] { cursor: pointer; }
+.ps-lib { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.ps-lib li { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13px; padding: 6px 2px; border-bottom: 1px solid var(--ln); }
+.ps-toast { position: fixed; z-index: 90; top: 14px; left: 50%; transform: translateX(-50%); width: min(560px, calc(100vw - 24px));
+    display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--ac);
+    background: var(--pan2, #11151d); color: var(--tx); box-shadow: 0 12px 40px -12px rgba(0, 0, 0, .7); }
+.ps-toast[hidden] { display: none; }
+.ps-toast p { flex: 1; margin: 0; font-size: 14px; font-weight: 600; }

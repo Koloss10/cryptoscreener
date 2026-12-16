@@ -184,3 +184,101 @@ test('stats: net R subtracts the round-trip fee measured in R (fee% / risk%)', (
     assert.ok(Math.abs(st.avgR - 0.5) < 1e-9);
     assert.ok(Math.abs(st.avgNetR - 0) < 1e-9);
 });
+
+// ---- Девʼять нових формацій і стилі ----
+// Свічки за шляхом закриттів: open = попереднє закриття, тіні по 0.05
+const walk = (closes, from, start) => {
+    let prev = start;
+    return closes.map((c, k) => { const b = bar(from + k, { o: prev, h: Math.max(prev, c) + 0.05, l: Math.min(prev, c) - 0.05, c }); prev = c; return b; });
+};
+const line = (a, b, steps) => Array.from({ length: steps }, (_, k) => a + (b - a) * (k + 1) / steps);
+const find = (cs, type) => F.detect('XUSDT', cs, { walls: [] }).filter(s => s.type === type).map(s => s.side);
+
+test('13 types and 3 styles are named', () => {
+    assert.equal(Object.keys(F.NAMES).length, 13);
+    assert.deepEqual(Object.keys(F.STYLES), ['scalp', 'mid', 'long']);
+});
+
+test('fakeout: a close above the high that returns back inside is a short', () => {
+    const cs = [...flat(70), bar(70, { o: 100, h: 100.7, l: 100, c: 100.6 }), bar(71, { o: 100.6, h: 100.65, l: 99.95, c: 100 }), forming(72)];
+    assert.deepEqual(find(cs, 'fakeout'), ['short']);
+    assert.deepEqual(find([...flat(72), forming(72)], 'fakeout'), []);
+});
+
+test('range: a narrow 30-candle box broken with volume is a long, stop in the middle of the box', () => {
+    const cs = [...flat(70), bar(70, { o: 100.1, h: 100.6, l: 100.1, c: 100.5, q: 5000 }), forming(71)];
+    const s = F.detect('XUSDT', cs, { walls: [] }).find(x => x.type === 'range');
+    assert.equal(s.side, 'long'); assert.equal(s.stop, 100);
+});
+
+test('impulse: three strong candles in a row', () => {
+    const cs = [...flat(70), ...walk([100.5, 101, 101.5], 70, 100), forming(73)];
+    assert.deepEqual(find(cs, 'impulse'), ['long']);
+    const down = [...flat(70), ...walk([99.5, 99, 98.5], 70, 100), forming(73)];
+    assert.deepEqual(find(down, 'impulse'), ['short']);
+});
+
+test('break of structure: lower highs, then a close above the last high is a long', () => {
+    const closes = [...line(100, 101, 4), ...line(101, 99.8, 4), ...line(99.8, 100.6, 4), ...line(100.6, 99.6, 4), ...line(99.6, 100.5, 4), 100.8];
+    const cs = [...flat(50), ...walk(closes, 50, 100), forming(50 + closes.length)];
+    assert.deepEqual(find(cs, 'bos'), ['long']);
+});
+
+test('double top: a second touch of the high rejected by a red candle is a short', () => {
+    const closes = [...line(100, 101, 5), ...line(101, 100.3, 5), ...Array(4).fill(100.3), ...line(100.3, 100.95, 4)];
+    const cs = [...flat(50), ...walk(closes, 50, 100)];
+    const n = 50 + closes.length;
+    cs.push(bar(n, { o: 100.95, h: 101.05, l: 100.65, c: 100.7 }), forming(n + 1));
+    assert.deepEqual(find(cs, 'double'), ['short']);
+});
+
+test('engulfing at the bottom of the window is a long', () => {
+    const cs = [...flat(70), bar(70, { o: 100, h: 100.02, l: 99.75, c: 99.8 }), bar(71, { o: 99.78, h: 100.3, l: 99.7, c: 100.25 }), forming(72)];
+    assert.deepEqual(find(cs, 'engulf'), ['long']);
+});
+
+test('pin bar: a long lower wick at the low is a long, a small wick is not', () => {
+    const cs = [...flat(70), bar(70, { o: 100, h: 100.1, l: 99, c: 100.05 }), forming(71)];
+    assert.deepEqual(find(cs, 'pin'), ['long']);
+    assert.deepEqual(find([...flat(70), bar(70, { o: 100, h: 100.1, l: 99.9, c: 100.05 }), forming(71)], 'pin'), []);
+});
+
+test('squeeze: rising lows into a flat top, then a close above it is a long', () => {
+    const box = Array.from({ length: 20 }, (_, k) => { const l = 98.5 + k * 0.09; return bar(50 + k, { o: (l + 100.5) / 2, h: 100.5, l, c: (l + 100.5) / 2 }); });
+    const cs = [...flat(50), ...box, bar(70, { o: 100.4, h: 100.9, l: 100.3, c: 100.8 }), forming(71)];
+    assert.deepEqual(find(cs, 'squeeze'), ['long']);
+});
+
+test('EMA 20 pullback in an uptrend is a long', () => {
+    const closes = Array.from({ length: 70 }, (_, k) => 100 + 0.05 * (k + 1));
+    const cs = walk(closes, 0, 100);
+    const p = closes[closes.length - 1];
+    cs.push(bar(70, { o: p, h: p + 0.1, l: p - 1, c: p + 0.05 }), forming(71));
+    assert.deepEqual(find(cs, 'ema'), ['long']);
+});
+
+test('ctx.types limits the search; plain flat data gives nothing', () => {
+    const cs = [...flat(70), bar(70, { o: 100, h: 101.1, l: 100, c: 101, q: 5000 }), forming(71)];
+    assert.deepEqual(F.detect('XUSDT', cs, { walls: [], types: ['breakout'] }).map(s => s.type), ['breakout']);
+    assert.deepEqual(F.detect('XUSDT', [...flat(80), forming(80)], { walls: [] }), []);
+});
+
+test('mid style: signals on 5m candles carry the style, their own id and a 5× longer horizon', () => {
+    const FIVE = 5 * MIN;
+    const b5 = (i, o) => ({ ...bar(0, o), time: T0 + i * FIVE });
+    const cs = [...Array.from({ length: 70 }, (_, k) => b5(k, { o: 100, h: 100.2, l: 99.8, c: 100 })), b5(70, { o: 100, h: 101.1, l: 100, c: 101, q: 5000 }), b5(71, { o: 101, h: 101, l: 101, c: 101 })];
+    const s = F.detect('XUSDT', cs, { walls: [{ side: 'bid', price: 100, ageMs: 1e6 }], style: 'mid' }).find(x => x.type === 'breakout');
+    assert.equal(s.style, 'mid'); assert.ok(s.id.endsWith('|mid'));
+    assert.ok(!F.detect('XUSDT', cs, { walls: [{ side: 'bid', price: 100.9, ageMs: 1e6 }], style: 'mid' }).some(x => x.type === 'bounce'), 'плотності — лише для скальпінгу');
+    // через 70 хв (14 свічок по 5m) ще не «закінчився час», як було б на 1m
+    const after = Array.from({ length: 14 }, (_, k) => b5(71 + k, { o: 101, h: 101.05, l: 100.95, c: 101 }));
+    assert.equal(F.evaluate(s, after, s.time + 70 * MIN).status, 'open');
+    // 1m- і 5m-сигнали одного типу не глушать одне одного
+    const one = { ...s, style: undefined, id: 'x1' };
+    assert.equal(F.addSignals({ signals: [one] }, [s]).signals.length, 2);
+});
+
+test('charts highlight knows every formation type', () => {
+    const C = require('../charts-core.js');
+    for (const k of Object.keys(F.NAMES)) assert.equal(C.FORMATIONS[k], F.NAMES[k], k);
+});

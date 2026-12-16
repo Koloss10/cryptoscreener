@@ -31,6 +31,23 @@
         maxSignals: 500
     };
 
+    // Стилі: таймфрейм свічок і довжина «вікна» рівня. Скальпінг — 1m (як раніше), середньострок — 5m, довгострок — 15m
+    // (з 8 годин хвилинної історії потоку виходить ~32 свічки по 15m, тому вікно коротше).
+    const STYLES = {
+        scalp: { name: 'Скальпінг', tf: 1, lookback: 60, minHistory: 62 },
+        mid: { name: 'Середньострок', tf: 5, lookback: 48, minHistory: 62 },
+        long: { name: 'Довгострок', tf: 15, lookback: 24, minHistory: 28 }
+    };
+    const NAMES = {
+        breakout: 'Пробій рівня', retest: 'Ретест рівня', surge: 'Сплеск обсягу', bounce: 'Відскок від плотності',
+        fakeout: 'Хибний пробій', range: 'Вихід із проторговки', impulse: 'Імпульс', bos: 'Злам структури',
+        double: 'Подвійна вершина / дно', engulf: 'Поглинання біля рівня', pin: 'Пін-бар біля рівня', squeeze: 'Піджаття до рівня',
+        ema: 'Відкат до EMA 20'
+    };
+    const styleOf = name => STYLES[name] || STYLES.scalp;
+    const paramsFor = name => { const st = styleOf(name); return { ...P, lookback: st.lookback, minHistory: st.minHistory, tf: st.tf, style: STYLES[name] ? name : 'scalp' }; };
+    const tfMs = sig => (STYLES[sig && sig.style] ? STYLES[sig.style].tf : 1) * MIN;
+
     const mean = xs => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
     const maxHigh = cs => Math.max(...cs.map(c => c.high));
     const minLow = cs => Math.min(...cs.map(c => c.low));
@@ -44,30 +61,34 @@
         return mean(tr);
     }
 
-    function build(symbol, type, side, last, level, stop) {
+    function build(symbol, type, side, last, level, stop, p) {
         const entry = last.close;
         const risk = side === 'long' ? entry - stop : stop - entry;
-        if (!(risk > 0) || (risk / entry) * 100 > P.maxRiskPct) return null;
+        const maxRisk = P.maxRiskPct * Math.sqrt(p.tf);          // на старших таймфреймах свічки ширші, тож і стоп
+        if (!(risk > 0) || (risk / entry) * 100 > maxRisk) return null;
         const take = side === 'long' ? entry + P.rr * risk : entry - P.rr * risk;
-        return { id: `${symbol}|${type}|${side}|${last.time}`, symbol, type, side, time: last.time, level, entry, stop, take, status: 'open', r: null };
+        const id = `${symbol}|${type}|${side}|${last.time}` + (p.style === 'scalp' ? '' : `|${p.style}`);   // id 1m-сигналів — як раніше
+        const sig = { id, symbol, type, side, time: last.time, level, entry, stop, take, status: 'open', r: null };
+        if (p.style !== 'scalp') sig.style = p.style;
+        return sig;
     }
 
     const volOk = (candle, prior) => candle.quote >= P.volConfirm * mean(prior.slice(-20).map(c => c.quote));
 
-    function breakouts(symbol, closed, a) {
+    function breakouts(symbol, closed, a, p) {
         const n = closed.length, last = closed[n - 1], before = closed.slice(0, n - 1);
-        const window = before.slice(-P.lookback), hi = maxHigh(window), lo = minLow(window);
+        const window = before.slice(-p.lookback), hi = maxHigh(window), lo = minLow(window);
         if (!volOk(last, before)) return [];
-        if (last.close > hi) return [build(symbol, 'breakout', 'long', last, hi, hi - 0.5 * a)];
-        if (last.close < lo) return [build(symbol, 'breakout', 'short', last, lo, lo + 0.5 * a)];
+        if (last.close > hi) return [build(symbol, 'breakout', 'long', last, hi, hi - 0.5 * a, p)];
+        if (last.close < lo) return [build(symbol, 'breakout', 'short', last, lo, lo + 0.5 * a, p)];
         return [];
     }
 
     // Знаходить останній пробій у вікні ретесту, який ще не провалився
-    function findBrokenLevel(closed, side) {
+    function findBrokenLevel(closed, side, p) {
         const n = closed.length;
-        for (let j = n - 2; j >= Math.max(P.lookback, n - 1 - P.retestWindow); j--) {
-            const window = closed.slice(j - P.lookback, j);
+        for (let j = n - 2; j >= Math.max(p.lookback, n - 1 - P.retestWindow); j--) {
+            const window = closed.slice(j - p.lookback, j);
             const level = side === 'long' ? maxHigh(window) : minLow(window);
             const broke = side === 'long' ? closed[j].close > level : closed[j].close < level;
             if (!broke || !volOk(closed[j], closed.slice(0, j))) continue;
@@ -77,54 +98,211 @@
         return null;
     }
 
-    function retests(symbol, closed, a) {
+    function retests(symbol, closed, a, p) {
         const last = closed[closed.length - 1], out = [];
-        const up = findBrokenLevel(closed, 'long');
+        const up = findBrokenLevel(closed, 'long', p);
         if (up !== null && last.low <= up * (1 + P.retestTol) && last.close > up && last.close > last.open) {
-            out.push(build(symbol, 'retest', 'long', last, up, Math.min(last.low, up) - 0.3 * a));
+            out.push(build(symbol, 'retest', 'long', last, up, Math.min(last.low, up) - 0.3 * a, p));
         }
-        const down = findBrokenLevel(closed, 'short');
+        const down = findBrokenLevel(closed, 'short', p);
         if (down !== null && last.high >= down * (1 - P.retestTol) && last.close < down && last.close < last.open) {
-            out.push(build(symbol, 'retest', 'short', last, down, Math.max(last.high, down) + 0.3 * a));
+            out.push(build(symbol, 'retest', 'short', last, down, Math.max(last.high, down) + 0.3 * a, p));
         }
         return out;
     }
 
-    function surges(symbol, closed, a) {
-        const n = closed.length, need = 5 * 13;
-        if (n < need) return [];
+    // Вікно сплеску — 5 хвилин (на 1m це 5 свічок, на 5m і 15m — одна свічка) проти 12 таких вікон перед ним
+    function surges(symbol, closed, a, p) {
+        const w = Math.max(1, Math.round(5 / p.tf)), n = closed.length, need = w * 13;
+        if (n < need + 1) return [];
         const sum = cs => cs.reduce((s, c) => s + c.quote, 0);
-        const baseline = sum(closed.slice(n - need, n - 5)) / 12;
+        const baseline = sum(closed.slice(n - need, n - w)) / 12;
         if (!(baseline > 0)) return [];
-        const spike = sum(closed.slice(-5)) / baseline, last = closed[n - 1];
-        const movePct = (last.close / closed[n - 6].close - 1) * 100;
-        if (spike < P.surgeX || Math.abs(movePct) < P.surgeMovePct) return [];
-        if (movePct > 0 && last.close > last.open) return [build(symbol, 'surge', 'long', last, closed[n - 6].close, last.close - 1.5 * a)];
-        if (movePct < 0 && last.close < last.open) return [build(symbol, 'surge', 'short', last, closed[n - 6].close, last.close + 1.5 * a)];
+        const spike = sum(closed.slice(-w)) / baseline, last = closed[n - 1], ref = closed[n - 1 - w];
+        const movePct = (last.close / ref.close - 1) * 100;
+        if (spike < P.surgeX || Math.abs(movePct) < P.surgeMovePct * Math.sqrt(p.tf)) return [];
+        if (movePct > 0 && last.close > last.open) return [build(symbol, 'surge', 'long', last, ref.close, last.close - 1.5 * a, p)];
+        if (movePct < 0 && last.close < last.open) return [build(symbol, 'surge', 'short', last, ref.close, last.close + 1.5 * a, p)];
         return [];
     }
 
-    function bounces(symbol, closed, a, walls) {
+    function bounces(symbol, closed, a, walls, p) {
         const last = closed[closed.length - 1], out = [];
         for (const w of walls || []) {
             if (!(w.ageMs >= P.wallMinAgeMs) || Math.abs(last.close - w.price) / last.close * 100 > P.bounceNearPct) continue;
             if (w.side === 'bid' && last.low <= w.price * (1 + P.bounceTouch) && last.close > w.price && last.close > last.open) {
-                out.push(build(symbol, 'bounce', 'long', last, w.price, w.price - 0.5 * a));
+                out.push(build(symbol, 'bounce', 'long', last, w.price, w.price - 0.5 * a, p));
             } else if (w.side === 'ask' && last.high >= w.price * (1 - P.bounceTouch) && last.close < w.price && last.close < last.open) {
-                out.push(build(symbol, 'bounce', 'short', last, w.price, w.price + 0.5 * a));
+                out.push(build(symbol, 'bounce', 'short', last, w.price, w.price + 0.5 * a, p));
             }
         }
         return out;
     }
 
+
+    // ---- Дев'ять формацій поверх чотирьох базових. Пороги в ATR, тож однаково працюють на 1m, 5m і 15m ----
+
+    // Локальні екстремуми: свічка i — вершина (дно), якщо її high (low) вищий (нижчий) за radius сусідів зліва й не нижчий (не вищий) за сусідів справа
+    function pivots(cs, radius) {
+        const highs = [], lows = [];
+        for (let i = radius; i < cs.length - radius; i++) {
+            let hi = true, lo = true;
+            for (let k = i - radius; k <= i + radius; k++) {
+                if (k === i) continue;
+                // рівні сусіди зліва не дають другої вершини на тому самому плато
+                if (k < i ? cs[k].high >= cs[i].high : cs[k].high > cs[i].high) hi = false;
+                if (k < i ? cs[k].low <= cs[i].low : cs[k].low < cs[i].low) lo = false;
+            }
+            if (hi) highs.push(i);
+            if (lo) lows.push(i);
+        }
+        return { highs, lows };
+    }
+
+    // Хибний пробій: попередня свічка закрилась за рівнем вікна, остання повернулась назад протилежною свічкою
+    function fakeouts(symbol, closed, a, p) {
+        const n = closed.length, prev = closed[n - 2], last = closed[n - 1];
+        const window = closed.slice(n - 2 - p.lookback, n - 2);
+        if (window.length < p.lookback) return [];
+        const hi = maxHigh(window), lo = minLow(window);
+        if (prev.close > hi && last.close < hi && last.close < last.open) return [build(symbol, 'fakeout', 'short', last, hi, Math.max(prev.high, last.high) + 0.3 * a, p)];
+        if (prev.close < lo && last.close > lo && last.close > last.open) return [build(symbol, 'fakeout', 'long', last, lo, Math.min(prev.low, last.low) - 0.3 * a, p)];
+        return [];
+    }
+
+    // Вихід із проторговки: 30 свічок у вузькому діапазоні (≤ 4 ATR), закриття за ним з обсягом
+    function ranges(symbol, closed, a, p) {
+        const n = closed.length, last = closed[n - 1], box = closed.slice(n - 31, n - 1);
+        if (box.length < 30) return [];
+        const hi = maxHigh(box), lo = minLow(box), mid = (hi + lo) / 2;
+        if (hi - lo > 4 * a || !volOk(last, closed.slice(0, n - 1))) return [];
+        if (last.close > hi) return [build(symbol, 'range', 'long', last, hi, mid, p)];
+        if (last.close < lo) return [build(symbol, 'range', 'short', last, lo, mid, p)];
+        return [];
+    }
+
+    // Імпульс: три свічки поспіль в один бік, тіло кожної ≥ 0.8 ATR, разом ≥ 3 ATR
+    function impulses(symbol, closed, a, p) {
+        const n = closed.length, three = closed.slice(n - 3);
+        const up = three.every(c => c.close > c.open && c.close - c.open >= 0.8 * a);
+        const down = three.every(c => c.close < c.open && c.open - c.close >= 0.8 * a);
+        const move = three[2].close - three[0].open, last = three[2];
+        if (up && move >= 3 * a) return [build(symbol, 'impulse', 'long', last, three[0].open, last.close - 1.5 * a, p)];
+        if (down && -move >= 3 * a) return [build(symbol, 'impulse', 'short', last, three[0].open, last.close + 1.5 * a, p)];
+        return [];
+    }
+
+    // Злам структури: ціна знижувалась (дві останні вершини нижчі одна за одну) і закрилась вище останньої вершини — і навпаки
+    function structures(symbol, closed, a, p) {
+        const n = closed.length, last = closed[n - 1], prev = closed[n - 2];
+        const part = closed.slice(Math.max(0, n - 1 - 2 * p.lookback), n - 1);
+        const { highs, lows } = pivots(part, 3);
+        const out = [];
+        if (highs.length >= 2 && lows.length) {
+            const h1 = part[highs[highs.length - 2]].high, h2 = part[highs[highs.length - 1]].high;
+            const sl = part[lows[lows.length - 1]].low;
+            if (h2 < h1 && prev.close <= h2 && last.close > h2) out.push(build(symbol, 'bos', 'long', last, h2, Math.min(sl, last.low) - 0.2 * a, p));
+        }
+        if (lows.length >= 2 && highs.length) {
+            const l1 = part[lows[lows.length - 2]].low, l2 = part[lows[lows.length - 1]].low;
+            const sh = part[highs[highs.length - 1]].high;
+            if (l2 > l1 && prev.close >= l2 && last.close < l2) out.push(build(symbol, 'bos', 'short', last, l2, Math.max(sh, last.high) + 0.2 * a, p));
+        }
+        return out;
+    }
+
+    // Подвійна вершина (дно): ціна вдруге дійшла до вершини, що стоїть не ближче за 8 свічок, і відбилась протилежною свічкою
+    function doubles(symbol, closed, a, p) {
+        const n = closed.length, last = closed[n - 1];
+        const part = closed.slice(Math.max(0, n - 1 - p.lookback), n - 1);
+        const { highs, lows } = pivots(part, 2);
+        const tol = 0.3 * a, out = [];
+        const top = highs.filter(i => part.length - i >= 8).map(i => part[i].high).find(h => Math.abs(last.high - h) <= tol && h >= maxHigh(part) - tol);
+        if (top !== undefined && last.close < last.open && last.close < top - tol) out.push(build(symbol, 'double', 'short', last, top, Math.max(top, last.high) + 0.3 * a, p));
+        const bottom = lows.filter(i => part.length - i >= 8).map(i => part[i].low).find(l => Math.abs(last.low - l) <= tol && l <= minLow(part) + tol);
+        if (bottom !== undefined && last.close > last.open && last.close > bottom + tol) out.push(build(symbol, 'double', 'long', last, bottom, Math.min(bottom, last.low) - 0.3 * a, p));
+        return out;
+    }
+
+    // Поглинання біля краю вікна: тіло останньої свічки повністю накриває тіло попередньої протилежної
+    function engulfs(symbol, closed, a, p) {
+        const n = closed.length, last = closed[n - 1], prev = closed[n - 2];
+        const window = closed.slice(n - 1 - p.lookback, n - 2);
+        if (window.length < p.lookback - 1) return [];
+        const hi = maxHigh(window), lo = minLow(window);
+        const bull = prev.close < prev.open && last.close > last.open && last.close >= prev.open && last.open <= prev.close && last.close - last.open >= 0.5 * a;
+        const bear = prev.close > prev.open && last.close < last.open && last.close <= prev.close && last.open >= prev.open && last.open - last.close >= 0.5 * a;
+        const low = Math.min(prev.low, last.low), high = Math.max(prev.high, last.high);
+        if (bull && low <= lo + 0.3 * a) return [build(symbol, 'engulf', 'long', last, lo, low - 0.2 * a, p)];
+        if (bear && high >= hi - 0.3 * a) return [build(symbol, 'engulf', 'short', last, hi, high + 0.2 * a, p)];
+        return [];
+    }
+
+    // Пін-бар біля краю вікна: довга тінь (≥ 2 тіла і ≥ 60% свічки), свічка не менша за ATR
+    function pins(symbol, closed, a, p) {
+        const n = closed.length, last = closed[n - 1];
+        const window = closed.slice(n - 1 - p.lookback, n - 1);
+        if (window.length < p.lookback) return [];
+        const range = last.high - last.low, body = Math.abs(last.close - last.open);
+        if (range < a) return [];
+        const lower = Math.min(last.open, last.close) - last.low, upper = last.high - Math.max(last.open, last.close);
+        if (lower >= 2 * body && lower >= 0.6 * range && last.low <= minLow(window) + 0.3 * a) return [build(symbol, 'pin', 'long', last, minLow(window), last.low - 0.2 * a, p)];
+        if (upper >= 2 * body && upper >= 0.6 * range && last.high >= maxHigh(window) - 0.3 * a) return [build(symbol, 'pin', 'short', last, maxHigh(window), last.high + 0.2 * a, p)];
+        return [];
+    }
+
+    // Піджаття: 20 свічок упираються в рівний верх (≥ 3 дотики), мінімуми ростуть; закриття над верхом — і дзеркально
+    function squeezes(symbol, closed, a, p) {
+        const n = closed.length, last = closed[n - 1], box = closed.slice(n - 21, n - 1);
+        if (box.length < 20) return [];
+        const hi = maxHigh(box), lo = minLow(box), tol = 0.3 * a;
+        const firstLow = minLow(box.slice(0, 7)), lastLow = minLow(box.slice(-7));
+        const firstHigh = maxHigh(box.slice(0, 7)), lastHigh = maxHigh(box.slice(-7));
+        const touchesTop = box.filter(c => c.high >= hi - tol).length, touchesBottom = box.filter(c => c.low <= lo + tol).length;
+        if (touchesTop >= 3 && lastLow - firstLow >= a && last.close > hi) return [build(symbol, 'squeeze', 'long', last, hi, lastLow - 0.2 * a, p)];
+        if (touchesBottom >= 3 && firstHigh - lastHigh >= a && last.close < lo) return [build(symbol, 'squeeze', 'short', last, lo, lastHigh + 0.2 * a, p)];
+        return [];
+    }
+
+    function ema(values, period) {
+        const k = 2 / (period + 1);
+        let e = values.slice(0, period).reduce((s, x) => s + x, 0) / period;
+        for (let i = period; i < values.length; i++) e = values[i] * k + e * (1 - k);
+        return e;
+    }
+
+    // Відкат до EMA 20 у тренді: EMA20 над EMA50, п'ять свічок до того трималися над EMA20, остання торкнулась і закрилась вище
+    function emaPullbacks(symbol, closed, a, p) {
+        const n = closed.length;
+        if (n < 55) return [];
+        const closes = closed.map(c => c.close), last = closed[n - 1];
+        const e20 = ema(closes, 20), e50 = ema(closes, 50), e20prev = ema(closes.slice(0, n - 5), 20);
+        const before = closed.slice(n - 6, n - 1);
+        if (e20 > e50 && e20 > e20prev && before.every(c => c.close > e20) && last.low <= e20 + 0.1 * a && last.close > e20 && last.close > last.open) {
+            return [build(symbol, 'ema', 'long', last, e20, Math.min(last.low, e20) - 0.5 * a, p)];
+        }
+        if (e20 < e50 && e20 < e20prev && before.every(c => c.close < e20) && last.high >= e20 - 0.1 * a && last.close < e20 && last.close < last.open) {
+            return [build(symbol, 'ema', 'short', last, e20, Math.max(last.high, e20) + 0.5 * a, p)];
+        }
+        return [];
+    }
+
     // Формації на останній ЗАКРИТІЙ свічці (остання в масиві — та, що формується, її відкидаємо)
+    // ctx.style: scalp (свічки 1m, типово) | mid (5m) | long (15m) — свічки передаються вже потрібного таймфрейму.
+    // ctx.types: які формації шукати (типово всі). Плотності (bounce) — лише для скальпінгу: стіни живуть хвилини.
+    const DETECTORS = { breakout: breakouts, retest: retests, surge: surges, fakeout: fakeouts, range: ranges, impulse: impulses,
+        bos: structures, double: doubles, engulf: engulfs, pin: pins, squeeze: squeezes, ema: emaPullbacks };
     function detect(symbol, candles, ctx) {
+        const p = paramsFor(ctx && ctx.style);
         const closed = candles.slice(0, -1);
-        if (closed.length < P.minHistory) return [];
+        if (closed.length < p.minHistory) return [];
         const a = atr(closed.slice(0, -1));
         if (!(a > 0)) return [];
-        return [...breakouts(symbol, closed, a), ...retests(symbol, closed, a), ...surges(symbol, closed, a), ...bounces(symbol, closed, a, ctx && ctx.walls)]
-            .filter(Boolean);
+        const want = ctx && Array.isArray(ctx.types) ? new Set(ctx.types) : null;
+        const out = [];
+        for (const [type, fn] of Object.entries(DETECTORS)) if (!want || want.has(type)) out.push(...fn(symbol, closed, a, p));
+        if (p.style === 'scalp' && (!want || want.has('bounce'))) out.push(...bounces(symbol, closed, a, ctx && ctx.walls, p));
+        return out.filter(Boolean);
     }
 
     // Додає нові сигнали без мутації: дедуп за id і cooldown на (монета, тип, бік)
@@ -132,7 +310,8 @@
         let signals = state.signals.slice();
         for (const s of fresh) {
             if (signals.some(x => x.id === s.id)) continue;
-            if (signals.some(x => x.symbol === s.symbol && x.type === s.type && x.side === s.side && Math.abs(s.time - x.time) < P.cooldownMs)) continue;
+            if (signals.some(x => x.symbol === s.symbol && x.type === s.type && x.side === s.side && (x.style || 'scalp') === (s.style || 'scalp')
+                && Math.abs(s.time - x.time) < P.cooldownMs * tfMs(s) / MIN)) continue;
             signals.push(s);
         }
         if (signals.length > P.maxSignals) signals = signals.slice(signals.length - P.maxSignals);
@@ -143,21 +322,23 @@
     // Пропуск у даних (сон пристрою, обрив зʼєднання) результат не вигадує: сигнал лишається відкритим, а коли час
     // вийшов, а шлях відновити неможливо — «unknown».
     function evaluate(sig, closedCandles, now) {
+        const k = tfMs(sig) / MIN;                       // на 5m і 15m горизонт і допустимі пропуски довші в стільки ж разів
+        const horizon = P.horizonMs * k;
         const after = closedCandles.filter(c => c.time > sig.time);
-        const expired = now - sig.time >= P.horizonMs;
+        const expired = now - sig.time >= horizon;
         const unresolved = () => (expired ? { status: 'unknown', r: null } : { status: 'open', r: null });
         const risk = Math.abs(sig.entry - sig.stop), reward = Math.abs(sig.take - sig.entry) / risk;
         const long = sig.side === 'long';
         let prev = sig.time, lastInside = null;
         for (const c of after) {
-            if (c.time > sig.time + P.horizonMs) break;
-            if (c.time - prev > (prev === sig.time ? P.coverGapMs : P.gapMs)) return unresolved();
+            if (c.time > sig.time + horizon) break;
+            if (c.time - prev > (prev === sig.time ? P.coverGapMs : P.gapMs) * k) return unresolved();
             if (long ? c.low <= sig.stop : c.high >= sig.stop) return { status: 'loss', r: -1, closedAt: c.time };
             if (long ? c.high >= sig.take : c.low <= sig.take) return { status: 'win', r: reward, closedAt: c.time };
             prev = c.time; lastInside = c;
         }
         if (!expired) return { status: 'open', r: null };
-        if (!lastInside || lastInside.time < sig.time + P.horizonMs - P.endTolMs) return { status: 'unknown', r: null };
+        if (!lastInside || lastInside.time < sig.time + horizon - P.endTolMs * k) return { status: 'unknown', r: null };
         return { status: 'expired', r: ((long ? lastInside.close - sig.entry : sig.entry - lastInside.close) / risk), closedAt: lastInside.time };
     }
 
@@ -193,7 +374,7 @@
         return out;
     }
 
-    const api = { P, detect, addSignals, evaluate, stats, isFresh, freshWalls };
+    const api = { P, STYLES, NAMES, detect, addSignals, evaluate, stats, isFresh, freshWalls, pivots };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.Formations = api;
 })(typeof window !== 'undefined' ? window : globalThis);

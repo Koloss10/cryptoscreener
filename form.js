@@ -1,19 +1,22 @@
-// Вкладка «Формації»: запускає детектор (formations.js) на живих 1m-свічках, веде історію сигналів у браузері
-// й показує статистику відпрацювання за 24 год, 7 днів і весь час.
+// Вкладка «Формації»: запускає детектор (formations.js) на живих свічках у трьох стилях (1m, 5m, 15m), веде історію
+// сигналів у браузері й показує статистику відпрацювання за 24 год, 7 і 30 днів та весь час.
 (function () {
     'use strict';
 
     const STORE_KEY = 'cs_form_v1';
     const SCAN_MS = 5000;
     const DAY = 24 * 60 * 60000;
-    const TYPE_NAMES = { breakout: 'Пробій рівня', retest: 'Ретест рівня', surge: 'Сплеск обсягу', bounce: 'Відскок від плотності' };
-    const state = { signals: [], type: 'all', onlyOpen: false, sound: false };
+    const TYPE_NAMES = window.Formations.NAMES;
+    const STYLES = window.Formations.STYLES;
+    const state = { signals: [], type: 'all', style: 'all', styles: Object.keys(STYLES), onlyOpen: false, sound: false };
 
     const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const visible = id => { const el = document.getElementById(id); return !!el && !el.classList.contains('hidden'); };
     const STATUSES = ['open', 'win', 'loss', 'expired', 'unknown'];
     const validSignal = s => s && typeof s.id === 'string' && TYPE_NAMES[s.type] && (s.side === 'long' || s.side === 'short')
-        && ['time', 'entry', 'stop', 'take'].every(k => Number.isFinite(s[k])) && STATUSES.includes(s.status);
+        && ['time', 'entry', 'stop', 'take'].every(k => Number.isFinite(s[k])) && STATUSES.includes(s.status)
+        && (s.style === undefined || STYLES[s.style]);
+    const styleOf = s => s.style || 'scalp';
 
     function load() {
         try {
@@ -22,10 +25,12 @@
             if (saved && typeof saved.sound === 'boolean') state.sound = saved.sound;
             if (saved && typeof saved.onlyOpen === 'boolean') state.onlyOpen = saved.onlyOpen;
             if (saved && (saved.type === 'all' || TYPE_NAMES[saved.type])) state.type = saved.type;
+            if (saved && (saved.style === 'all' || STYLES[saved.style])) state.style = saved.style;
+            if (saved && Array.isArray(saved.styles)) state.styles = saved.styles.filter(x => STYLES[x]);
         } catch (e) { /* сховище недоступне або пошкоджене — починаємо з порожньої історії */ }
     }
     function save() {
-        try { localStorage.setItem(STORE_KEY, JSON.stringify({ signals: state.signals, sound: state.sound, onlyOpen: state.onlyOpen, type: state.type })); }
+        try { localStorage.setItem(STORE_KEY, JSON.stringify({ signals: state.signals, sound: state.sound, onlyOpen: state.onlyOpen, type: state.type, style: state.style, styles: state.styles })); }
         catch (e) { /* приватний режим або переповнення: історія не збережеться, це не критично */ }
     }
 
@@ -39,16 +44,20 @@
         for (const row of feed.getRows()) {
             const cs = feed.getCandles(row.symbol);
             if (!window.Formations.isFresh(cs, now)) continue;        // сон пристрою або обрив: старі свічки не аналізуємо
-            candlesBy.set(row.symbol, cs);
             const walls = window.Formations.freshWalls(window.densFeed ? window.densFeed.forSymbol(row.symbol) : [], now);
-            fresh.push(...window.Formations.detect(row.symbol, cs, { walls }));
+            for (const style of Object.keys(STYLES)) {
+                const tf = STYLES[style].tf;
+                const c = tf === 1 ? cs : window.Metrics.aggregate(cs, tf);
+                candlesBy.set(row.symbol + '|' + style, c);
+                if (state.styles.includes(style)) fresh.push(...window.Formations.detect(row.symbol, c, { walls, style }));
+            }
         }
         const before = state.signals;
         let next = window.Formations.addSignals({ signals: before }, fresh).signals;
         const added = next.filter(s => !before.some(b => b.id === s.id));
         next = next.map(s => {
             if (s.status !== 'open') return s;
-            const cs = candlesBy.get(s.symbol);
+            const cs = candlesBy.get(s.symbol + '|' + styleOf(s));
             if (!cs) return s;                                         // немає свіжих даних — не вирішуємо за відсутності фактів
             const res = window.Formations.evaluate(s, cs.slice(0, -1), now);
             return res.status === s.status ? s : { ...s, ...res };
@@ -86,14 +95,16 @@
     function render() {
         if (!visible('view-form')) return;
         const now = Date.now();
-        const day = window.Formations.stats(state.signals, DAY, now), week = window.Formations.stats(state.signals, 7 * DAY, now), all = window.Formations.stats(state.signals, Infinity, now);
+        const inStyle = state.signals.filter(s => state.style === 'all' || styleOf(s) === state.style);
+        const per = ms => window.Formations.stats(inStyle, ms, now);
+        const day = per(DAY), week = per(7 * DAY), month = per(30 * DAY), all = per(Infinity);
         document.getElementById('fmStats').innerHTML = Object.entries(TYPE_NAMES).map(([k, name]) =>
-            `<tr><td>${name}</td>${statCell(day[k])}${statCell(week[k])}${statCell(all[k])}</tr>`).join('');
+            `<tr><td>${name}</td>${statCell(day[k])}${statCell(week[k])}${statCell(month[k])}${statCell(all[k])}</tr>`).join('');
 
-        const list = state.signals.filter(s => (state.type === 'all' || s.type === state.type) && (!state.onlyOpen || s.status === 'open')).slice().reverse();
+        const list = inStyle.filter(s => (state.type === 'all' || s.type === state.type) && (!state.onlyOpen || s.status === 'open')).slice().reverse();
         document.getElementById('fmBody').innerHTML = list.length
             ? list.map(s => `<tr data-sym="${esc(s.symbol)}" tabindex="0"><td>${esc(fmtTime(s.time))}</td><td>${esc(s.symbol.replace(/USDT$/, ''))}<span class="lv-mu"> /USDT</span></td>`
-                + `<td>${esc(TYPE_NAMES[s.type])}</td><td class="${s.side === 'long' ? 'lv-up' : 'lv-dn'}">${s.side === 'long' ? 'LONG ▲' : 'SHORT ▼'}</td>`
+                + `<td>${esc(TYPE_NAMES[s.type])}<span class="lv-mu"> · ${esc(STYLES[styleOf(s)].tf + 'm')}</span></td><td class="${s.side === 'long' ? 'lv-up' : 'lv-dn'}">${s.side === 'long' ? 'LONG ▲' : 'SHORT ▼'}</td>`
                 + `<td>$${esc(window.fmt(s.entry))}</td><td class="lv-dn">$${esc(window.fmt(s.stop))}</td><td class="lv-up">$${esc(window.fmt(s.take))}</td><td>${statusCell(s)}</td><td><button type="button" class="lv-btn" data-trade="${esc(s.symbol)}" data-side="${s.side}" title="Відкрити торгову панель з цією парою (ордер не надсилається)">🛒</button></td></tr>`).join('')
             : `<tr><td colspan="9" class="lv-empty">${state.signals.length ? 'Немає сигналів за цими фільтрами.' : 'Поки що формацій не знайдено. Детектор працює, поки відкрита сторінка: перший сигнал зʼявиться, коли закриється відповідна свічка.'}</td></tr>`;
         document.getElementById('fmCount').textContent = `${list.length} з ${state.signals.length} сигналів`;
@@ -102,7 +113,19 @@
     function bind() {
         const type = document.getElementById('fmType'), open = document.getElementById('fmOpen'), sound = document.getElementById('fmSound');
         type.value = state.type; open.checked = state.onlyOpen; sound.checked = state.sound;
+        type.innerHTML = '<option value="all">Усі</option>' + Object.entries(TYPE_NAMES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+        type.value = state.type;
         type.addEventListener('change', () => { state.type = type.value; save(); render(); });
+        const style = document.getElementById('fmStyle');
+        style.value = state.style;
+        style.addEventListener('change', () => { state.style = style.value; save(); render(); });
+        document.querySelectorAll('#fmStyles input[data-style]').forEach(cb => {
+            cb.checked = state.styles.includes(cb.dataset.style);
+            cb.addEventListener('change', () => {
+                state.styles = [...document.querySelectorAll('#fmStyles input[data-style]:checked')].map(x => x.dataset.style);
+                save();
+            });
+        });
         open.addEventListener('change', () => { state.onlyOpen = open.checked; save(); render(); });
         sound.addEventListener('change', () => { state.sound = sound.checked; save(); if (state.sound && window.beep) window.beep(660); });
         const body = document.getElementById('fmBody');
