@@ -169,9 +169,10 @@ async function run(name, fn, browser) {
     }, browser);
 
 
-    // --- меню профілю: лише цей пристрій, переходи в Okavo Pilot ---
-    await run('profile menu: opens from the avatar, saves name, colour and start tab on this device, links to Pilot', async page => {
+    // --- меню профілю: імʼя й вигляд на цьому пристрої, власний акаунт Scope (окремий від Pilot) ---
+    await run('profile menu: opens from the avatar, saves name, colour and start tab on this device, shows a guest account', async page => {
         await mockBinance(page);
+        await page.route('**/ozffbhmfyoerdiosbfqq.supabase.co/**', r => r.abort());
         await page.goto(PAGE); await page.waitForTimeout(600);
         assert.equal(await page.textContent('#pfAvatar'), '?');
         assert.equal(await page.isVisible('#pfMenu'), false);
@@ -184,9 +185,10 @@ async function run(name, fn, browser) {
         await page.click('#pfColors [data-color="cyan"]');
         assert.equal(await page.getAttribute('#pfAvatar', 'data-color'), 'cyan');
         await page.selectOption('#pfStart', 'dens');
-        const hrefs = await page.$$eval('#pfMenu [data-pilot]', as => as.map(a => a.href));
-        assert.equal(hrefs.length, 4);
-        assert.ok(hrefs.every(h => h === 'https://koloss10.github.io/Orbix/'));
+        await page.waitForFunction(() => /Гість/.test(document.getElementById('pfAcct').textContent));
+        assert.match(await page.textContent('#pfLoginLbl'), /Увійти або зареєструватися/);
+        assert.equal(await page.isVisible('#pfSignOut'), false);
+        assert.equal(await page.locator('#pfMenu a[href*="Orbix"]').count(), 0);                 // окремий акаунт: без переходів у Pilot
         // на телефоні меню не виходить за екран
         const box = await page.$eval('#pfMenu', e => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right }; });
         assert.ok(box.l >= 0 && box.r <= 390, JSON.stringify(box));
@@ -206,6 +208,7 @@ async function run(name, fn, browser) {
 
     await run('profile menu: a tab link in the address wins over the start tab; reset clears only Scope keys', async page => {
         await mockBinance(page);
+        await page.route('**/ozffbhmfyoerdiosbfqq.supabase.co/**', r => r.abort());
         await page.addInitScript(() => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('okavo_scope_profile_v1', JSON.stringify({ name: 'Ann', startTab: 'dens' })); localStorage.setItem('zorya3', 'pilot-bots'); } });
         await page.goto(PAGE + '#cmp'); await page.waitForTimeout(600);
         assert.equal(await page.$eval('#view-cmp', e => e.classList.contains('hidden')), false);
@@ -636,6 +639,28 @@ async function run(name, fn, browser) {
         return calls;
     }
     const acceptDialogs = (page, store) => page.on('dialog', d => { store.push(d.message()); d.accept(); });
+
+    await run('profile menu: shows the Scope account with a masked email and 2FA, leads to «Торгівля» and signs out', async page => {
+        const calls = await tradeSetup(page);
+        await page.click('#pfBtn');
+        await page.waitForFunction(() => /2FA ✓/.test(document.getElementById('pfAcct').textContent));
+        const line = await page.textContent('#pfAcct');
+        assert.match(line, /m…@example\.com/); assert.doesNotMatch(line, /me@example/);
+        assert.equal(await page.isVisible('#pfSignOut'), true);
+        await page.click('#pfSignOut');
+        await page.waitForFunction(() => /Гість/.test(document.getElementById('pfAcct').textContent));
+        assert.ok(calls.auth.some(c => c.path === '/auth/v1/logout'));
+        await page.click('#pfMenu [data-go="trade"] >> nth=1');                       // «Біржі й ключі» → вкладка «Торгівля»
+        assert.equal(await page.isVisible('#pfMenu'), false);
+        assert.equal(await page.$eval('#view-trade', e => e.classList.contains('hidden')), false);
+    }, browser);
+
+    await run('profile menu: signed in without 2FA asks to confirm 2FA', async page => {
+        await tradeSetup(page, { session: fakeSession('aal1', VERIFIED) });
+        await page.click('#pfBtn');
+        await page.waitForFunction(() => /потрібна 2FA/.test(document.getElementById('pfAcct').textContent));
+        assert.match(await page.textContent('#pfLoginLbl'), /Підтвердити 2FA/);
+    }, browser);
     const msg = page => page.textContent('#trMsg');
 
     await run('trade: without a session only the login form is shown and nothing is sent anywhere', async page => {

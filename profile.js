@@ -1,5 +1,6 @@
 // Меню профілю Scope (кнопка-аватар у шапці): імʼя й колір аватара, стартова вкладка, обране, скидання налаштувань
-// на цьому пристрої, переходи до акаунта, бірж і сповіщень в Okavo Pilot. Нічого не надсилає на сервер.
+// на цьому пристрої, стан власного акаунта Scope (вхід, 2FA) і переходи до входу та ключів у «Торгівлі».
+// Сам нічого не надсилає на сервер: стан входу читає з локальної сесії через window.scopeAuth (trade.js).
 // Ядро — profile-core.js (tests/profile-core.test.js).
 (function () {
     'use strict';
@@ -42,8 +43,21 @@
         paintAvatar();
     }
 
+    // Стан акаунта Scope: лише з локальної сесії (window.scopeAuth з trade.js)
+    async function renderAccount() {
+        const el = $('pfAcct');
+        let st = { signedIn: false, aal2: false, email: '' };
+        try { if (window.scopeAuth) st = await window.scopeAuth.status(); } catch (e) { /* без мережі — показуємо гостя */ }
+        const acc = P.accountLine(st);
+        el.textContent = acc.text;
+        el.dataset.s = acc.tone;
+        $('pfLoginLbl').textContent = acc.action;
+        $('pfSignOut').hidden = !st.signedIn;
+    }
+
     function open() {
         renderMenu();
+        renderAccount();
         $('pfMenu').hidden = false;
         $('pfBtn').setAttribute('aria-expanded', 'true');
         $('pfName').focus();
@@ -81,7 +95,17 @@
             try { SCOPE_KEYS.forEach(k => localStorage.removeItem(k)); } catch (e) { /* приватний режим */ }
             location.reload();
         });
-        for (const a of document.querySelectorAll('#pfMenu [data-pilot]')) a.href = P.PILOT_URL;
+        $('pfMenu').addEventListener('click', e => {
+            const b = e.target.closest('[data-go]'); if (!b) return;
+            close();
+            const nav = $('nav-' + b.dataset.go);
+            if (nav && window.openTab) window.openTab(b.dataset.go, nav);
+        });
+        $('pfSignOut').addEventListener('click', async () => {
+            if (!window.scopeAuth) return;
+            await window.scopeAuth.signOut();
+            renderAccount();
+        });
     }
 
     function start() {

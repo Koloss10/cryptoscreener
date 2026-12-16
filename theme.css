@@ -146,3 +146,5 @@ button:active { transform: scale(.98); }
 /* шапка з аватаром: на вузькому екрані ціна й аватар переносяться, а не розсувають сторінку */
 header.panel > div:first-child { flex-wrap: wrap; row-gap: 8px; }
 header.panel > div:first-child > div:first-child { min-width: 0; }
+.pf-acct { margin: 0; font-size: 13px; }
+.pf-acct[data-s="ok"] { color: var(--up); } .pf-acct[data-s="warn"] { color: var(--warn); }

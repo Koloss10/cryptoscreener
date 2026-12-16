@@ -344,6 +344,19 @@
     };
     window.renderTrade = function () { syncUi(); refresh(); };      // спершу синхронно (пара в полі = пара в стані), потім стан із сервера
     window.tradeState = state;          // для тестів і діагностики; токенів і секретів тут немає
+    // Стан входу для меню профілю (profile.js): лише з локальної сесії, без запитів до бірж і ключів
+    window.scopeAuth = {
+        async status() {
+            const sb = client();
+            if (!sb) return { ready: false, signedIn: false, aal2: false, email: '' };
+            const s = await sb.auth.getSession();
+            const sess = s.data && s.data.session;
+            if (!sess) return { ready: true, signedIn: false, aal2: false, email: '' };
+            const a = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+            return { ready: true, signedIn: true, aal2: !!(a.data && a.data.currentLevel === 'aal2'), email: (sess.user && sess.user.email) || '' };
+        },
+        signOut: () => signOut()
+    };
 
     window.addEventListener('DOMContentLoaded', () => { bind(); syncUi(); });
 })();
