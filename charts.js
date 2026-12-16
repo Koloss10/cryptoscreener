@@ -173,7 +173,10 @@
     const barsOf = card => +card.dataset.bars || space().bars;
     function optsOf(card) {
         if (!card.dataset.opts) return space();
-        try { const o = JSON.parse(card.dataset.opts); return { showVol: o.showVol !== false, dayRange: o.dayRange !== false, ema: Array.isArray(o.ema) ? o.ema : [] }; }
+        try {
+            const o = JSON.parse(card.dataset.opts);
+            return { showVol: o.showVol !== false, dayRange: o.dayRange !== false, ema: Array.isArray(o.ema) ? o.ema : [], levels: o.levels !== false, trends: !!o.trends, walls: o.walls !== false, minTouches: o.minTouches || 3 };
+        }
         catch (e) { return space(); }
     }
     // Вид картки (масштаб і прокрутка) для її поточного таймфрейму; новий таймфрейм — вид з нуля
@@ -204,6 +207,22 @@
     }
 
     const LABEL_W = 58;
+    // Рівні й трендові лінії рахуються на всій історії картки; кеш, поки не прийшла нова свічка
+    const lvCache = new Map();   // ключ виду → { key, levels, lines }
+    function levelsFor(card, all, tf, opts) {
+        if (!window.LevelsCore || (!opts.levels && !opts.trends) || !all.length) return { levels: [], lines: [] };
+        const key = `${tf}|${all.length}|${all[all.length - 1].time}|${all[all.length - 1].close}|${opts.minTouches}|${opts.levels}|${opts.trends}`;
+        const c = lvCache.get(vkOf(card));
+        if (c && c.key === key) return c;
+        const next = {
+            key,
+            levels: opts.levels ? window.LevelsCore.findLevels(all, { tf, minTouches: opts.minTouches }) : [],
+            lines: opts.trends ? window.LevelsCore.findTrendLines(all, { tf }) : []
+        };
+        lvCache.set(vkOf(card), next);
+        return next;
+    }
+    const usdK = v => (v >= 1e6 ? '$' + (v / 1e6).toFixed(1) + 'M' : '$' + Math.round(v / 1e3) + 'K');
     function draw(card) {
         const cv = card.querySelector('canvas');
         const sym = card.dataset.sym;
@@ -257,6 +276,39 @@
                 if (on) ctx.lineTo(x, y); else { ctx.moveTo(x, y); on = true; }
             });
             ctx.stroke(); ctx.lineWidth = 1;
+        }
+        // автоматичні рівні: опір — колір падіння, підтримка — росту; підпис — кількість дотиків
+        const { levels, lines } = levelsFor(card, all, tf, opts);
+        ctx.font = '9px Inter, sans-serif'; ctx.textAlign = 'left';
+        for (const lv of levels) {
+            if (!(lv.price >= L.min && lv.price <= L.max)) continue;
+            const y = Math.round(yOf(lv.price)) + 0.5, col = lv.kind === 'resistance' ? dnC : upC;
+            ctx.globalAlpha = 0.75; ctx.strokeStyle = col; ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(plotW, y); ctx.stroke();
+            ctx.globalAlpha = 1; ctx.fillStyle = col; ctx.fillText(`×${lv.touches}`, plotW - 22, y - 2);
+        }
+        // трендові лінії: від першої точки (або лівого краю виду) до останньої свічки
+        for (const ln of lines) {
+            const slope = (ln.p2 - ln.p1) / (ln.i2 - ln.i1);
+            const i0 = Math.max(ln.i1, first), i1 = Math.min(ln.i2, first + candles.length - 1);
+            if (i1 <= i0) continue;
+            const xAt = i => (i - first + 0.5) * L.step, pAt = i => ln.p1 + slope * (i - ln.i1);
+            ctx.strokeStyle = ln.kind === 'resistance' ? dnC : upC; ctx.globalAlpha = 0.85; ctx.setLineDash([4, 3]);
+            ctx.beginPath(); ctx.moveTo(xAt(i0), yOf(pAt(i0))); ctx.lineTo(xAt(i1), yOf(pAt(i1))); ctx.stroke();
+            ctx.setLineDash([]); ctx.globalAlpha = 1;
+        }
+        // плотності зі стакану: лінія на ціні заявки, сума й час роз'їдання (стільки хвилин її їстиме середній обсяг)
+        if (opts.walls && window.densFeed && !v.end) {
+            ctx.font = '9px "JetBrains Mono", monospace';
+            for (const wl of window.densFeed.forSymbol(sym)) {
+                if (!(wl.price >= L.min && wl.price <= L.max)) continue;
+                const y = Math.round(yOf(wl.price)) + 0.5, col = wl.side === 'bid' ? upC : dnC;
+                ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.globalAlpha = 0.9;
+                ctx.beginPath(); ctx.moveTo(plotW * 0.55, y); ctx.lineTo(plotW, y); ctx.stroke();
+                ctx.lineWidth = 1; ctx.globalAlpha = 1;
+                const eat = wl.eatMin === null || wl.eatMin === undefined ? '' : ` · ${wl.eatMin < 1 ? '<1' : wl.eatMin < 100 ? Math.round(wl.eatMin) : '99+'} хв`;
+                ctx.fillStyle = col; ctx.textAlign = 'right'; ctx.fillText(usdK(wl.usd) + eat, plotW - 2, y - 3); ctx.textAlign = 'left';
+            }
         }
         // денні максимум і мінімум (24 год), якщо вони в межах видимих цін
         const row = rowBy.get(sym);
@@ -506,6 +558,12 @@
         renderSpaces(); renderControls();
         // Ті самі інтерактивні графіки для інших вкладок («Монети»): картка .ch-card з data-sym і полотном
         window.ScopeCharts = { draw, bindGestures: bindChartGestures, row: sym => rowBy.get(sym) };
+        // перемалювати відкриті графіки без перебудови сітки (нові плотності тощо)
+        window.redrawCharts = () => {
+            if (visible()) $('chGrid').querySelectorAll('.ch-card').forEach(draw);
+            const co = $('coCharts');
+            if (co && !co.closest('.hidden')) co.querySelectorAll('.ch-card').forEach(draw);
+        };
         window.renderCharts = () => { if (window.liveFeed && window.liveFeed.getRows && !rows.length) rows = window.liveFeed.getRows(); shown = []; render(); };
         window.renderCharts();      // вкладку могли відкрити посиланням …/#charts ще до цього скрипта (nav.js)
     }

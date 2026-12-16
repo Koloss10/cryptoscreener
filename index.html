@@ -241,16 +241,21 @@
 
     <section id="view-dens" class="tab-view hidden panel p-3.5">
         <div class="lv-top">
-            <h2>🧱 Плотності в стакані (Binance Futures)</h2>
+            <h2>🧱 Плотності в стакані</h2>
             <span id="dsCount" class="lv-mu" style="font-size:12px"></span>
             <span id="dsStatus" class="lv-chip" data-s="connecting">Очікування</span>
         </div>
         <div class="lv-filters">
             <label>Розмір від, тис. $<input id="dsMinUsd" type="number" min="0" step="50" inputmode="decimal"></label>
             <label>Відстань до ціни до, %<input id="dsMaxDist" type="number" min="0.05" step="0.1" inputmode="decimal"></label>
+            <span class="ch-group" id="dsMode" role="group" aria-label="Вигляд"><button type="button" class="ch-chip" data-mode="table">Таблиця</button><button type="button" class="ch-chip" data-mode="map">Карта</button></span>
+        </div>
+        <div id="dsMapWrap" class="ds-map" hidden>
+            <canvas id="dsMap" role="img" aria-label="Карта плотностей: центр — ціна, ближче до центру — ближче до ціни; покупці знизу, продавці зверху"></canvas>
+            <p class="lv-note">Центр — поточна ціна кожної монети. Ближче до центру — ближче до ціни (кільця 1% і 5%). Покупці знизу, продавці зверху, розмір кола — сума заявки, золота обвідка — роз'їдання довше 10 хв. Клік по колу відкриває монету.</p>
         </div>
         <p id="dsDetail" class="lv-note lv-warn" role="status" hidden></p>
-        <div class="lv-wrap">
+        <div class="lv-wrap" id="dsTableWrap">
             <table class="lv-table"><thead id="dsHead"></thead><tbody id="dsBody"></tbody></table>
         </div>
         <p class="lv-note">Крупні лімітні заявки в книзі: рівень, що в ≥ 8 разів більший за медіанний рівень свого боку. Книга береться по 1000 рівнів, тому видно лише в межах колонки «Глибина книги» (для BTC це лише десяті частки відсотка, для дрібних монет — кілька %). Монети опитуються по черзі, тож кожна оновлюється раз на ≈ 75 с; монета з відкритого графіка — частіше. «Розїдання» — за скільки хвилин плотність зʼїсть поточний обсяг торгів. Заявки можуть зникнути до того, як ціна їх торкнеться. Це аналітика, а не рекомендація.</p>
@@ -944,6 +949,8 @@
     <script src="metrics.js" defer></script>
     <script src="row-extras.js" defer></script>
     <script src="coins-core.js" defer></script>
+    <script src="levels-core.js" defer></script>
+    <script src="densmap-core.js" defer></script>
     <script src="charts-core.js" defer></script>
     <script src="assist-core.js" defer></script>
     <script src="feed.js" defer></script>

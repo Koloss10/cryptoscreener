@@ -283,6 +283,10 @@
             formation: FORMATIONS[o.formation] ? o.formation : 'none',
             ema: EMAS.filter(n => Array.isArray(o.ema) && o.ema.includes(n)),
             dayRange: o.dayRange === undefined ? true : !!o.dayRange,
+            levels: o.levels === undefined ? true : !!o.levels,          // горизонтальні рівні (levels-core.js)
+            trends: !!o.trends,                                          // трендові лінії
+            walls: o.walls === undefined ? true : !!o.walls,             // плотності зі стакану (density-feed.js)
+            minTouches: [2, 3, 4, 5].includes(o.minTouches) ? o.minTouches : 3,
             showVol: o.showVol === undefined ? true : !!o.showVol,
             search: String(o.search || '').slice(0, 16),
             minVol1h: Math.max(0, num(o.minVol1h) || 0),

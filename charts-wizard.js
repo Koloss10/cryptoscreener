@@ -52,7 +52,11 @@
 <div class="lv-filters"><label>Свічок на картці<select id="wzBars">${C.BARS.map(n => opt(n, n, n === s.bars)).join('')}</select></label></div>
 <label class="ch-check"><input id="wzDay" type="checkbox"${s.dayRange ? ' checked' : ''}> Денний максимум і мінімум (24 год) лініями</label>
 <label class="ch-check"><input id="wzVol" type="checkbox"${s.showVol ? ' checked' : ''}> Обсяг стовпчиками внизу</label>
-<p class="lv-note">Рівні й плотності на міні-графіках з'являться в наступному етапі.</p>`;
+<label class="ch-check"><input id="wzLevels" type="checkbox"${s.levels ? ' checked' : ''}> Горизонтальні рівні (автоматично)</label>
+<div class="lv-filters"><label>Дотиків до рівня від<select id="wzTouches">${[2, 3, 4, 5].map(n => opt(n, n, n === s.minTouches)).join('')}</select></label></div>
+<label class="ch-check"><input id="wzTrends" type="checkbox"${s.trends ? ' checked' : ''}> Трендові лінії (через три екстремуми)</label>
+<label class="ch-check"><input id="wzWalls" type="checkbox"${s.walls ? ' checked' : ''}> Плотності зі стакану: сума й час роз'їдання</label>
+<p class="lv-note">Плотності опитуються по колу для 30 найліквідніших монет, тож на картці вони з'являються з затримкою до хвилини.</p>`;
         }
         return `<p class="lv-note">Ковзні середні на закриттях свічок картки.</p>
 <div class="wz-list">${C.EMAS.map(n => `<label class="ch-check"><input type="checkbox" data-ema="${n}"${s.ema.includes(n) ? ' checked' : ''}> EMA ${n}</label>`).join('')}</div>`;
@@ -80,6 +84,10 @@
             if ($('wzBars')) s.bars = +$('wzBars').value;
             if ($('wzDay')) s.dayRange = $('wzDay').checked;
             if ($('wzVol')) s.showVol = $('wzVol').checked;
+            if ($('wzLevels')) s.levels = $('wzLevels').checked;
+            if ($('wzTouches')) s.minTouches = +$('wzTouches').value;
+            if ($('wzTrends')) s.trends = $('wzTrends').checked;
+            if ($('wzWalls')) s.walls = $('wzWalls').checked;
         }
         if (step === 5) s.ema = [...document.querySelectorAll('[data-ema]')].filter(x => x.checked).map(x => +x.dataset.ema);
     }
