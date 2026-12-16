@@ -218,7 +218,10 @@ async function run(name, fn, browser) {
         await page.click('#pfBtn');
         await Promise.all([page.waitForEvent('load'), page.click('#pfReset')]);
         await page.waitForTimeout(400);
-        assert.equal(await page.evaluate(() => localStorage.getItem('okavo_scope_profile_v1')), null);
+        // Видалення з localStorage між процесами браузера доходить із затримкою: чекаємо до 3 с, а якщо ні — пояснюємо, що бачимо
+        const cleared = await page.waitForFunction(() => localStorage.getItem('okavo_scope_profile_v1') === null, null, { timeout: 3000 }).then(() => true, () => false);
+        const diag = await page.evaluate(() => JSON.stringify({ seeded: sessionStorage.getItem('seeded'), nav: (performance.getEntriesByType('navigation')[0] || {}).type, prof: localStorage.getItem('okavo_scope_profile_v1') }));
+        assert.ok(cleared, 'профіль не стерто: ' + diag);
         assert.equal(await page.evaluate(() => localStorage.getItem('zorya3')), 'pilot-bots');     // дані Pilot не чіпаємо
         assert.equal(await page.textContent('#pfAvatar'), '?');
     }, browser);
