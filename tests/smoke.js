@@ -259,6 +259,97 @@ async function run(name, fn, browser) {
         });
     }
 
+    // --- вкладка «Графіки»: сітка міні-графіків з того самого потоку ---
+    await run('charts: grid of mini charts sorted by workspace rule, favourites, workspaces, open in terminal', async page => {
+        await liveSetup(page);
+        await page.evaluate(() => window.openTab('charts', document.getElementById('nav-charts')));
+        await page.waitForTimeout(300);
+        const syms = () => page.$$eval('#chGrid .ch-card', cs => cs.map(c => c.dataset.sym));
+        assert.equal((await syms()).length, 3);                                     // лише крипто (як у «Скринері»): без акції NVDA
+        assert.equal(await page.locator('#chSpaces .ch-space:not(.ch-add)').count(), 3);
+        assert.match(await page.textContent('#chCount'), /3 з 3 монет/);
+        // сплеск обсягу: ETH має ×9 за останні 5 хв
+        await page.selectOption('#chSort', 'spike');
+        assert.equal((await syms())[0], 'ETHUSDT');
+        assert.match(await page.textContent('#chGrid .ch-card[data-sym="ETHUSDT"] [data-m="spike"]'), /×9\.0/);
+        await page.selectOption('#chSort', 'vol24');
+        assert.deepEqual(await syms(), ['BTCUSDT', 'ETHUSDT', '1000PEPEUSDT']);
+        // на полотні намальовано свічки (непрозорі пікселі)
+        const painted = await page.$eval('#chGrid .ch-card canvas', cv => {
+            const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+            let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n;
+        });
+        assert.ok(painted > 200, 'canvas painted: ' + painted);
+        // таймфрейм картки
+        await page.click('#chGrid .ch-card[data-sym="BTCUSDT"] [data-ctf="15m"]');
+        assert.equal(await page.$eval('#chGrid .ch-card[data-sym="BTCUSDT"] [data-ctf="15m"]', b => b.classList.contains('ch-on')), true);
+        // обране й фільтр «Лише обране»
+        await page.click('#chGrid .ch-card[data-sym="1000PEPEUSDT"] [data-fav]');
+        await page.check('#chFavOnly');
+        assert.deepEqual(await syms(), ['1000PEPEUSDT']);
+        await page.uncheck('#chFavOnly');
+        // новий простір — копія поточного, зберігається між перезавантаженнями
+        await page.click('#chSpaces [data-space-add]');
+        assert.equal(await page.locator('#chSpaces .ch-space:not(.ch-add)').count(), 4);
+        assert.equal(await page.inputValue('#chSort'), 'vol24');
+        await page.fill('#chName', 'Мій набір'); await page.dispatchEvent('#chName', 'change');
+        assert.match(await page.textContent('#chSpaces .ch-on'), /Мій набір/);
+        const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('okavo_scope_charts_v1')));
+        assert.equal(saved.spaces.length, 4); assert.deepEqual(saved.favs, ['1000PEPEUSDT']);
+        // компактний режим ховає метрики
+        await page.check('#chCompact');
+        assert.equal(await page.isVisible('#chGrid .ch-card .ch-stats'), false);
+        // на телефоні сторінка не прокручується вбік
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+        // назва монети відкриває термінал
+        await page.click('#chGrid .ch-card[data-sym="ETHUSDT"] [data-open]');
+        assert.equal(await page.$eval('#view-terminal', e => e.classList.contains('hidden')), false);
+    }, browser);
+
+    await run('charts assistant: signal and risk plan for a coin, fills the trade form without sending anything', async page => {
+        const sent = [];
+        page.on('request', r => { if (/supabase\.co\/functions/.test(r.url())) sent.push(r.url()); });
+        await page.route('**/ozffbhmfyoerdiosbfqq.supabase.co/**', r => r.abort());
+        const now = Math.floor(Date.now() / 60000) * 60000;
+        // ETH: рівний ріст 100 → ~113 за 130 хв (≈ +1.3% за 15 хв), сплеск обсягу в останні 5 хв → сигнал LONG
+        const rising = () => Array.from({ length: 130 }, (_, i) => {
+            const t = now - (129 - i) * 60000, close = 100 + i * 0.1;
+            return [t, close - 0.1, close + 0.2, close - 0.2, close, 10, t + 59999, i >= 125 ? 9000 : 1000];
+        });
+        await liveSetup(page, { kl: sym => sym === 'ETHUSDT' ? rising() : null });
+        await page.evaluate(() => window.openTab('charts', document.getElementById('nav-charts')));
+        await page.waitForTimeout(300);
+        assert.equal(await page.isVisible('#asPanel'), false);
+        await page.click('#chGrid .ch-card[data-sym="ETHUSDT"] [data-assist]');
+        assert.equal(await page.isVisible('#asPanel'), true);
+        assert.match(await page.textContent('#asSignal'), /Сигнал: LONG/);
+        assert.match(await page.textContent('#asPlan'), /Стоп/);
+        assert.equal(await page.isDisabled('#asGo'), false);
+        await page.fill('#as_riskPct', '0.5'); await page.dispatchEvent('#as_riskPct', 'change');
+        const notional = await page.getAttribute('#asGo', 'data-notional');
+        assert.ok(+notional >= 5 && +notional <= 5000, notional);
+        assert.equal(JSON.parse(await page.evaluate(() => localStorage.getItem('okavo_scope_assist_v1'))).riskPct, 0.5);
+        // монета без сигналу: кнопка вимкнена
+        await page.click('#chGrid .ch-card[data-sym="BTCUSDT"] [data-assist]');
+        assert.match(await page.textContent('#asSignal'), /Сигналу немає/);
+        assert.equal(await page.isDisabled('#asGo'), true);
+        await page.click('#chGrid .ch-card[data-sym="ETHUSDT"] [data-assist]');
+        await page.click('#asGo');
+        assert.equal(await page.$eval('#view-trade', e => e.classList.contains('hidden')), false);
+        const ts = await page.evaluate(() => ({ symbol: window.tradeState.symbol, notional: window.tradeState.notional, lev: window.tradeState.lev, hint: window.tradeState.hint }));
+        assert.equal(ts.symbol, 'ETHUSDT'); assert.equal(ts.notional, notional); assert.equal(ts.lev, '3'); assert.match(ts.hint, /LONG/);
+        assert.deepEqual(sent, []);                                                   // на сервер торгівлі нічого не пішло
+    }, browser);
+
+    await run('charts: before the feed delivers rows the grid waits instead of erroring', async page => {
+        await page.addInitScript(() => { window.WebSocket = class { constructor() {} close() {} }; });
+        await page.route('**/fapi/v1/**', r => r.abort());
+        await page.route('**/api/v3/**', r => r.abort());
+        await page.goto(PAGE + '#charts'); await page.waitForTimeout(500);
+        assert.equal(await page.$eval('#view-charts', e => e.classList.contains('hidden')), false);
+        assert.match(await page.textContent('#chGrid'), /Чекаю дані Binance Futures/);
+    }, browser);
+
     // --- джерело OKX у скринері: знімок із гілки data (підроблений) ---
     const okxSnap = (ageMs = 60000) => ({
         ts: Date.now() - ageMs, ex: 'okx',

@@ -39,7 +39,7 @@
                 <div class="text-lg font-black text-white" id="topPrice">$81,417.50</div>
                 <div class="text-[11px] font-bold text-red-400" id="topChange">-0.47%</div>
             </div>
-            <!-- МЕНЮ ПРОФІЛЮ (profile.js, profile-core.js): лише цей пристрій; акаунт, біржі й сповіщення — в Okavo Pilot -->
+            <!-- МЕНЮ ПРОФІЛЮ (profile.js, profile-core.js): імʼя й вигляд — цей пристрій; акаунт Scope (вхід, 2FA, ключі) — у «Торгівлі» -->
             <div class="pf-wrap">
                 <button type="button" id="pfBtn" class="pf-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="pfMenu"><span id="pfAvatar" class="pf-avatar" data-color="pink">?</span></button>
                 <div id="pfMenu" class="pf-menu panel" role="dialog" aria-label="Профіль" hidden>
@@ -100,6 +100,7 @@
     <!-- НАВІГАЦІЯ ВКЛАДОК (11 РОЗДІЛІВ) -->
     <nav class="grid grid-cols-3 gap-1.5 mb-2.5 bg-[#131722] p-1.5 rounded-xl border border-[#1e2433]">
         <button id="nav-live" data-onclick="window.openTab('live',this)" class="t-btn gold-btn py-1.5 px-2 rounded-lg text-xs">📡 Скринер</button>
+        <button id="nav-charts" data-onclick="window.openTab('charts',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">📊 Графіки</button>
         <button id="nav-dens" data-onclick="window.openTab('dens',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🧱 Плотності</button>
         <button id="nav-form" data-onclick="window.openTab('form',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🎯 Формації</button>
         <button id="nav-sig" data-onclick="window.openTab('sig',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🔔 Сигнали</button>
@@ -143,6 +144,46 @@
             <table class="lv-table"><thead id="lvHead"></thead><tbody id="lvBody"></tbody></table>
         </div>
         <p class="lv-note" id="lvNote">Топ-40 USDT-ф'ючерсів за обсягом. Дані Binance Futures по WebSocket, метрики оновлюються раз на 2 с. Підсвітка: NATR ≥ 2% і сплеск обсягу ≥ ×3. Клік по рядку відкриває графік. Це аналітика, а не рекомендація.</p>
+    </section>
+
+    <!-- ВКЛАДКА «ГРАФІКИ»: сітка міні-графіків, відсортованих за правилом робочого простору (charts.js, charts-core.js) -->
+    <section id="view-charts" class="tab-view hidden panel p-3.5">
+        <div class="lv-top">
+            <h2>📊 Скрінер графіків</h2>
+            <span id="chCount" class="lv-mu" style="font-size:12px"></span>
+        </div>
+        <div class="ch-spaces" id="chSpaces" role="group" aria-label="Робочі простори"></div>
+        <div class="lv-filters">
+            <label>Сортування<select id="chSort"></select></label>
+            <label>Монет у сітці<select id="chLimit"></select></label>
+            <label>Пошук<input id="chSearch" type="search" placeholder="BTC, SOL…" autocomplete="off"></label>
+            <label>Обсяг 1г від, млн $<input id="chMinVol" type="number" min="0" step="0.5" inputmode="decimal"></label>
+            <label>NATR 5m від, %<input id="chMinNatr" type="number" min="0" step="0.1" inputmode="decimal"></label>
+            <label>Назва простору<input id="chName" type="text" maxlength="24" autocomplete="off"></label>
+        </div>
+        <div class="ch-bar">
+            <span class="lv-mu">Таймфрейм</span><span class="ch-group" id="chTf" role="group" aria-label="Таймфрейм простору"></span>
+            <span class="lv-mu">Колонок</span><span class="ch-group" id="chCols" role="group" aria-label="Кількість колонок"></span>
+            <label class="ch-check"><input id="chFavOnly" type="checkbox"> Лише обране</label>
+            <label class="ch-check"><input id="chCompact" type="checkbox"> Без метрик</label>
+            <button type="button" id="chDel" class="lv-btn">Видалити простір</button>
+        </div>
+        <div id="asPanel" class="as-panel" role="region" aria-labelledby="asTitle" hidden>
+            <div class="as-head"><h3 id="asTitle">🤖 Помічник</h3><button type="button" id="asClose" class="pf-x" aria-label="Закрити помічника">✕</button></div>
+            <div id="asSignal"></div>
+            <div class="lv-filters as-set">
+                <label>Депозит, USDT<input id="as_deposit" type="number" min="10" step="10" inputmode="decimal"></label>
+                <label>Ризик на угоду, %<input id="as_riskPct" type="number" min="0.1" max="5" step="0.1" inputmode="decimal"></label>
+                <label>Стоп, × NATR<input id="as_slNatr" type="number" min="0.5" max="5" step="0.1" inputmode="decimal"></label>
+                <label>Тейк / стоп (R:R)<input id="as_rr" type="number" min="0.5" max="10" step="0.5" inputmode="decimal"></label>
+                <label>Плече, ×<input id="as_lev" type="number" min="1" max="10" step="1" inputmode="numeric"></label>
+            </div>
+            <div id="asPlan"></div>
+            <button type="button" id="asGo" class="lv-btn lv-on" disabled>Заповнити ордер у «Торгівлі»</button>
+            <p class="lv-note">Помічник нічого не надсилає на біржу: кнопка лише заповнює форму у «Торгівлі» (Bybit Demo / Binance Testnet), ордер ви надсилаєте самі після входу, 2FA і підтвердження. Стоп і тейк ордер Scope на біржу не ставить — їх треба виставити вручну. Сигнал простий (рух 15 хв + сплеск обсягу) і не перевірений на історії.</p>
+        </div>
+        <div id="chGrid" class="ch-grid"></div>
+        <p class="lv-note">Монети — топ-40 USDT-ф'ючерсів Binance за обсягом (той самий потік, що й у «Скринері»), свічки до ~8 год на 1m. Натисніть назву монети, щоб відкрити її в «Терміналі». Простори й обране зберігаються в цьому браузері.</p>
     </section>
 
     <section id="view-dens" class="tab-view hidden panel p-3.5">
@@ -812,6 +853,8 @@
     <script src="actions.js" defer></script>
     <script src="analysis.js" defer></script>
     <script src="metrics.js" defer></script>
+    <script src="charts-core.js" defer></script>
+    <script src="assist-core.js" defer></script>
     <script src="feed.js" defer></script>
     <script src="exchange-live.js" defer></script>
     <script src="okx-source.js" defer></script>
@@ -828,6 +871,8 @@
     <script src="vendor/supabase.js" defer></script>
     <script src="trade-core.js" defer></script>
     <script src="live.js" defer></script>
+    <script src="charts.js" defer></script>
+    <script src="assist.js" defer></script>
     <script src="dens.js" defer></script>
     <script src="compare.js" defer></script>
     <script src="alerts.js" defer></script>

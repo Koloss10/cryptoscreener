@@ -340,6 +340,9 @@
     window.openTrade = function (opts) {
         state.symbol = opts && opts.symbol ? String(opts.symbol).toUpperCase() : state.symbol;
         state.hint = opts && opts.symbol ? `${state.symbol} ${opts.side === 'short' ? 'SHORT' : 'LONG'}` : '';
+        // помічник (assist.js) може підставити суму й плече; межі однаково перевіряє buildBody перед надсиланням
+        if (opts && opts.notional !== undefined && Number.isFinite(+opts.notional) && +opts.notional > 0) state.notional = String(Math.floor(+opts.notional));
+        if (opts && opts.lev !== undefined && Number.isInteger(+opts.lev) && +opts.lev >= 1) state.lev = String(+opts.lev);
         window.openTab('trade', document.getElementById('nav-trade'));
     };
     window.renderTrade = function () { syncUi(); refresh(); };      // спершу синхронно (пара в полі = пара в стані), потім стан із сервера
