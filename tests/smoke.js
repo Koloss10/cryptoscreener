@@ -258,10 +258,10 @@ async function run(name, fn, browser) {
         page.on('request', r => { if (/supabase\.co\/functions/.test(r.url())) sent.push(r.url()); });
         await page.route('**/ozffbhmfyoerdiosbfqq.supabase.co/**', r => r.abort());
         const now = Math.floor(Date.now() / 60000) * 60000;
-        // ETH: рівний ріст 100 → ~104 за 130 хв, сплеск обсягу в останні 5 хв → сигнал LONG
+        // ETH: рівний ріст 100 → ~113 за 130 хв (≈ +1.3% за 15 хв), сплеск обсягу в останні 5 хв → сигнал LONG
         const rising = () => Array.from({ length: 130 }, (_, i) => {
-            const t = now - (129 - i) * 60000, close = 100 + i * 0.03;
-            return [t, close - 0.03, close + 0.2, close - 0.2, close, 10, t + 59999, i >= 125 ? 9000 : 1000];
+            const t = now - (129 - i) * 60000, close = 100 + i * 0.1;
+            return [t, close - 0.1, close + 0.2, close - 0.2, close, 10, t + 59999, i >= 125 ? 9000 : 1000];
         });
         await liveSetup(page, { kl: sym => sym === 'ETHUSDT' ? rising() : null });
         await page.evaluate(() => window.openTab('charts', document.getElementById('nav-charts')));
