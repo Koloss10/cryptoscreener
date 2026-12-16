@@ -36,6 +36,7 @@ async function run(name, fn, browser) {
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     page.on('console', m => { if (/Content Security Policy|violates the following/i.test(m.text())) errors.push('CSP: ' + m.text().slice(0, 200)); });
+    await page.route('**/api.bybit.com/**', r => r.abort());           // запасне джерело Bybit: без мережі, якщо тест не підмінить сам
     try { await fn(page); assert.deepEqual(errors, [], 'page errors'); console.log('ok   ' + name); }
     catch (e) { console.error('FAIL ' + name + ': ' + e.message); process.exitCode = 1; }
     finally { await page.close(); }
@@ -257,6 +258,7 @@ async function run(name, fn, browser) {
             ws.onmessage({ data: JSON.stringify({ stream: '!markPrice@arr@1s', data: [] }) });
             window.liveFeed.tick();
         });
+        await page.evaluate(() => window.openTab('live', document.getElementById('nav-live')));   // за замовчуванням відкриті «Графіки»
     }
 
     // --- вкладка «Графіки»: сітка міні-графіків з того самого потоку ---
@@ -283,8 +285,10 @@ async function run(name, fn, browser) {
         // таймфрейм картки
         await page.click('#chGrid .ch-card[data-sym="BTCUSDT"] [data-ctf="15m"]');
         assert.equal(await page.$eval('#chGrid .ch-card[data-sym="BTCUSDT"] [data-ctf="15m"]', b => b.classList.contains('ch-on')), true);
-        // обране й фільтр «Лише обране»
+        // обране й фільтр «Лише обране» (у згорнутому блоці «Фільтри і вигляд»)
         await page.click('#chGrid .ch-card[data-sym="1000PEPEUSDT"] [data-fav]');
+        assert.equal(await page.isVisible('#chFavOnly'), false);
+        await page.click('#chMore summary');
         await page.check('#chFavOnly');
         assert.deepEqual(await syms(), ['1000PEPEUSDT']);
         await page.uncheck('#chFavOnly');
@@ -347,7 +351,51 @@ async function run(name, fn, browser) {
         await page.route('**/api/v3/**', r => r.abort());
         await page.goto(PAGE + '#charts'); await page.waitForTimeout(500);
         assert.equal(await page.$eval('#view-charts', e => e.classList.contains('hidden')), false);
-        assert.match(await page.textContent('#chGrid'), /Чекаю дані Binance Futures/);
+        assert.match(await page.textContent('#chGrid'), /Чекаю дані з біржі/);
+    }, browser);
+
+    await run('charts: 1h on a card loads hourly candles from the exchange and draws them', async page => {
+        const asked = [];
+        page.on('request', r => { const u = r.url(); if (/klines/.test(u) && /interval=1h/.test(u)) asked.push(u); });
+        await liveSetup(page);
+        await page.evaluate(() => window.openTab('charts', document.getElementById('nav-charts')));
+        await page.waitForTimeout(300);
+        await page.click('#chGrid .ch-card[data-sym="BTCUSDT"] [data-ctf="1h"]');
+        await page.waitForTimeout(500);
+        assert.ok(asked.some(u => u.includes('symbol=BTCUSDT')), JSON.stringify(asked));
+        const painted = await page.$eval('#chGrid .ch-card[data-sym="BTCUSDT"] canvas', cv => {
+            const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+            let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n;
+        });
+        assert.ok(painted > 200, 'canvas painted: ' + painted);
+        // простір цілком на 4h
+        await page.click('#chTf [data-tf="4h"]');
+        assert.equal(await page.$eval('#chTf [data-tf="4h"]', b => b.getAttribute('aria-pressed')), 'true');
+    }, browser);
+
+    await run('charts and screener fall back to Bybit when Binance Futures does not answer', async page => {
+        await page.addInitScript(() => { window.WebSocket = class { constructor() {} close() {} }; });
+        await page.route('**/fapi/v1/**', r => r.fulfill({ status: 451, body: '' }));
+        await page.route('**/api/v3/**', r => r.abort());
+        const now = Math.floor(Date.now() / 60000) * 60000;
+        const ok = body => ({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ retCode: 0, retMsg: 'OK', result: body }) });
+        await page.route('**/api.bybit.com/**', route => {
+            const u = new URL(route.request().url());
+            if (u.pathname.endsWith('/tickers')) return route.fulfill(ok({ list: [
+                { symbol: 'BTCUSDT', lastPrice: '100', price24hPcnt: '0.02', turnover24h: '9e9', fundingRate: '0.0001' },
+                { symbol: 'ETHUSDT', lastPrice: '100', price24hPcnt: '-0.01', turnover24h: '5e9', fundingRate: '-0.0001' }] }));
+            const n = +u.searchParams.get('limit');
+            const list = Array.from({ length: n }, (_, i) => { const t = now - i * 60000, c = 100 + Math.sin(i / 5); return [String(t), String(c), String(c + 0.4), String(c - 0.4), String(c), '10', '1000']; });
+            return route.fulfill(ok({ list }));
+        });
+        await page.goto(PAGE); await page.waitForTimeout(900);
+        assert.equal(await page.locator('#chGrid .ch-card').count(), 2);
+        assert.match(await page.textContent('#chCount'), /Bybit/);
+        await page.evaluate(() => window.openTab('live', document.getElementById('nav-live')));
+        assert.match(await page.textContent('#lvTitle'), /Bybit/);
+        assert.match(await page.textContent('#lvDetail'), /Binance Futures не відповідає.*Bybit/);
+        assert.equal(await page.locator('#lvBody tr[data-sym]').count(), 2);
+        assert.match(await page.$eval('#lvBody tr[data-sym="BTCUSDT"]', tr => tr.textContent), /\+2\.00%/);
     }, browser);
 
     // --- джерело OKX у скринері: знімок із гілки data (підроблений) ---
@@ -423,7 +471,30 @@ async function run(name, fn, browser) {
         assert.equal(await page.locator('#lvBody tr[data-sym="ETHUSDT"]').count(), 1);
     }, browser);
 
-    await run('live tab is the default and renders metrics from feed data', async page => {
+    await run('charts grid is the start screen; terminal tools and secondary tabs are tucked away until needed', async page => {
+        await page.addInitScript(() => { window.WebSocket = class { constructor() {} close() {} }; });
+        await page.route('**/fapi/v1/**', r => r.abort());
+        await page.route('**/api/v3/**', r => r.abort());
+        await page.goto(PAGE); await page.waitForTimeout(400);
+        assert.equal(await page.$eval('#view-charts', e => e.classList.contains('hidden')), false);
+        assert.equal(await page.$eval('#view-live', e => e.classList.contains('hidden')), true);
+        assert.match(await page.$eval('#nav-charts', b => b.className), /gold-btn/);
+        assert.equal(await page.isVisible('#hdrTools'), false);                           // монета й таймфрейм терміналу — лише в терміналі
+        assert.equal(await page.locator('header').getByText('VELES').count(), 0);
+        assert.equal(await page.isVisible('#nav-dens'), false);                            // другорядні вкладки — у «Ще»
+        await page.click('#navMoreBtn');
+        assert.equal(await page.getAttribute('#navMoreBtn', 'aria-expanded'), 'true');
+        await page.click('#nav-dens');
+        assert.equal(await page.$eval('#view-dens', e => e.classList.contains('hidden')), false);
+        assert.equal(await page.isVisible('#navMore'), false);                             // меню згортається після вибору
+        assert.match(await page.textContent('#navMoreBtn'), /Плотності/);                  // а кнопка «Ще» показує, де ви
+        await page.click('#nav-terminal');
+        assert.equal(await page.isVisible('#hdrTools'), true);
+        assert.match(await page.textContent('#navMoreBtn'), /Ще/);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    }, browser);
+
+    await run('live tab renders metrics from feed data', async page => {
         await liveSetup(page);
         assert.equal(await page.$eval('#view-live', e => e.classList.contains('hidden')), false);
         assert.equal(await page.$eval('#view-terminal', e => e.classList.contains('hidden')), true);
@@ -494,7 +565,7 @@ async function run(name, fn, browser) {
         await page.addInitScript(() => { window.WebSocket = class { close() {} }; });
         await page.route('**/fapi/v1/**', r => r.fulfill({ status: 451, body: '' }));
         await page.route('**/api/v3/**', r => r.abort());
-        await page.goto(PAGE); await page.waitForTimeout(800);
+        await page.goto(PAGE + '#live'); await page.waitForTimeout(800);
         const msg = await page.textContent('#lvDetail');
         assert.match(msg, /HTTP 451/);
         assert.match(msg, /VPN/);
@@ -534,7 +605,7 @@ async function run(name, fn, browser) {
             status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
             body: status === 200 ? JSON.stringify(depthFixture(wallQty)) : '{}'
         }));
-        await page.click('#nav-dens');
+        await page.click('#navMoreBtn'); await page.click('#nav-dens');
         for (let i = 0; i < 3; i++) await page.evaluate(() => window.densFeed.pollOnce());   // по колу: BTC, ETH, 1000PEPE
     }
 
@@ -616,7 +687,7 @@ async function run(name, fn, browser) {
         const now = nowMin();
         await liveSetup(page, { kl: breakoutKlines(now) });
         await page.evaluate(() => window.formationsScan());
-        await page.click('#nav-form');
+        await page.click('#navMoreBtn'); await page.click('#nav-form');
         const row = await page.$eval('#fmBody tr[data-sym="BTCUSDT"]', tr => tr.textContent.replace(/\s+/g, ' '));
         assert.match(row, /Пробій рівня/);
         assert.match(row, /LONG/);
@@ -635,7 +706,7 @@ async function run(name, fn, browser) {
             ws.onmessage({ data: b });                                                    // нова хвилина → попередня стала закритою
             window.formationsScan();
         }, [klineMsg(now, 101, 103.6, 100.9, 103.4, 900), klineMsg(now + 60000, 103.4, 103.5, 103.2, 103.3, 400)]);
-        await page.click('#nav-form');
+        await page.click('#navMoreBtn'); await page.click('#nav-form');
         assert.match(await page.$eval('#fmBody tr[data-sym="BTCUSDT"]', tr => tr.textContent), /✅ \+2\.0R/);
         assert.match(await page.textContent('#fmStats'), /Пробій рівня\s*1\s*·\s*100%\s*·\s*\+2\.0R/);
         await page.reload(); await page.waitForTimeout(400);
@@ -656,7 +727,7 @@ async function run(name, fn, browser) {
         const now = nowMin();
         await liveSetup(page, { kl: breakoutKlines(now) });
         await page.evaluate(() => window.formationsScan());
-        await page.click('#nav-form');
+        await page.click('#navMoreBtn'); await page.click('#nav-form');
         await page.selectOption('#fmType', 'surge');
         assert.equal((await page.$$('#fmBody tr[data-sym]')).length, 0);
         await page.selectOption('#fmType', 'breakout');
@@ -1129,6 +1200,7 @@ async function run(name, fn, browser) {
         await okxSetup(page);
         await page.click('#lvSource [data-src="gate"]'); await page.waitForTimeout(300);
         await page.reload(); await page.waitForTimeout(600);
+        await page.evaluate(() => window.openTab('live', document.getElementById('nav-live')));
         assert.match(await page.textContent('#lvTitle'), /Gate/);
         assert.equal(await page.locator('#lvBody tr[data-sym]').count(), 3);
     }, browser);
@@ -1237,7 +1309,7 @@ async function run(name, fn, browser) {
     await run('actions: markup handlers work without inline scripts; injected inline handlers and non-whitelisted calls do nothing', async page => {
         await page.route('**/api/v3/**', r => r.abort());
         await page.goto(PAGE); await page.waitForTimeout(400);
-        await page.click('#nav-cmp');                                                            // data-onclick="window.openTab('cmp',this)"
+        await page.click('#navMoreBtn'); await page.click('#nav-cmp');                         // data-onclick="window.openTab('cmp',this)"
         assert.equal(await page.$eval('#view-cmp', e => e.classList.contains('hidden')), false);
         assert.deepEqual(await page.evaluate(() => window.Actions.ALLOWED.filter(n => typeof window[n] !== 'function')), []);   // кожна дозволена дія існує
         page.removeAllListeners('console');                                                      // нижче порушення CSP очікувані

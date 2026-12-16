@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://s3.tradingview.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://www.okx.com https://api.bitget.com https://api.gateio.ws https://fapi.binance.com wss://fstream.binance.com https://api.binance.com https://data-api.binance.vision https://ozffbhmfyoerdiosbfqq.supabase.co https://raw.githubusercontent.com https://api.telegram.org; frame-src https://*.tradingview.com; object-src 'none'; base-uri 'none'; form-action 'self'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://s3.tradingview.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://www.okx.com https://api.bitget.com https://api.gateio.ws https://fapi.binance.com wss://fstream.binance.com https://api.binance.com https://data-api.binance.vision https://api.bybit.com https://ozffbhmfyoerdiosbfqq.supabase.co https://raw.githubusercontent.com https://api.telegram.org; frame-src https://*.tradingview.com; object-src 'none'; base-uri 'none'; form-action 'self'">
     <title>Okavo Scope — скринер криптовалют</title>
     <meta name="description" content="Скринер ф'ючерсів, плотності в стакані, формації, порівняння бірж, симулятор Veles і торгівля на Demo/Testnet.">
     <meta name="theme-color" content="#0B0D12">
@@ -29,9 +29,8 @@
                 <div>
                     <div class="flex items-center gap-1.5">
                         <h1 class="font-extrabold text-base text-white brand-name">Okavo <span class="brand-sub">Scope</span></h1>
-                        <span class="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-bold border border-emerald-500/30">v6.0 VELES</span>
                     </div>
-                    <p class="text-[11px] text-slate-400">Симулятор Veles DCA • Скрінер • Комбо-Бектестер (MAE/MFE)</p>
+                    <p class="text-[11px] text-slate-400 hdr-sub">Скрінер графіків • Торгівля • Бот</p>
                 </div>
             </div>
             <div class="flex items-center gap-2.5">
@@ -72,7 +71,8 @@
             </div>
         </div>
 
-        <div class="flex flex-wrap items-center justify-between gap-2">
+        <!-- Інструменти терміналу (монета, таймфрейм, завантаження): лише на вкладках, яким вони потрібні (nav.js, TERMINAL_TABS) -->
+        <div id="hdrTools" class="hdr-tools hidden flex flex-wrap items-center justify-between gap-2">
             <select id="coinSelect" data-onchange="window.changeSymbol(this.value)" class="bg-[#1a202c] text-white font-bold text-xs px-3 py-2 rounded-lg border border-slate-700 outline-none"></select>
 
             <div class="flex flex-wrap bg-[#1a202c] p-1 rounded-lg border border-slate-700 gap-0.5">
@@ -97,29 +97,34 @@
         </div>
     </header>
 
-    <!-- НАВІГАЦІЯ ВКЛАДОК (11 РОЗДІЛІВ) -->
-    <nav class="grid grid-cols-3 gap-1.5 mb-2.5 bg-[#131722] p-1.5 rounded-xl border border-[#1e2433]">
-        <button id="nav-live" data-onclick="window.openTab('live',this)" class="t-btn gold-btn py-1.5 px-2 rounded-lg text-xs">📡 Скринер</button>
-        <button id="nav-charts" data-onclick="window.openTab('charts',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">📊 Графіки</button>
-        <button id="nav-dens" data-onclick="window.openTab('dens',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🧱 Плотності</button>
-        <button id="nav-form" data-onclick="window.openTab('form',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🎯 Формації</button>
-        <button id="nav-sig" data-onclick="window.openTab('sig',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🔔 Сигнали</button>
-        <button id="nav-cmp" data-onclick="window.openTab('cmp',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">⚖️ Порівняння</button>
-        <button id="nav-trade" data-onclick="window.openTab('trade',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">💼 Торгівля</button>
-        <button id="nav-bot" data-onclick="window.openTab('bot',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🤖 Бот</button>
-        <button id="nav-terminal" data-onclick="window.openTab('terminal',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">📈 Термінал</button>
-        <button id="nav-velesbot" data-onclick="window.openTab('velesbot',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-emerald-400 border border-emerald-500/30">🤖 Veles-Бот (симуляція)</button>
-        <button id="nav-backtest" data-onclick="window.openTab('backtest',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-amber-300">🧪 Veles Бектест</button>
-        <button id="nav-screener" data-onclick="window.openTab('screener',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🔍 Сигнали</button>
-        <button id="nav-multi" data-onclick="window.openTab('multi',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🎛️ Мульти (10)</button>
-        <button id="nav-alerts" data-onclick="window.openTab('alerts',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🔔 Алерти</button>
-        <button id="nav-wiki" data-onclick="window.openTab('wiki',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">📚 Вікі</button>
+    <!-- НАВІГАЦІЯ: головні вкладки в один рядок, решта — у «Ще» (nav.js). Ідентифікатори nav-* лишаються для посилань #вкладка. -->
+    <nav class="sc-nav mb-2.5" aria-label="Розділи">
+        <div class="sc-main">
+            <button id="nav-charts" data-onclick="window.openTab('charts',this)" class="t-btn gold-btn py-1.5 px-2 rounded-lg text-xs">📊 Графіки</button>
+            <button id="nav-live" data-onclick="window.openTab('live',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">📡 Скринер</button>
+            <button id="nav-trade" data-onclick="window.openTab('trade',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">💼 Торгівля</button>
+            <button id="nav-bot" data-onclick="window.openTab('bot',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🤖 Бот</button>
+            <button id="nav-terminal" data-onclick="window.openTab('terminal',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">📈 Термінал</button>
+            <button type="button" id="navMoreBtn" class="sc-more-btn" aria-expanded="false" aria-controls="navMore">⋯ Ще</button>
+        </div>
+        <div id="navMore" class="sc-more" hidden>
+            <button id="nav-dens" data-onclick="window.openTab('dens',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🧱 Плотності</button>
+            <button id="nav-form" data-onclick="window.openTab('form',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🎯 Формації</button>
+            <button id="nav-sig" data-onclick="window.openTab('sig',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🔔 Сигнали</button>
+            <button id="nav-cmp" data-onclick="window.openTab('cmp',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">⚖️ Порівняння</button>
+            <button id="nav-alerts" data-onclick="window.openTab('alerts',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">⏰ Алерти</button>
+            <button id="nav-screener" data-onclick="window.openTab('screener',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🔍 Патерни</button>
+            <button id="nav-multi" data-onclick="window.openTab('multi',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🎛️ Мульти (10)</button>
+            <button id="nav-velesbot" data-onclick="window.openTab('velesbot',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🧮 Veles-Бот (симуляція)</button>
+            <button id="nav-backtest" data-onclick="window.openTab('backtest',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🧪 Veles Бектест</button>
+            <button id="nav-wiki" data-onclick="window.openTab('wiki',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">📚 Вікі</button>
+        </div>
     </nav>
 
     <!-- =========================================================================
          ВКЛАДКА 1: ТЕРМІНАЛ (З ВІЗУАЛІЗАЦІЄЮ СІТКИ БОТА VELES НА ГРАФІКУ)
     ========================================================================== -->
-    <section id="view-live" class="tab-view panel p-3.5">
+    <section id="view-live" class="tab-view hidden panel p-3.5">
         <div class="lv-top">
             <h2 id="lvTitle">📡 Скринер Binance Futures</h2>
             <span id="lvCount" class="lv-mu" style="font-size:12px"></span>
@@ -148,27 +153,32 @@
     </section>
 
     <!-- ВКЛАДКА «ГРАФІКИ»: сітка міні-графіків, відсортованих за правилом робочого простору (charts.js, charts-core.js) -->
-    <section id="view-charts" class="tab-view hidden panel p-3.5">
+    <section id="view-charts" class="tab-view panel p-3.5">
         <div class="lv-top">
             <h2>📊 Скрінер графіків</h2>
             <span id="chCount" class="lv-mu" style="font-size:12px"></span>
         </div>
         <div class="ch-spaces" id="chSpaces" role="group" aria-label="Робочі простори"></div>
-        <div class="lv-filters">
-            <label>Сортування<select id="chSort"></select></label>
-            <label>Монет у сітці<select id="chLimit"></select></label>
-            <label>Пошук<input id="chSearch" type="search" placeholder="BTC, SOL…" autocomplete="off"></label>
-            <label>Обсяг 1г від, млн $<input id="chMinVol" type="number" min="0" step="0.5" inputmode="decimal"></label>
-            <label>NATR 5m від, %<input id="chMinNatr" type="number" min="0" step="0.1" inputmode="decimal"></label>
-            <label>Назва простору<input id="chName" type="text" maxlength="24" autocomplete="off"></label>
+        <div class="ch-bar ch-toolbar">
+            <span class="ch-group" id="chTf" role="group" aria-label="Таймфрейм простору"></span>
+            <label class="ch-inline"><span class="lv-mu">Сортування</span><select id="chSort"></select></label>
         </div>
-        <div class="ch-bar">
-            <span class="lv-mu">Таймфрейм</span><span class="ch-group" id="chTf" role="group" aria-label="Таймфрейм простору"></span>
-            <span class="lv-mu">Колонок</span><span class="ch-group" id="chCols" role="group" aria-label="Кількість колонок"></span>
-            <label class="ch-check"><input id="chFavOnly" type="checkbox"> Лише обране</label>
-            <label class="ch-check"><input id="chCompact" type="checkbox"> Без метрик</label>
-            <button type="button" id="chDel" class="lv-btn">Видалити простір</button>
-        </div>
+        <details class="ch-more" id="chMore">
+            <summary>⚙ Фільтри і вигляд</summary>
+            <div class="lv-filters">
+                <label>Монет у сітці<select id="chLimit"></select></label>
+                <label>Пошук<input id="chSearch" type="search" placeholder="BTC, SOL…" autocomplete="off"></label>
+                <label>Обсяг 1г від, млн $<input id="chMinVol" type="number" min="0" step="0.5" inputmode="decimal"></label>
+                <label>NATR 5m від, %<input id="chMinNatr" type="number" min="0" step="0.1" inputmode="decimal"></label>
+                <label>Назва простору<input id="chName" type="text" maxlength="24" autocomplete="off"></label>
+            </div>
+            <div class="ch-bar">
+                <span class="lv-mu">Колонок</span><span class="ch-group" id="chCols" role="group" aria-label="Кількість колонок"></span>
+                <label class="ch-check"><input id="chFavOnly" type="checkbox"> Лише обране</label>
+                <label class="ch-check"><input id="chCompact" type="checkbox"> Без метрик</label>
+                <button type="button" id="chDel" class="lv-btn">Видалити простір</button>
+            </div>
+        </details>
         <div id="asPanel" class="as-panel" role="region" aria-labelledby="asTitle" hidden>
             <div class="as-head"><h3 id="asTitle">🤖 Помічник</h3><button type="button" id="asClose" class="pf-x" aria-label="Закрити помічника">✕</button></div>
             <div id="asSignal"></div>
@@ -184,7 +194,7 @@
             <p class="lv-note">Помічник нічого не надсилає на біржу: кнопка лише заповнює форму у «Торгівлі» (Bybit Demo / Binance Testnet), ордер ви надсилаєте самі після входу, 2FA і підтвердження. Стоп і тейк ордер Scope на біржу не ставить — їх треба виставити вручну. Сигнал простий (рух 15 хв + сплеск обсягу) і не перевірений на історії.</p>
         </div>
         <div id="chGrid" class="ch-grid"></div>
-        <p class="lv-note">Монети — топ-40 USDT-ф'ючерсів Binance за обсягом (той самий потік, що й у «Скринері»), свічки до ~8 год на 1m. Натисніть назву монети, щоб відкрити її в «Терміналі». Простори й обране зберігаються в цьому браузері.</p>
+        <p class="lv-note">Монети — топ-40 USDT-ф'ючерсів Binance за обсягом (той самий потік, що й у «Скринері»); якщо Binance не відповідає — топ-40 Bybit. Свічки 1m/5m/15m — з потоку (до ~8 год), 1h і 4h картка дочитує з біржі. Під свічками — обсяг. Натисніть назву монети, щоб відкрити її в «Терміналі». Простори й обране зберігаються в цьому браузері.</p>
     </section>
 
     <section id="view-dens" class="tab-view hidden panel p-3.5">
@@ -893,6 +903,7 @@
     <script src="charts-core.js" defer></script>
     <script src="assist-core.js" defer></script>
     <script src="feed.js" defer></script>
+    <script src="bybit-feed.js" defer></script>
     <script src="exchange-live.js" defer></script>
     <script src="okx-source.js" defer></script>
     <script src="compare-core.js" defer></script>

@@ -27,7 +27,9 @@
 
     // Джерела для compare-core: Binance — із живого потоку скринера (лише топ-40 за обсягом), решта — знімки
     function sources() {
-        const list = [{ ex: 'binance', name: NAMES.binance, rows: window.liveFeed ? window.liveFeed.getRows() : null, ageMs: 0, error: '' }];
+        const lf = window.liveFeed;
+        const binanceLive = lf && (!lf.source || lf.source() === 'binance');      // рядки запасного Bybit сюди не підставляємо
+        const list = [{ ex: 'binance', name: NAMES.binance, rows: binanceLive ? lf.getRows() : null, ageMs: 0, error: '' }];
         for (const ex of EXCHANGES) {
             const s = state.slots[ex] || {};
             // вік рахуємо при кожному малюванні: якщо оновлення збоїть, знімок чесно «старіє» на екрані

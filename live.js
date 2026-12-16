@@ -1,4 +1,6 @@
 // Вкладка «Скринер»: таблиця метрик Binance Futures наживо (feed.js, metrics.js) або знімок OKX / Bitget / Gate / MEXC зі збирача (okx-source.js).
+// Якщо Binance Futures не відповідає (блок за регіоном, збій), рядки й свічки береться із запасного джерела Bybit (bybit-feed.js),
+// доки Binance не запрацює: так «Графіки» й таблиця не лишаються порожніми.
 (function () {
     'use strict';
 
@@ -39,8 +41,9 @@
         mexc: { name: 'MEXC (знімок збирача)', columns: OKX_COLUMNS, defaultSort: 'vol24', snap: true }
     };
 
+    const FALLBACK_AFTER_MS = 10000;      // Binance мовчить довше — вмикаємо Bybit, навіть якщо явної помилки ще немає
     const freshSnap = () => ({ rows: [], status: 'connecting', detail: '', ageMs: null, mode: '' });
-    const state = { rules: DEFAULT_RULES.map(r => ({ ...r })), source: 'binance', snaps: { okx: freshSnap(), bitget: freshSnap(), gate: freshSnap(), mexc: freshSnap() }, rows: [], sortKey: 'vol1h', sortDir: 'desc', filters: { minVol1h: 0, minNatr: 0, minSpike: 0, search: '' }, cryptoOnly: true, notice: '', status: 'connecting', detail: '' };
+    const state = { rules: DEFAULT_RULES.map(r => ({ ...r })), source: 'binance', snaps: { okx: freshSnap(), bitget: freshSnap(), gate: freshSnap(), mexc: freshSnap() }, rows: [], sortKey: 'vol1h', sortDir: 'desc', filters: { minVol1h: 0, minNatr: 0, minSpike: 0, search: '' }, cryptoOnly: true, notice: '', status: 'connecting', detail: '', fb: { feed: null, rows: [], status: '', detail: '' } };
 
     function pct(v) { return (v >= 0 ? '+' : '') + v.toFixed(2) + '%'; }
     function usd(v) { return '$' + window.fmtK(v); }
@@ -48,10 +51,15 @@
     const columns = () => SOURCES[state.source].columns;
     // Стан активного джерела: рядки, статус і пояснення збою
     const isSnap = () => !!SOURCES[state.source].snap;
-    const cur = () => (isSnap() ? state.snaps[state.source] : state);
+    // Запасне джерело в роботі: Binance ще не дав жодного рядка, а Bybit — дав
+    const usingFallback = () => !state.rows.length && state.fb.rows.length > 0;
+    const cur = () => (isSnap() ? state.snaps[state.source] : usingFallback() ? { rows: state.fb.rows, status: 'live', detail: '' } : state);
+    const binanceWhy = () => DETAIL_TEXT[state.detail] || state.detail;
     const failureText = () => (isSnap()
         ? `${state.source.toUpperCase()}: ${state.snaps[state.source].detail}.`
-        : `Binance Futures: ${DETAIL_TEXT[state.detail] || state.detail}. Повторюємо автоматично. Якщо не з'єднується — перевірте VPN/регіон: Binance Futures недоступний у частині країн.`);
+        : `Binance Futures: ${binanceWhy()}. Повторюємо автоматично. Якщо не з'єднується — перевірте VPN/регіон: Binance Futures недоступний у частині країн.`
+            + (state.fb.detail ? ` Запасне джерело Bybit теж не відповідає (${state.fb.detail}).` : ''));
+    const fallbackNotice = () => `Binance Futures не відповідає${state.detail ? ` (${binanceWhy()})` : ''}, тому дані з Bybit — запасного джерела, оновлення раз на 15 с. Повернемося до Binance, щойно він відповість.`;
     const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
     function load() {
@@ -102,7 +110,7 @@
         chip.dataset.s = c.status;
         const detail = document.getElementById('lvDetail');
         const failing = c.detail && c.status !== 'live';
-        const notice = isSnap() ? '' : state.notice;
+        const notice = isSnap() ? '' : usingFallback() ? fallbackNotice() : state.notice;
         detail.hidden = !(failing || notice);
         detail.textContent = failing ? failureText() : notice;
         document.getElementById('lvCount').textContent = `${rows.length} з ${c.rows.length} монет`;
@@ -154,7 +162,7 @@
     function renderSource() {
         document.querySelectorAll('#lvSource [data-src]').forEach(b => { b.classList.toggle('lv-on', b.dataset.src === state.source); b.setAttribute('aria-pressed', String(b.dataset.src === state.source)); });
         const okx = isSnap();
-        document.getElementById('lvTitle').textContent = '📡 Скринер: ' + SOURCES[state.source].name;
+        document.getElementById('lvTitle').textContent = '📡 Скринер: ' + (!okx && usingFallback() ? 'Bybit (запасне джерело)' : SOURCES[state.source].name);
         document.getElementById('lvCryptoOnly').disabled = okx;
         for (const id of ['lvMinNatr', 'lvMinSpike']) document.getElementById(id).disabled = okx;
         const age = isSnap() ? state.snaps[state.source].ageMs : null;
@@ -227,8 +235,30 @@
         }
     }
 
+    const emitRows = rows => window.dispatchEvent(new CustomEvent('scope:rows', { detail: rows }));   // для «Графіків» (charts.js) і помічника
+
+    // ---------- запасне джерело Bybit ----------
+    let fbTimer = null;
+    function stopFallback() {
+        clearTimeout(fbTimer); fbTimer = null;
+        if (state.fb.feed) state.fb.feed.stop();
+        state.fb = { feed: null, rows: [], status: '', detail: '' };
+    }
+    function startFallback() {
+        if (state.fb.feed || state.rows.length || !window.BybitFeed) return;
+        const fb = window.BybitFeed.createBybitFeed({
+            Metrics: window.Metrics,
+            fetchImpl: (u, o) => fetch(u, o),
+            onRows: rows => { if (state.fb.feed !== fb) return; state.fb.rows = rows; if (!state.rows.length) { render(); emitRows(rows); } },
+            onStatus: (s, detail) => { if (state.fb.feed !== fb) return; state.fb.status = s; state.fb.detail = s === 'live' || s === 'connecting' ? '' : (detail || ''); render(); }
+        });
+        state.fb.feed = fb;
+        fb.start();
+    }
+
     function startFeed() {
         if (window.liveFeed) window.liveFeed.stop();
+        stopFallback();
         state.rows = []; state.status = 'connecting'; state.detail = ''; state.notice = '';
         const feed = window.Feed.createFeed({
             Metrics: window.Metrics,
@@ -236,12 +266,29 @@
             WebSocketImpl: window.WebSocket,
             now: () => Date.now(),
             includeTradfi: !state.cryptoOnly,
-            onRows: rows => { state.rows = rows; render(); window.dispatchEvent(new CustomEvent('scope:rows', { detail: rows })); },   // і для вкладки «Графіки» (charts.js)
-            onStatus: (s, detail) => { state.status = s; state.detail = s === 'live' ? '' : (detail || state.detail); render(); },
+            onRows: rows => {
+                state.rows = rows;
+                if (rows.length && state.fb.feed) stopFallback();        // Binance запрацював — запасне джерело більше не потрібне
+                render(); emitRows(rows);
+            },
+            onStatus: (s, detail) => {
+                state.status = s; state.detail = s === 'live' ? '' : (detail || state.detail);
+                if (s !== 'live' && s !== 'connecting' && !state.rows.length) startFallback();
+                render();
+            },
             onNotice: msg => { state.notice = msg; render(); }
         });
-        window.liveFeed = feed;
+        // Спільний доступ до даних для інших вкладок: Binance, а поки він мовчить — Bybit
+        window.liveFeed = {
+            start: () => feed.start(),
+            stop: () => { feed.stop(); stopFallback(); },
+            tick: () => feed.tick(),
+            getRows: () => (usingFallback() ? state.fb.feed.getRows() : feed.getRows()),
+            getCandles: sym => (usingFallback() ? state.fb.feed.getCandles(sym) : feed.getCandles(sym)),
+            source: () => (usingFallback() ? 'bybit' : 'binance')
+        };
         feed.start();
+        fbTimer = setTimeout(() => { if (!state.rows.length) startFallback(); }, FALLBACK_AFTER_MS);
         render();
     }
 

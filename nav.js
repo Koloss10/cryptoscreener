@@ -59,11 +59,31 @@
             }).catch(() => { box.textContent = 'TradingView недоступний (мережа або блокувальник).'; });
         };
 
+        // Вкладки, яким потрібні монета й таймфрейм із шапки (вибір пари, 15m…1M, завантаження .html); на решті шапка тонка
+        const TERMINAL_TABS = ['terminal', 'velesbot', 'backtest', 'screener', 'multi'];
+
+        // Меню «Ще»: другорядні вкладки сховані, поки їх не відкрили
+        window.setNavMore = function(open) {
+            const panel = document.getElementById('navMore'), b = document.getElementById('navMoreBtn');
+            if (!panel || !b) return;
+            panel.hidden = !open;
+            b.setAttribute('aria-expanded', String(!!open));
+        };
+
         window.openTab = function(id, btn) {
             document.querySelectorAll('.tab-view').forEach(v => v.classList.add('hidden'));
             document.getElementById('view-' + id).classList.remove('hidden');
             document.querySelectorAll('.t-btn').forEach(b => b.className = "t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400");
             if (btn) btn.className = "t-btn gold-btn py-1.5 px-2 rounded-lg text-xs";
+            const tools = document.getElementById('hdrTools');
+            if (tools) tools.classList.toggle('hidden', !TERMINAL_TABS.includes(id));
+            const more = document.getElementById('navMore'), moreBtn = document.getElementById('navMoreBtn');
+            if (more && moreBtn) {
+                const inMore = !!(btn && more.contains(btn));
+                moreBtn.classList.toggle('sc-on', inMore);
+                moreBtn.textContent = inMore ? '⋯ ' + btn.textContent.replace(/\s*\(.*\)\s*$/, '').trim() : '⋯ Ще';
+                window.setNavMore(false);
+            }
 
             try { history.replaceState(null, '', '#' + id); } catch (e) { /* file:// у деяких браузерах не дозволяє — не критично */ }
             if (id === 'live' && window.renderLive) window.renderLive();
@@ -204,6 +224,8 @@
         });
 
         window.addEventListener('DOMContentLoaded', () => {
+            const moreBtn = document.getElementById('navMoreBtn');
+            if (moreBtn) moreBtn.addEventListener('click', () => window.setNavMore(document.getElementById('navMore').hidden));
             const tabId = location.hash.slice(1);   // посилання на вкладку: …/#dens
             if (tabId && document.getElementById('nav-' + tabId)) window.openTab(tabId, document.getElementById('nav-' + tabId));
             const sel = document.getElementById('coinSelect');

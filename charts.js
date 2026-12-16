@@ -1,5 +1,6 @@
 // Вкладка «Графіки»: сітка власних міні-графіків монет Binance Futures, відсортованих за правилом робочого простору.
-// Дані — той самий потік, що й у «Скринері» (feed.js через live.js: подія scope:rows і window.liveFeed.getCandles).
+// Дані — той самий потік, що й у «Скринері» (feed.js через live.js: подія scope:rows і window.liveFeed.getCandles;
+// коли Binance не відповідає — запасне джерело Bybit). Свічки 1h і 4h картка дочитує з REST тієї самої біржі.
 // Логіка відбору, свічок і розкладки — у charts-core.js (чисті функції, tests/charts-core.test.js).
 (function () {
     'use strict';
@@ -10,6 +11,8 @@
     let rows = [];
     let shown = [];          // символи, що зараз у сітці (порядок)
     const cardTf = {};       // таймфрейм окремої картки (поверх таймфрейму простору), лише до перезавантаження
+    const htf = new Map();   // «джерело|монета|tf» → { at, candles, pending, failed } — свічки 1h/4h з REST
+    const HTF_TTL = { '1h': 60e3, '4h': 180e3 };
 
     function load() {
         try { return C.normalizeState(JSON.parse(localStorage.getItem(STORE_KEY) || 'null')); }
@@ -92,12 +95,49 @@
         set('spike', r.spike === null ? '—' : '×' + r.spike.toFixed(1), r.spike !== null && r.spike >= 3 ? 'lv-hot' : '');
     }
 
+    // ---------- свічки 1h / 4h ----------
+    const feedSource = () => (window.liveFeed && window.liveFeed.source ? window.liveFeed.source() : 'binance');
+    async function fetchKlines(source, sym, tf) {
+        const url = C.klineUrl(source, sym, tf, 60);
+        if (!url) return [];
+        const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const t = ctl ? setTimeout(() => ctl.abort(), 8000) : null;
+        try {
+            const r = await fetch(url, ctl ? { signal: ctl.signal } : undefined);
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            const c = C.parseKlines(source, await r.json());
+            if (!c.length) throw new Error('порожньо');
+            return c;
+        } finally { if (t) clearTimeout(t); }
+    }
+    // Кеш свічок старшого таймфрейму: повертає масив або null (ще вантажиться) і сам дочитує застарілі
+    function htfCandles(sym, tf) {
+        const src = feedSource();
+        const key = `${src}|${sym}|${tf}`;
+        const e = htf.get(key);
+        const fresh = e && e.candles && Date.now() - e.at < (HTF_TTL[tf] || 60e3);
+        if (!fresh && !(e && e.pending)) {
+            const entry = { at: e ? e.at : 0, candles: e ? e.candles : null, pending: true, failed: false };
+            htf.set(key, entry);
+            fetchKlines(src, sym, tf)
+                .catch(() => (src === 'binance' ? fetchKlines('bybit', sym, tf) : Promise.reject(new Error('недоступно'))))   // Binance мовчить — пробуємо Bybit
+                .then(c => { entry.candles = c; entry.at = Date.now(); })
+                .catch(() => { entry.failed = true; entry.at = Date.now(); })
+                .finally(() => {
+                    entry.pending = false;
+                    if (visible()) $('chGrid').querySelectorAll(`.ch-card[data-sym="${sym}"]`).forEach(draw);
+                });
+        }
+        return e && e.candles ? e.candles : (e && e.failed ? [] : null);
+    }
+
     function draw(card) {
         const cv = card.querySelector('canvas');
         const sym = card.dataset.sym;
         if (!cv || !window.liveFeed || !window.liveFeed.getCandles) return;
         const tf = cardTf[sym] || space().tf;
-        const candles = C.candlesFor(window.liveFeed.getCandles(sym), tf, window.Metrics.aggregate, 60);
+        const hc = C.isHtf(tf) ? htfCandles(sym, tf) : null;
+        const candles = C.isHtf(tf) ? (hc || []).slice(-60) : C.candlesFor(window.liveFeed.getCandles(sym), tf, window.Metrics.aggregate, 60);
         const dpr = window.devicePixelRatio || 1;
         const w = Math.max(10, cv.clientWidth), h = Math.max(10, cv.clientHeight);
         if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
@@ -109,12 +149,17 @@
         const upC = css.getPropertyValue('--up').trim() || '#34D399', dnC = css.getPropertyValue('--dn').trim() || '#FB7185';
         const muC = css.getPropertyValue('--mu').trim() || '#8A93A6', acC = css.getPropertyValue('--ac').trim() || '#22D3EE';
         const labelW = 58;
-        const L = C.layout(candles, w - labelW, h, 6);
+        const volH = Math.round(h * 0.2);
+        const L = C.layout(candles, w - labelW, h, 6, volH);
         if (!L.items.length) {
             ctx.fillStyle = muC; ctx.font = '12px Inter, sans-serif'; ctx.textAlign = 'center';
-            ctx.fillText('Чекаю свічки…', w / 2, h / 2);
+            ctx.fillText(C.isHtf(tf) && hc === null ? `Завантажую свічки ${tf}…` : C.isHtf(tf) ? `Свічки ${tf} недоступні` : 'Чекаю свічки…', w / 2, h / 2);
             return;
         }
+        // обсяг — напівпрозорі стовпчики внизу, колір свічки
+        ctx.globalAlpha = 0.35;
+        for (const it of L.items) { if (!it.vh) continue; ctx.fillStyle = it.up ? upC : dnC; ctx.fillRect(it.x, it.vy, it.w, it.vh); }
+        ctx.globalAlpha = 1;
         for (const it of L.items) {
             const col = it.up ? upC : dnC;
             ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1;
@@ -127,7 +172,7 @@
         ctx.font = '10px "JetBrains Mono", monospace'; ctx.textAlign = 'left';
         ctx.fillStyle = muC;
         ctx.fillText(price(L.max), w - labelW + 4, 12);
-        ctx.fillText(price(L.min), w - labelW + 4, h - 4);
+        ctx.fillText(price(L.min), w - labelW + 4, h - volH - 4);
         ctx.fillStyle = acC;
         ctx.fillText(price(candles[candles.length - 1].close), w - labelW + 4, Math.min(h - 16, Math.max(24, L.lastY + 3)));
     }
@@ -139,9 +184,9 @@
         grid.style.setProperty('--ch-cols', s.cols);
         const picked = C.pickRows(rows, s, st.favs);
         const syms = picked.map(r => r.symbol);
-        $('chCount').textContent = rows.length ? `${picked.length} з ${rows.length} монет` : '';
+        $('chCount').textContent = rows.length ? `${picked.length} з ${rows.length} монет${feedSource() === 'bybit' ? ' · Bybit' : ''}` : '';
         if (!rows.length) {
-            grid.innerHTML = '<p class="lv-empty">Чекаю дані Binance Futures… Сітка з\'явиться, щойно скринер отримає перші свічки.</p>';
+            grid.innerHTML = '<p class="lv-empty">Чекаю дані з біржі… Сітка з\'явиться, щойно прийдуть перші свічки (Binance Futures, а якщо він не відповідає — Bybit).</p>';
             shown = [];
             return;
         }
