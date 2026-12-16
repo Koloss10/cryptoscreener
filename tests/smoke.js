@@ -1117,7 +1117,8 @@ async function run(name, fn, browser) {
         const rows = await page.$$eval('#lsBody tr[data-sym]', trs => trs.map(t => t.dataset.sym + (t.classList.contains('ls-new') ? '*' : '')));
         assert.deepEqual(rows, ['NEWUSDT*', 'MIDUSDT', 'BYBUSDT*']);
         assert.match(await page.textContent('#lsBody tr[data-sym="NEWUSDT"]'), /Binance.*Bybit/);
-        assert.match((await page.textContent('#lsCounts')).replace(/\s+/g, ' '), /Binance 1 2 2.*Bybit 1 1 2.*Разом 2 3 4/);
+        const counts = await page.$$eval('#lsCounts tr', trs => trs.map(tr => [...tr.children].map(td => td.textContent.trim()).join(' ')));
+        assert.deepEqual(counts, ['Binance 1 2 2', 'Bybit 1 1 2', 'Разом 2 3 4']);
         await page.selectOption('#lsEx', 'bybit');
         assert.equal((await page.$$('#lsBody tr[data-sym]')).length, 2);
         await page.click('#lsBody tr[data-sym="NEWUSDT"]');
