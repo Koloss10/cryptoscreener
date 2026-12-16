@@ -210,8 +210,11 @@ async function run(name, fn, browser) {
     await run('profile menu: a tab link in the address wins over the start tab; reset clears only Scope keys', async page => {
         await mockBinance(page);
         await page.route('**/ozffbhmfyoerdiosbfqq.supabase.co/**', r => r.abort());
-        await page.addInitScript(() => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('okavo_scope_profile_v1', JSON.stringify({ name: 'Ann', startTab: 'dens' })); localStorage.setItem('zorya3', 'pilot-bots'); } });
-        await page.goto(PAGE + '#cmp'); await page.waitForTimeout(600);
+        // Профіль кладемо один раз зі сторінки, а не скриптом перед кожним завантаженням: такий скрипт виконується й після
+        // скидання, і якщо sessionStorage ще не встиг побачити позначку «вже засіяно», він повертав старий профіль (тест падав)
+        await page.goto(PAGE); await page.waitForTimeout(300);
+        await page.evaluate(() => { localStorage.setItem('okavo_scope_profile_v1', JSON.stringify({ name: 'Ann', startTab: 'dens' })); localStorage.setItem('zorya3', 'pilot-bots'); });
+        await page.goto(PAGE + '?again#cmp'); await page.waitForTimeout(600);
         assert.equal(await page.$eval('#view-cmp', e => e.classList.contains('hidden')), false);
         assert.equal(await page.$eval('#view-dens', e => e.classList.contains('hidden')), true);
         page.once('dialog', d => d.accept());
