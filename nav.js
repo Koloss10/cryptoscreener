@@ -96,6 +96,9 @@
             if (id === 'alerts' && window.renderServerAlerts) window.renderServerAlerts();
             if (id === 'listings' && window.renderListings) window.renderListings();
             if (id === 'psych' && window.renderPsych) window.renderPsych();
+            if (id === 'cons' && window.renderCons) window.renderCons();
+            if (id === 'sim' && window.renderSim) window.renderSim();
+            if (id !== 'sim' && window.leaveSim) window.leaveSim();
             if (id === 'cmp' && window.renderCompare) window.renderCompare();
             if (id === 'sig' && window.renderSignals) window.renderSignals();
             if (id !== 'cmp' && window.leaveCompare) window.leaveCompare();

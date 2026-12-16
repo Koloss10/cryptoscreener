@@ -1151,6 +1151,68 @@ async function run(name, fn, browser) {
         assert.match(await page.textContent('#psList'), /Пауза після двох стопів/);
     }, browser);
 
+    await run('constructor: a click in the coin list switches the linked chart and order book; layout export and import', async page => {
+        await liveSetup(page);
+        await page.route('**/fapi/v1/depth**', r => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
+            body: JSON.stringify({ bids: [['99.9', '50'], ['99.8', '10']], asks: [['100.1', '20'], ['100.2', '5']] }) }));
+        await page.evaluate(() => window.openTab('cons', document.getElementById('nav-cons')));
+        await page.waitForFunction(() => document.querySelectorAll('#cnGrid .cn-slot').length === 3);
+        assert.deepEqual(await page.$$eval('#cnGrid .cn-w', s => s.map(x => x.value)), ['chart', 'list', 'book']);
+        await page.waitForSelector('#cnGrid tr[data-pick="ETHUSDT"]');
+        await page.waitForFunction(() => /99\.9/.test(document.querySelector('#cnGrid .cn-book') ? document.querySelector('#cnGrid .cn-book').textContent : ''));
+        await page.click('#cnGrid tr[data-pick="ETHUSDT"]');
+        await page.waitForFunction(() => document.querySelector('#cnGrid .cn-slot[data-i="0"] .ch-card').dataset.sym === 'ETHUSDT');
+        assert.equal(await page.textContent('#cnGrid .cn-slot[data-i="2"] .cn-sym'), 'ETH');
+        // слот без групи не змінюється
+        await page.selectOption('#cnGrid .cn-g[data-i="2"]', '');
+        await page.click('#cnGrid tr[data-pick="BTCUSDT"]');
+        await page.waitForFunction(() => document.querySelector('#cnGrid .cn-slot[data-i="0"] .ch-card').dataset.sym === 'BTCUSDT');
+        assert.equal(await page.textContent('#cnGrid .cn-slot[data-i="2"] .cn-sym'), 'ETH');
+        await page.click('#cnExport');
+        const json = await page.inputValue('#cnJson');
+        assert.match(json, /"preset":"main3"/);
+        await page.selectOption('#cnPreset', 'six');
+        assert.equal(await page.locator('#cnGrid .cn-slot').count(), 6);
+        await page.fill('#cnJson', json); await page.click('#cnImport');
+        assert.equal(await page.locator('#cnGrid .cn-slot').count(), 3);
+        await page.fill('#cnJson', '{"hack":1}'); await page.click('#cnImport');
+        assert.match(await page.textContent('#cnMsg'), /не розкладка Scope/);
+        await page.reload(); await page.waitForTimeout(500);
+        await page.evaluate(() => window.openTab('cons', document.getElementById('nav-cons')));
+        assert.equal(await page.$eval('#cnGrid .cn-g[data-i="2"]', s => s.value), '', 'розкладка пережила перезавантаження');
+    }, browser);
+
+    await run('simulator: history opens candle by candle, a paper long hits its take', async page => {
+        await liveSetup(page);
+        const FIVE = 300000;
+        await page.route('**/fapi/v1/klines**', route => {
+            const u = new URL(route.request().url());
+            const end = +u.searchParams.get('endTime');
+            if (!end) return route.fallback();
+            const last = Math.floor(end / FIVE) * FIVE;
+            const body = Array.from({ length: 1000 }, (_, i) => { const t = last - (999 - i) * FIVE, c = 100 + (i > 500 ? (i - 500) * 0.1 : 0); return [t, c - 0.05, c + 0.1, c - 0.1, c, 10, t + FIVE - 1, 1000]; });
+            return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
+        });
+        await page.evaluate(() => window.openTab('sim', document.getElementById('nav-sim')));
+        assert.equal(await page.isDisabled('#smPlay'), true);
+        await page.fill('#smSym', 'eth');
+        await page.click('#smLoad');
+        await page.waitForFunction(() => /ETH\/USDT, 5m: 1000 свічок/.test(document.getElementById('smMsg').textContent));
+        const total = async () => +(await page.$eval('#smCard', c => c.dataset.view)).split(',')[2];
+        const t0 = await total();
+        assert.ok(t0 > 100 && t0 < 1000, 'майбутнє приховане: ' + t0);
+        await page.click('#smStep');
+        assert.equal(await total(), t0 + 1);
+        await page.fill('#smTp', '1');
+        await page.click('#smLong');
+        assert.match(await page.textContent('#smPos'), /LONG від/);
+        for (let k = 0; k < 70 && !(await page.textContent('#smTrades')).includes('тейк'); k++) await page.click('#smStep10');
+        assert.match(await page.textContent('#smTrades'), /тейк.*\+1\.00%/s);
+        assert.match(await page.textContent('#smStats'), /Угод 1/);
+        await page.click('#smBack');
+        assert.match(await page.textContent('#smTrades'), /тейк/, 'крок назад не скасовує угоду');
+    }, browser);
+
     await run('profile menu: shows the Scope account with a masked email and 2FA, leads to «Торгівля» and signs out', async page => {
         const calls = await tradeSetup(page);
         await page.click('#pfBtn');

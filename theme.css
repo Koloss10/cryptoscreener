@@ -289,3 +289,38 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
     background: var(--pan2, #11151d); color: var(--tx); box-shadow: 0 12px 40px -12px rgba(0, 0, 0, .7); }
 .ps-toast[hidden] { display: none; }
 .ps-toast p { flex: 1; margin: 0; font-size: 14px; font-weight: 600; }
+
+/* Конструктор (cons.js) і Симулятор (sim.js) */
+.cn-preset { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--mu); }
+.cn-preset select, .cn-head select { background: var(--pan2); border: 1px solid var(--ln); border-radius: 8px; color: var(--tx); padding: 3px 6px; font-size: 12px; }
+.cn-grid { display: grid; gap: 10px; margin: 10px 0; }
+.cn-slot { display: flex; flex-direction: column; min-width: 0; min-height: 240px; border: 1px solid var(--ln); border-radius: 12px; background: var(--pan2); overflow: hidden; }
+.cn-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--ln); }
+.cn-sym { font-size: 13px; color: var(--tx); }
+.cn-dot { width: 10px; height: 10px; border-radius: 50%; margin-left: auto; border: 1px solid var(--mu); }
+.cn-a { background: var(--ac); border-color: var(--ac); }
+.cn-b { background: var(--ac2); border-color: var(--ac2); }
+.cn-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.cn-body > .ch-card { flex: 1; border: 0; border-radius: 0; background: transparent; }
+.cn-body .ch-canvas { height: 100%; min-height: 200px; }
+.cn-mini { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; }
+.cn-mini .ch-card { border-radius: 8px; }
+.cn-mini .ch-canvas { min-height: 100px; }
+.cn-map { flex: 1; width: 100%; min-height: 220px; cursor: pointer; }
+.cn-scroll { flex: 1; overflow: auto; max-height: 520px; }
+.cn-t td, .cn-t th { padding: 4px 6px; font-size: 12px; }
+.cn-t tr[data-pick] { cursor: pointer; }
+.cn-book { font: 12px "JetBrains Mono", monospace; padding: 4px; }
+.cn-lv { position: relative; display: flex; justify-content: space-between; padding: 1px 4px; }
+.cn-lv i { position: absolute; top: 0; bottom: 0; right: 0; opacity: .18; }
+.cn-ask i { background: var(--dn); } .cn-ask span:first-of-type { color: var(--dn); }
+.cn-bid i { background: var(--up); } .cn-bid span:first-of-type { color: var(--up); }
+.cn-lv span { position: relative; }
+.cn-mid { text-align: center; padding: 3px; color: var(--tx); font-weight: 600; border-top: 1px solid var(--ln); border-bottom: 1px solid var(--ln); }
+.cn-io { margin-top: 10px; }
+.cn-json { width: 100%; margin-top: 8px; background: var(--pan2); border: 1px solid var(--ln); border-radius: 10px; color: var(--tx); font: 11px "JetBrains Mono", monospace; padding: 8px; }
+@media (max-width: 760px) { .cn-grid { grid-template-columns: 1fr !important; grid-template-rows: none !important; } .cn-slot { grid-column: auto !important; grid-row: auto !important; } }
+.sm-ctl { margin: 6px 0; }
+.sm-chart { margin: 6px 0 10px; }
+.sm-long { color: var(--up); border-color: var(--up); }
+.sm-short { color: var(--dn); border-color: var(--dn); }
