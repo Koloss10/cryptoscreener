@@ -112,3 +112,36 @@ button:active { transform: scale(.98); }
 .tr-form h3 { margin: 0 0 8px; font: 600 14px 'Space Grotesk', Inter, sans-serif; }
 #trQr { width: 160px; height: 160px; background: #fff; border-radius: 10px; padding: 6px; margin: 6px 0; }
 #trSecretTxt { word-break: break-all; color: var(--tx); }
+
+/* --- вкладка «Графіки»: сітка міні-графіків (charts.js) --- */
+.ch-spaces { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.ch-space { min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--ln); background: var(--pan2); color: var(--mu); font: 500 13px Inter, sans-serif; cursor: pointer; }
+.ch-space.ch-on { color: var(--actx); border-color: transparent; background: linear-gradient(135deg, #F472B6, var(--ac2)); }
+.ch-space.ch-add { width: 36px; padding: 0; font-size: 18px; }
+.ch-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 12px; font-size: 12px; }
+.ch-group { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--ln); border-radius: 12px; background: var(--pan2); }
+.ch-chip, .ch-mini { border: 0; background: transparent; color: var(--mu); border-radius: 9px; cursor: pointer; font: 600 12px 'JetBrains Mono', monospace; }
+.ch-chip { min-width: 34px; min-height: 30px; padding: 0 8px; }
+.ch-chip.ch-on, .ch-mini.ch-on { background: color-mix(in srgb, #F472B6 22%, transparent); color: #F9A8D4; }
+.ch-check { display: inline-flex; align-items: center; gap: 6px; color: var(--tx); min-height: 36px; }
+.ch-check input { width: 18px; height: 18px; accent-color: #F472B6; }
+.ch-grid { display: grid; gap: 10px; grid-template-columns: repeat(1, minmax(0, 1fr)); }
+@media (min-width: 640px) { .ch-grid { grid-template-columns: repeat(min(var(--ch-cols, 3), 2), minmax(0, 1fr)); } }
+@media (min-width: 1000px) { .ch-grid { grid-template-columns: repeat(var(--ch-cols, 3), minmax(0, 1fr)); } }
+.ch-card { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--ln); border-radius: 14px; background: var(--pan2); overflow: hidden; }
+.ch-head { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid color-mix(in srgb, var(--ln) 70%, transparent); }
+.ch-rank { color: var(--mu); font: 500 11px 'JetBrains Mono', monospace; min-width: 16px; }
+.ch-sym { border: 0; background: none; color: var(--tx); font: 700 14px 'Space Grotesk', Inter, sans-serif; cursor: pointer; padding: 4px 2px; }
+.ch-sym:hover { color: #F9A8D4; }
+.ch-sym .lv-mu { font: 500 11px Inter, sans-serif; margin-left: 1px; }
+.ch-tfs { margin-left: auto; display: inline-flex; gap: 1px; }
+.ch-mini { min-height: 28px; padding: 0 6px; font-size: 11px; }
+.ch-fav { border: 0; background: none; color: var(--mu); font-size: 17px; line-height: 1; min-width: 32px; min-height: 32px; cursor: pointer; }
+.ch-fav.ch-on { color: var(--warn); }
+.ch-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 8px; margin: 0; padding: 6px 10px; font-size: 11px; }
+.ch-stats div { display: flex; justify-content: space-between; gap: 4px; min-width: 0; }
+.ch-stats dt { color: var(--mu); }
+.ch-stats dd { margin: 0; font-family: 'JetBrains Mono', monospace; color: var(--tx); white-space: nowrap; }
+.ch-stats dd.lv-up { color: var(--up); } .ch-stats dd.lv-dn { color: var(--dn); }
+.ch-canvas { display: block; width: 100%; height: 170px; }
+.ch-stats[hidden] { display: none; }

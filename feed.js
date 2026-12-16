@@ -9,7 +9,7 @@
     const WS_BASE = 'wss://fstream.binance.com/market/stream?streams=';
     const DEFAULTS = {
         topN: 40,             // скільки монет за обсягом стежимо
-        historyCap: 130,      // 1m-свічок на монету (≥ 5m×15 для NATR і 65 хв для сплеску обсягу)
+        historyCap: 480,      // 1m-свічок на монету: ≥ 5m×15 для NATR, 65 хв для сплеску; 8 год для графіків 15m (вага запиту Binance та сама, що й для 130: ліміт < 500)
         refreshMs: 2000,      // як часто віддавати оновлені рядки
         staleMs: 15000,       // тиша в сокеті довше за це → перепідключення
         reconnectMinMs: 1000,
