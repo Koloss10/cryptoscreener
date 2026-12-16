@@ -110,9 +110,17 @@
         return 'Біржа: ' + m;
     }
 
+    // Сервер торгівлі недоступний: немає мережі або проєкт Supabase скрінера призупинено (тоді він відповідає не JSON,
+    // а сторінкою-заглушкою, і бібліотека входу дає «Failed to fetch», «fetch failed» або помилку розбору JSON).
+    const OFFLINE_MSG = 'Сервер торгівлі Scope зараз недоступний: немає мережі або його проєкт Supabase призупинено. Торгувати на демо-рахунку можна в Okavo Pilot.';
+    function isOffline(message) {
+        return /Failed to fetch|fetch failed|NetworkError|Load failed|Network request failed|AuthRetryableFetchError|Unexpected token|is not valid JSON|project (is )?paused/i.test(String(message || ''));
+    }
+
     // Тексти помилок входу Supabase Auth (повідомлення не вставляємо в HTML: екранування — на стороні виводу)
     function mapAuthError(message) {
         const m = String(message || '');
+        if (isOffline(m)) return OFFLINE_MSG;
         if (/Invalid login credentials/i.test(m)) return 'Невірна пошта або пароль.';
         if (/Email not confirmed/i.test(m)) return 'Підтвердіть пошту (лист від Supabase) і спробуйте знову.';
         if (/already registered|already been registered/i.test(m)) return 'Такий акаунт уже існує: натисніть «Увійти».';
@@ -131,7 +139,7 @@
             + 'Ринковий ордер, БЕЗ СТОПА І ТЕЙКУ на біржі: позицію треба буде закрити вручну.\nДемо-кошти, але ордер справжній для демо-рахунку. Надіслати?';
     }
 
-    const api = { ALLOWED_ACTIONS, LIMITS, EXCHANGES, normSymbol, parseBlocklist, isBlocked, buildBody, canTrade, mapError, mapAuthError, cleanTotp, describeOrder };
+    const api = { ALLOWED_ACTIONS, LIMITS, EXCHANGES, normSymbol, parseBlocklist, isBlocked, buildBody, canTrade, mapError, mapAuthError, isOffline, OFFLINE_MSG, cleanTotp, describeOrder };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.TradeCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
