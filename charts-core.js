@@ -16,21 +16,69 @@
         fundHi: { label: 'Фандинг вгору', key: 'funding', dir: 'desc' },
         fundLo: { label: 'Фандинг вниз', key: 'funding', dir: 'asc' }
     };
-    // Таймфрейми карток: хвилин у свічці. 1m/5m/15m — з потоку 1m (~8 год історії на монету);
-    // 1h і 4h потік не вміщує, тому їх свічки картка дочитує з REST біржі (HTF, klineUrl, parseKlines).
-    const TFS = { '1m': 1, '5m': 5, '15m': 15, '1h': 60, '4h': 240 };
-    const HTF = { '1h': { binance: '1h', bybit: '60' }, '4h': { binance: '4h', bybit: '240' } };
+    // Таймфрейми карток: хвилин у свічці. 1m/5m/15m — з потоку 1m (~8 год історії на монету); давнішу історію
+    // для них картка дочитує з REST біржі лише тоді, коли потрібно більше свічок, ніж є в потоці.
+    // 1h, 4h і 1d потік не вміщує, тому їх свічки картка завжди бере з REST (HTF, klineUrl, parseKlines).
+    const TFS = { '1m': 1, '5m': 5, '15m': 15, '1h': 60, '4h': 240, '1d': 1440 };
+    const INTERVALS = {
+        '1m': { binance: '1m', bybit: '1' }, '5m': { binance: '5m', bybit: '5' }, '15m': { binance: '15m', bybit: '15' },
+        '1h': { binance: '1h', bybit: '60' }, '4h': { binance: '4h', bybit: '240' }, '1d': { binance: '1d', bybit: 'D' }
+    };
+    const HTF = { '1h': INTERVALS['1h'], '4h': INTERVALS['4h'], '1d': INTERVALS['1d'] };
     const isHtf = tf => Object.prototype.hasOwnProperty.call(HTF, tf);
     const SYM_RE = /^[A-Z0-9]{2,20}USDT$/;
+    const MAX_HISTORY = 1000;            // більше свічок біржа за один запит не дає (Bybit — 1000)
 
-    // Адреса свічок старшого таймфрейму: Binance Futures або Bybit (запасне джерело)
+    // Адреса свічок таймфрейму tf: Binance Futures або Bybit (запасне джерело), до 1000 штук
     function klineUrl(source, symbol, tf, limit = 60) {
-        if (!isHtf(tf) || !SYM_RE.test(symbol)) return null;
-        const n = Math.max(1, Math.min(200, limit | 0));
+        if (!INTERVALS[tf] || !SYM_RE.test(symbol)) return null;
+        const n = Math.max(1, Math.min(MAX_HISTORY, limit | 0));
         return source === 'bybit'
-            ? `https://api.bybit.com/v5/market/kline?category=linear&symbol=${symbol}&interval=${HTF[tf].bybit}&limit=${n}`
-            : `https://fapi.binance.com/fapi/v1/klines?symbol=${symbol}&interval=${HTF[tf].binance}&limit=${n}`;
+            ? `https://api.bybit.com/v5/market/kline?category=linear&symbol=${symbol}&interval=${INTERVALS[tf].bybit}&limit=${n}`
+            : `https://fapi.binance.com/fapi/v1/klines?symbol=${symbol}&interval=${INTERVALS[tf].binance}&limit=${n}`;
     }
+
+    // Історія з біржі + свічки з потоку: за часом, без повторів; свічка з потоку свіжіша, тож вона перемагає
+    function mergeCandles(history, live) {
+        const m = new Map();
+        for (const c of history || []) if (c && Number.isFinite(c.time)) m.set(c.time, c);
+        for (const c of live || []) if (c && Number.isFinite(c.time)) m.set(c.time, c);
+        return [...m.values()].sort((a, b) => a.time - b.time);
+    }
+
+    // ---------- масштаб і прокрутка картки ----------
+    // Вид картки: bars — скільки свічок видно, end — на скільки свічок вид зсунутий від останньої (0 — видно останні).
+    const MIN_BARS = 15;
+    function clampView(view, total) {
+        const t = Math.max(0, total | 0);
+        const v = view && typeof view === 'object' ? view : {};
+        const lo = Math.min(MIN_BARS, t);
+        const bars = Math.max(lo, Math.min(t, Math.round(num(v.bars) || 60)));
+        const end = Math.max(0, Math.min(t - bars, Math.round(num(v.end) || 0)));
+        return { bars, end };
+    }
+    // Масштаб: factor > 1 — віддалити (більше свічок), < 1 — наблизити. anchor — місце курсора від лівого краю (0…1):
+    // свічка під курсором лишається під курсором.
+    function zoomView(view, total, factor, anchor = 1) {
+        const v = clampView(view, total);
+        const a = Math.max(0, Math.min(1, num(anchor) === null ? 1 : anchor));
+        const bars = Math.max(Math.min(MIN_BARS, total), Math.min(total, Math.round(v.bars * (num(factor) || 1))));
+        const fromRight = v.end + (1 - a) * v.bars;          // скільки свічок від останньої до курсора
+        return clampView({ bars, end: fromRight - (1 - a) * bars }, total);
+    }
+    // Прокрутка: deltaBars > 0 — до давніших свічок (тягнемо графік управо), < 0 — до свіжіших
+    function panView(view, total, deltaBars) {
+        const v = clampView(view, total);
+        return clampView({ bars: v.bars, end: v.end + (num(deltaBars) || 0) }, total);
+    }
+    // Видимі свічки виду
+    function sliceView(candles, view) {
+        const list = Array.isArray(candles) ? candles : [];
+        const v = clampView(view, list.length);
+        return list.slice(list.length - v.end - v.bars, list.length - v.end);
+    }
+    // Вид упирається в найдавнішу завантажену свічку — час дочитати історію з біржі
+    const atOldest = (view, total) => { const v = clampView(view, total); return total > 0 && v.end + v.bars >= total; };
 
     // Відповідь біржі → свічки (старіші першими). Binance: масив рядків; Bybit: { result: { list } }, новіші першими.
     function parseKlines(source, json) {
@@ -42,6 +90,7 @@
     }
     const COLS = [1, 2, 3, 4];
     const LIMITS = [6, 9, 12, 20, 40];
+    const BARS = [50, 60, 100, 200, 500, 1000];     // скільки свічок показує картка без масштабу
     const MAX_SPACES = 8;
 
     const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -112,7 +161,16 @@
                 vy: h - (vH && maxVol > 0 ? Math.max(1, volOf(c) / maxVol * (vH - 2)) : 0)
             };
         });
-        return { items, min, max, lastY: y(list[list.length - 1].close) };
+        return { items, min, max, lastY: y(list[list.length - 1].close), pad, innerH, step, span };
+    }
+    // Хрестик: ціна на висоті y і номер свічки на відстані x від лівого краю (для підписів під курсором)
+    function priceAtY(L, y) {
+        if (!L || L.min === null) return null;
+        return L.span > 0 ? L.max - (y - L.pad) / L.innerH * L.span : L.min;
+    }
+    function indexAtX(L, x) {
+        if (!L || !L.items || !L.items.length) return -1;
+        return Math.max(0, Math.min(L.items.length - 1, Math.floor(x / L.step)));
     }
 
     // Робочий простір: назва + налаштування сітки. Невідомі або зіпсовані значення замінюються типовими.
@@ -125,6 +183,7 @@
             tf: TFS[o.tf] ? o.tf : '5m',
             cols: COLS.includes(o.cols) ? o.cols : 3,
             limit: LIMITS.includes(o.limit) ? o.limit : 9,
+            bars: BARS.includes(o.bars) ? o.bars : 60,
             search: String(o.search || '').slice(0, 16),
             minVol1h: Math.max(0, num(o.minVol1h) || 0),
             minNatr: Math.max(0, num(o.minNatr) || 0),
@@ -168,7 +227,11 @@
         return { ...state, favs: has ? state.favs.filter(x => x !== sym) : [...state.favs, sym].slice(-100) };
     }
 
-    const api = { SORTS, TFS, HTF, isHtf, klineUrl, parseKlines, COLS, LIMITS, MAX_SPACES, pickRows, candlesFor, layout, normalizeSpace, normalizeState, defaultSpaces, addSpace, removeSpace, toggleFav };
+    const api = {
+        SORTS, TFS, HTF, isHtf, klineUrl, parseKlines, mergeCandles, MAX_HISTORY, COLS, LIMITS, BARS, MAX_SPACES, MIN_BARS,
+        pickRows, candlesFor, layout, priceAtY, indexAtX, clampView, zoomView, panView, sliceView, atOldest,
+        normalizeSpace, normalizeState, defaultSpaces, addSpace, removeSpace, toggleFav
+    };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.ChartsCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

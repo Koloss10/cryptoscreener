@@ -102,11 +102,74 @@ test('1h and 4h are valid workspace timeframes', () => {
     assert.equal(C.isHtf('1h'), true); assert.equal(C.isHtf('15m'), false);
 });
 
-test('klineUrl: Binance Futures or Bybit, only for 1h/4h and valid symbols', () => {
+test('klineUrl: Binance Futures or Bybit for every card timeframe, up to 1000 candles, only valid symbols', () => {
     assert.equal(C.klineUrl('binance', 'BTCUSDT', '1h'), 'https://fapi.binance.com/fapi/v1/klines?symbol=BTCUSDT&interval=1h&limit=60');
     assert.equal(C.klineUrl('bybit', 'ETHUSDT', '4h', 30), 'https://api.bybit.com/v5/market/kline?category=linear&symbol=ETHUSDT&interval=240&limit=30');
-    assert.equal(C.klineUrl('binance', 'BTCUSDT', '5m'), null);
+    assert.equal(C.klineUrl('binance', 'BTCUSDT', '5m', 500), 'https://fapi.binance.com/fapi/v1/klines?symbol=BTCUSDT&interval=5m&limit=500');
+    assert.equal(C.klineUrl('bybit', 'BTCUSDT', '1d', 5000), 'https://api.bybit.com/v5/market/kline?category=linear&symbol=BTCUSDT&interval=D&limit=1000');
+    assert.equal(C.klineUrl('binance', 'BTCUSDT', '1d'), 'https://fapi.binance.com/fapi/v1/klines?symbol=BTCUSDT&interval=1d&limit=60');
+    assert.equal(C.klineUrl('binance', 'BTCUSDT', '2h'), null);
     assert.equal(C.klineUrl('binance', 'BTC/USDT&x=1', '1h'), null);
+});
+
+test('1d is a card timeframe that always comes from the exchange', () => {
+    assert.equal(C.TFS['1d'], 1440);
+    assert.equal(C.isHtf('1d'), true);
+    assert.equal(C.normalizeSpace({ tf: '1d' }, 0).tf, '1d');
+});
+
+test('mergeCandles: exchange history plus stream, sorted, the stream wins on the same candle', () => {
+    const h = [{ time: 1, close: 1 }, { time: 2, close: 2 }, { time: 3, close: 3 }];
+    const live = [{ time: 3, close: 30 }, { time: 4, close: 4 }];
+    assert.deepEqual(C.mergeCandles(h, live).map(c => [c.time, c.close]), [[1, 1], [2, 2], [3, 30], [4, 4]]);
+    assert.deepEqual(C.mergeCandles(null, live).map(c => c.time), [3, 4]);
+    assert.deepEqual(C.mergeCandles([{ time: NaN }], []), []);
+});
+
+test('views: zoom keeps the candle under the cursor, pan stays inside the loaded history', () => {
+    // 200 свічок, видно 60 останніх
+    let v = C.clampView({ bars: 60, end: 0 }, 200);
+    assert.deepEqual(v, { bars: 60, end: 0 });
+    // наближення з курсором на правому краї: видно менше свічок, останні лишаються видимими
+    v = C.zoomView(v, 200, 0.5, 1);
+    assert.deepEqual(v, { bars: 30, end: 0 });
+    // наближення з курсором посередині: свічка під курсором (15 від правого краю) там і лишається
+    const mid = C.zoomView({ bars: 60, end: 0 }, 200, 0.5, 0.5);
+    assert.equal(mid.bars, 30);
+    assert.equal(mid.end + 0.5 * mid.bars, 0 + 0.5 * 60);
+    // віддалення не виходить за межі історії
+    assert.deepEqual(C.zoomView({ bars: 60, end: 0 }, 200, 10, 1), { bars: 200, end: 0 });
+    // не ближче, ніж MIN_BARS свічок
+    assert.equal(C.zoomView({ bars: 20, end: 0 }, 200, 0.1, 1).bars, C.MIN_BARS);
+    // прокрутка в історію і назад
+    assert.deepEqual(C.panView({ bars: 60, end: 0 }, 200, 25), { bars: 60, end: 25 });
+    assert.deepEqual(C.panView({ bars: 60, end: 0 }, 200, 500), { bars: 60, end: 140 });
+    assert.deepEqual(C.panView({ bars: 60, end: 10 }, 200, -50), { bars: 60, end: 0 });
+    // мало свічок — видно всі
+    assert.deepEqual(C.clampView({ bars: 60, end: 5 }, 8), { bars: 8, end: 0 });
+    assert.deepEqual(C.clampView(null, 0), { bars: 0, end: 0 });
+    // що видно і коли дочитувати історію
+    const cs = Array.from({ length: 30 }, (_, i) => ({ time: i }));
+    assert.deepEqual(C.sliceView(cs, { bars: 15, end: 2 }).map(c => c.time), Array.from({ length: 15 }, (_, i) => 13 + i));
+    assert.equal(C.atOldest({ bars: 60, end: 140 }, 200), true);
+    assert.equal(C.atOldest({ bars: 60, end: 0 }, 200), false);
+});
+
+test('crosshair: price at a height and candle at a position', () => {
+    const cs = [{ open: 10, high: 20, low: 10, close: 20 }, { open: 20, high: 20, low: 10, close: 10 }];
+    const L = C.layout(cs, 100, 110, 5, 0);
+    assert.equal(C.priceAtY(L, 5), 20);
+    assert.equal(C.priceAtY(L, 105), 10);
+    assert.equal(C.indexAtX(L, 10), 0);
+    assert.equal(C.indexAtX(L, 99), 1);
+    assert.equal(C.indexAtX(L, 500), 1);
+    assert.equal(C.priceAtY(C.layout([], 10, 10), 5), null);
+});
+
+test('candles per card: a workspace setting from 50 to 1000, 60 by default', () => {
+    assert.equal(C.normalizeSpace({}, 0).bars, 60);
+    assert.equal(C.normalizeSpace({ bars: 1000 }, 0).bars, 1000);
+    assert.equal(C.normalizeSpace({ bars: 7 }, 0).bars, 60);
 });
 
 test('parseKlines: Binance rows and Bybit newest-first list both come out oldest first', () => {
