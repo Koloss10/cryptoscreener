@@ -34,9 +34,41 @@
                     <p class="text-[11px] text-slate-400">Симулятор Veles DCA • Скрінер • Комбо-Бектестер (MAE/MFE)</p>
                 </div>
             </div>
+            <div class="flex items-center gap-2.5">
             <div class="text-right">
                 <div class="text-lg font-black text-white" id="topPrice">$81,417.50</div>
                 <div class="text-[11px] font-bold text-red-400" id="topChange">-0.47%</div>
+            </div>
+            <!-- МЕНЮ ПРОФІЛЮ (profile.js, profile-core.js): імʼя й вигляд — цей пристрій; акаунт Scope (вхід, 2FA, ключі) — у «Торгівлі» -->
+            <div class="pf-wrap">
+                <button type="button" id="pfBtn" class="pf-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="pfMenu"><span id="pfAvatar" class="pf-avatar" data-color="pink">?</span></button>
+                <div id="pfMenu" class="pf-menu panel" role="dialog" aria-label="Профіль" hidden>
+                    <div class="pf-head">
+                        <span id="pfMenuAvatar" class="pf-avatar pf-avatar-lg" data-color="pink">?</span>
+                        <div class="pf-who"><b id="pfMenuName">Гість</b><span class="lv-mu">Профіль на цьому пристрої</span></div>
+                        <button type="button" id="pfClose" class="pf-x" aria-label="Закрити меню профілю">✕</button>
+                    </div>
+                    <div class="pf-sec">
+                        <label class="pf-field">Імʼя<input id="pfName" type="text" maxlength="32" autocomplete="nickname" placeholder="Як вас називати"></label>
+                        <div class="pf-field">Колір аватара<div id="pfColors" class="pf-colors" role="group" aria-label="Колір аватара"></div></div>
+                        <label class="pf-field">Стартова вкладка<select id="pfStart"></select></label>
+                    </div>
+                    <div class="pf-sec" id="pfFavRow">
+                        <button type="button" id="pfGoFavs" class="pf-row"><span>⭐ Обране</span><span id="pfFavs" class="lv-mu"></span></button>
+                    </div>
+                    <div class="pf-sec">
+                        <p class="pf-cap">Акаунт Okavo Scope</p>
+                        <p id="pfAcct" class="pf-acct lv-mu" role="status">Гість: вхід не виконано.</p>
+                        <button type="button" class="pf-row" data-go="trade"><span id="pfLoginLbl">🔐 Вхід і 2FA</span><span class="lv-mu">→</span></button>
+                        <button type="button" class="pf-row" data-go="trade"><span>🔑 Біржі й ключі (Demo / Testnet)</span><span class="lv-mu">→</span></button>
+                        <button type="button" id="pfSignOut" class="pf-row" hidden><span>Вийти з акаунта Scope</span></button>
+                        <p class="lv-note pf-note">Окремий акаунт Scope, не повʼязаний з Okavo Pilot. Імʼя й колір зберігаються лише на цьому пристрої.</p>
+                    </div>
+                    <div class="pf-sec">
+                        <button type="button" id="pfReset" class="pf-row pf-danger"><span>Скинути налаштування Scope на цьому пристрої</span></button>
+                    </div>
+                </div>
+            </div>
             </div>
         </div>
 
@@ -845,6 +877,8 @@
     <script src="compare.js" defer></script>
     <script src="alerts.js" defer></script>
     <script src="hotkeys.js" defer></script>
+    <script src="profile-core.js" defer></script>
+    <script src="profile.js" defer></script>
     <script src="form.js" defer></script>
     <script src="trade.js" defer></script>
 </body>
