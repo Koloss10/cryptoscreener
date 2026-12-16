@@ -218,26 +218,12 @@ async function run(name, fn, browser) {
         await page.click('#pfBtn');
         await Promise.all([page.waitForEvent('load'), page.click('#pfReset')]);
         await page.waitForTimeout(400);
-        const diag = await page.evaluate(() => JSON.stringify({ seeded: sessionStorage.getItem('seeded'), nav: (performance.getEntriesByType('navigation')[0] || {}).type, url: location.href.replace(/^.*\//, ''), t: Math.round(performance.now()) }));
-        assert.equal(await page.evaluate(() => localStorage.getItem('okavo_scope_profile_v1')), null, diag);
+        // Видалення з localStorage між процесами браузера доходить із затримкою: чекаємо до 3 с, а якщо ні — пояснюємо, що бачимо
+        const cleared = await page.waitForFunction(() => localStorage.getItem('okavo_scope_profile_v1') === null, null, { timeout: 3000 }).then(() => true, () => false);
+        const diag = await page.evaluate(() => JSON.stringify({ seeded: sessionStorage.getItem('seeded'), nav: (performance.getEntriesByType('navigation')[0] || {}).type, prof: localStorage.getItem('okavo_scope_profile_v1') }));
+        assert.ok(cleared, 'профіль не стерто: ' + diag);
         assert.equal(await page.evaluate(() => localStorage.getItem('zorya3')), 'pilot-bots');     // дані Pilot не чіпаємо
         assert.equal(await page.textContent('#pfAvatar'), '?');
-    }, browser);
-
-    // ТИМЧАСОВО: діагностика нестабільного скидання профілю
-    for (let k = 0; k < 6; k++) await run('DIAG reset #' + k, async page => {
-        await mockBinance(page);
-        await page.route('**/ozffbhmfyoerdiosbfqq.supabase.co/**', r => r.abort());
-        await page.addInitScript(() => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('okavo_scope_profile_v1', JSON.stringify({ name: 'Ann', startTab: 'dens' })); window.__seededNow = 1; } });
-        await page.goto(PAGE + '#cmp'); await page.waitForTimeout(600);
-        const before = await page.evaluate(() => JSON.stringify({ seeded: sessionStorage.getItem('seeded'), now: window.__seededNow || 0 }));
-        const dialogs = [];
-        page.on('dialog', d => { dialogs.push(d.message().slice(0, 20)); d.accept(); });
-        await page.click('#pfBtn');
-        await Promise.all([page.waitForEvent('load'), page.click('#pfReset')]);
-        await page.waitForTimeout(400);
-        const after = await page.evaluate(() => JSON.stringify({ seeded: sessionStorage.getItem('seeded'), now: window.__seededNow || 0, prof: localStorage.getItem('okavo_scope_profile_v1'), nav: (performance.getEntriesByType('navigation')[0] || {}).type }));
-        console.log('DIAG', k, before, after, JSON.stringify(dialogs));
     }, browser);
 
     // --- вкладка «Скринер» (live): підроблені WebSocket і fapi REST ---
