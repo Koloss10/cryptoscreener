@@ -142,3 +142,4 @@ button:active { transform: scale(.98); }
 .pf-row:hover { border-color: #F472B6; }
 .pf-danger { color: var(--dn); }
 .pf-note { margin: 2px 2px 0; }
+@media (max-width: 639px) { .pf-menu { position: fixed; top: 72px; left: 12px; right: 12px; width: auto; } }
