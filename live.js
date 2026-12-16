@@ -236,7 +236,7 @@
             WebSocketImpl: window.WebSocket,
             now: () => Date.now(),
             includeTradfi: !state.cryptoOnly,
-            onRows: rows => { state.rows = rows; render(); },
+            onRows: rows => { state.rows = rows; render(); window.dispatchEvent(new CustomEvent('scope:rows', { detail: rows })); },   // і для вкладки «Графіки» (charts.js)
             onStatus: (s, detail) => { state.status = s; state.detail = s === 'live' ? '' : (detail || state.detail); render(); },
             onNotice: msg => { state.notice = msg; render(); }
         });
