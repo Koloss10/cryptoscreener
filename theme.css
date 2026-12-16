@@ -200,7 +200,10 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 .ch-stats dt { color: var(--mu); }
 .ch-stats dd { margin: 0; font-family: 'JetBrains Mono', monospace; color: var(--tx); white-space: nowrap; }
 .ch-stats dd.lv-up { color: var(--up); } .ch-stats dd.lv-dn { color: var(--dn); }
-.ch-canvas { display: block; width: 100%; height: 200px; }
+.ch-canvas { display: block; width: 100%; height: 200px; cursor: crosshair; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.ch-card.ch-grab .ch-canvas { cursor: grabbing; }
+.ch-full { border: 0; background: transparent; color: var(--mu); cursor: pointer; min-width: 28px; min-height: 28px; border-radius: 9px; font-size: 14px; }
+.ch-full:hover, .ch-full:focus-visible { color: var(--ac); }
 .ch-stats[hidden] { display: none; }
 /* торговий помічник (assist.js) */
 .ch-bot { border: 0; background: none; min-width: 32px; min-height: 32px; cursor: pointer; font-size: 15px; filter: grayscale(.4); }

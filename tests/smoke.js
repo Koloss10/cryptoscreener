@@ -376,6 +376,39 @@ async function run(name, fn, browser) {
         assert.equal(await page.$eval('#chTf [data-tf="4h"]', b => b.getAttribute('aria-pressed')), 'true');
     }, browser);
 
+    await run('charts: a card zooms with the wheel, scrolls history by dragging and goes back on double click', async page => {
+        await liveSetup(page);
+        await page.evaluate(() => window.openTab('charts', document.getElementById('nav-charts')));
+        await page.waitForTimeout(500);
+        const sel = '#chGrid .ch-card[data-sym="BTCUSDT"]';
+        const view = async () => (await page.$eval(sel, c => c.dataset.view)).split(',').map(Number);   // [видно свічок, зсув, усього]
+        const [bars0, end0, total] = await view();
+        assert.equal(end0, 0);
+        assert.ok(total >= bars0 && bars0 >= 15, `view ${bars0},${end0},${total}`);
+        const box = await page.locator(sel + ' canvas').boundingBox();
+        // колесо вгору — наближення: видно менше свічок
+        await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2);
+        await page.mouse.wheel(0, -300);
+        await page.waitForTimeout(100);
+        const [bars1] = await view();
+        assert.ok(bars1 < bars0, `zoom in: ${bars0} → ${bars1}`);
+        // перетягування вправо — давніші свічки
+        await page.mouse.down();
+        await page.mouse.move(box.x + box.width * 0.6 + 120, box.y + box.height / 2, { steps: 6 });
+        await page.mouse.up();
+        const [, end1] = await view();
+        assert.ok(end1 > 0, 'drag scrolls into history: ' + end1);
+        // подвійний клік — назад до останніх свічок у типовому масштабі простору
+        await page.dblclick(sel + ' canvas');
+        const [bars2, end2] = await view();
+        assert.equal(end2, 0);
+        assert.equal(bars2, Math.min(60, total));
+        // кількість свічок на картці — налаштування простору
+        await page.click('#chMore summary');
+        await page.selectOption('#chBars', '100');
+        assert.equal((await page.evaluate(() => JSON.parse(localStorage.getItem('okavo_scope_charts_v1')))).spaces[0].bars, 100);
+    }, browser);
+
     await run('charts and screener fall back to Bybit when Binance Futures does not answer', async page => {
         await page.addInitScript(() => { window.WebSocket = class { constructor() {} close() {} }; });
         await page.route('**/fapi/v1/**', r => r.fulfill({ status: 451, body: '' }));
