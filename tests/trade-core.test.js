@@ -88,6 +88,17 @@ test('mapAuthError translates Supabase auth messages and never echoes raw HTML',
     assert.match(T.mapAuthError('weird <b>x</b>'), /weird/);
 });
 
+test('Сервер торгівлі недоступний (немає мережі або Supabase призупинено) — зрозуміле повідомлення з порадою про Pilot', () => {
+    for (const m of ['Failed to fetch', 'TypeError: fetch failed', 'NetworkError when attempting to fetch resource.', 'Load failed',
+        'AuthRetryableFetchError', "Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON", 'Project is paused']) {
+        assert.equal(T.isOffline(m), true, m);
+        assert.equal(T.mapAuthError(m), T.OFFLINE_MSG, m);
+    }
+    assert.match(T.OFFLINE_MSG, /Okavo Pilot/);
+    // звичайні помилки входу так і лишаються
+    for (const m of ['Invalid login credentials', 'Email not confirmed', 'Invalid TOTP code entered', 'email rate limit exceeded']) assert.equal(T.isOffline(m), false, m);
+});
+
 test('isValidTotp accepts exactly 6 digits (spaces ignored)', () => {
     assert.equal(T.cleanTotp('123 456'), '123456');
     assert.equal(T.cleanTotp('12345'), null);

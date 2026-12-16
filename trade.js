@@ -47,7 +47,8 @@
                 }
             } else { state.mfa = null; state.factorId = null; state.balance = null; state.positions = null; }
         } catch (e) {
-            state.authMsg = 'Не вдалося прочитати стан входу: ' + (e && e.message ? e.message : e);
+            const m = e && e.message ? e.message : String(e);
+            state.authMsg = TC.isOffline(m) ? TC.OFFLINE_MSG : 'Не вдалося прочитати стан входу: ' + m;
         }
         syncUi();
     }
