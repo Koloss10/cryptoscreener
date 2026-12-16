@@ -162,6 +162,8 @@
         <div class="ch-bar ch-toolbar">
             <span class="ch-group" id="chTf" role="group" aria-label="Таймфрейм простору"></span>
             <label class="ch-inline"><span class="lv-mu">Сортування</span><select id="chSort"></select></label>
+            <button type="button" id="chEdit" class="lv-btn ch-tool" title="Майстер простору: сітка, формації, фільтри, сортування, графік, індикатори">✎ Налаштувати простір</button>
+            <button type="button" id="chResort" class="lv-btn ch-tool" hidden>↻ Пересортувати</button>
         </div>
         <details class="ch-more" id="chMore">
             <summary>⚙ Фільтри і вигляд</summary>
@@ -195,6 +197,16 @@
             <p class="lv-note">Помічник нічого не надсилає на біржу: кнопка лише заповнює форму у «Торгівлі» (Bybit Demo / Binance Testnet), ордер ви надсилаєте самі після входу, 2FA і підтвердження. Стоп і тейк ордер Scope на біржу не ставить — їх треба виставити вручну. Сигнал простий (рух 15 хв + сплеск обсягу) і не перевірений на історії.</p>
         </div>
         <div id="chGrid" class="ch-grid"></div>
+        <dialog id="chWiz" class="ch-wiz" aria-labelledby="wzTitle">
+            <div class="as-head"><h3 id="wzTitle">Робочий простір</h3><button type="button" id="wzCancel" class="pf-x" aria-label="Закрити без збереження">✕</button></div>
+            <ol id="wzSteps" class="wz-steps" aria-label="Кроки"></ol>
+            <div id="wzBody" class="wz-body"></div>
+            <div class="ch-bar wz-nav">
+                <button type="button" id="wzBack" class="lv-btn">← Назад</button>
+                <button type="button" id="wzNext" class="lv-btn">Далі →</button>
+                <button type="button" id="wzSave" class="lv-btn lv-on">Зберегти простір</button>
+            </div>
+        </dialog>
         <p class="lv-note">Монети — топ-40 USDT-ф'ючерсів Binance за обсягом (той самий потік, що й у «Скринері»); якщо Binance не відповідає — топ-40 Bybit. Свічки 1m/5m/15m — з потоку (до ~8 год), 1h і 4h картка дочитує з біржі. Під свічками — обсяг. Натисніть назву монети, щоб відкрити її в «Терміналі». Простори й обране зберігаються в цьому браузері.</p>
     </section>
 
@@ -901,6 +913,7 @@
     <script src="actions.js" defer></script>
     <script src="analysis.js" defer></script>
     <script src="metrics.js" defer></script>
+    <script src="row-extras.js" defer></script>
     <script src="charts-core.js" defer></script>
     <script src="assist-core.js" defer></script>
     <script src="feed.js" defer></script>
@@ -920,6 +933,7 @@
     <script src="vendor/supabase.js" defer></script>
     <script src="trade-core.js" defer></script>
     <script src="live.js" defer></script>
+    <script src="charts-wizard.js" defer></script>
     <script src="charts.js" defer></script>
     <script src="assist.js" defer></script>
     <script src="dens.js" defer></script>

@@ -74,7 +74,7 @@
             const crypto = o.includeTradfi ? null : await loadCryptoSet();
             if (gen !== generation) return false;
             symbols = pickUniverse(all, crypto);
-            all.forEach(t => tickers.set(t.symbol, { lastPrice: t.lastPrice, priceChangePercent: t.priceChangePercent, quoteVolume: t.quoteVolume }));
+            all.forEach(t => tickers.set(t.symbol, { lastPrice: t.lastPrice, priceChangePercent: t.priceChangePercent, quoteVolume: t.quoteVolume, highPrice: t.highPrice, lowPrice: t.lowPrice }));
             const queue = symbols.slice();
             const worker = async () => {
                 while (queue.length && gen === generation) {
@@ -82,7 +82,7 @@
                     try {
                         const k = await fetchJson(`/klines?symbol=${sym}&interval=1m&limit=${o.historyCap}`);
                         if (gen !== generation) return;
-                        candles.set(sym, k.map(x => ({ time: x[0], open: +x[1], high: +x[2], low: +x[3], close: +x[4], vol: +x[5], quote: +x[7] })));
+                        candles.set(sym, k.map(x => ({ time: x[0], open: +x[1], high: +x[2], low: +x[3], close: +x[4], vol: +x[5], quote: +x[7], trades: x[8] === undefined ? undefined : +x[8] })));
                     } catch (e) {
                         // одна монета без історії не зупиняє скрінер: вона з'явиться з порожніми метриками
                         if (!candles.has(sym)) candles.set(sym, []);
@@ -105,13 +105,15 @@
             if (stream.endsWith('@kline_1m')) {
                 const sym = data.s;
                 if (!candles.has(sym)) return;
-                candles.set(sym, Metrics.applyKline(candles.get(sym), Metrics.parseKline(data), o.historyCap));
+                const kc = Metrics.parseKline(data);
+                if (data.k && data.k.n !== undefined) kc.trades = +data.k.n;          // кількість угод у свічці (для «Угоди 1г»)
+                candles.set(sym, Metrics.applyKline(candles.get(sym), kc, o.historyCap));
                 dirty = true;
             } else if (stream === '!miniTicker@arr') {
                 for (const t of data) {
                     if (!candles.has(t.s)) continue;
                     const open = +t.o;
-                    tickers.set(t.s, { lastPrice: t.c, priceChangePercent: open > 0 ? ((+t.c - open) / open) * 100 : null, quoteVolume: t.q });
+                    tickers.set(t.s, { lastPrice: t.c, priceChangePercent: open > 0 ? ((+t.c - open) / open) * 100 : null, quoteVolume: t.q, highPrice: t.h, lowPrice: t.l });
                 }
                 dirty = true;
             } else if (stream.startsWith('!markPrice@arr')) {
@@ -163,9 +165,11 @@
         }
 
         function getRows() {
-            return symbols
+            const rows = symbols
                 .filter(s => candles.has(s))
                 .map(s => Metrics.buildRow(s, candles.get(s), tickers.get(s), funding.has(s) ? funding.get(s) : null));
+            const Extras = o.RowExtras || root.RowExtras;     // додаткові метрики (row-extras.js): угоди, кореляція з BTC тощо
+            return Extras ? Extras.extendRows(rows, s => candles.get(s), s => tickers.get(s), Metrics.aggregate) : rows;
         }
 
         function start() {

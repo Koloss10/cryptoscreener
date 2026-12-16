@@ -219,3 +219,21 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 /* вкладка «Бот» (bot.js) */
 #view-bot [hidden] { display: none !important; }
 .bo-h { margin: 14px 0 8px; font: 600 14px 'Space Grotesk', Inter, sans-serif; }
+
+/* Майстер робочого простору (charts-wizard.js) і підсвітка формацій на картках */
+.ch-tool { min-height: 34px; padding: 0 10px; font-size: 12px; }
+.ch-wiz { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 32px); border: 1px solid var(--ln); border-radius: 16px; background: var(--pan2, #121826); color: var(--tx); padding: 14px; }
+.ch-wiz::backdrop { background: rgba(0, 0, 0, .6); }
+.wz-steps { display: flex; flex-wrap: wrap; gap: 4px; list-style: none; margin: 8px 0 12px; padding: 0; }
+.wz-steps button { border: 1px solid var(--ln); background: transparent; color: var(--mu); border-radius: 10px; padding: 4px 8px; font: 500 12px Inter, sans-serif; cursor: pointer; }
+.wz-steps .ch-on button { color: var(--tx); border-color: var(--ac); }
+.wz-body { display: flex; flex-direction: column; gap: 10px; min-height: 160px; }
+.wz-body label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--mu); }
+.wz-body label.ch-check { flex-direction: row; align-items: center; color: var(--tx); }
+.wz-list { display: flex; flex-direction: column; gap: 6px; }
+.wz-filter { display: grid; grid-template-columns: 1fr 80px 80px 32px; gap: 6px; align-items: center; margin-bottom: 6px; }
+.wz-filter input, .wz-filter select, .wz-body input[type="text"], .wz-body select { min-height: 34px; border-radius: 10px; border: 1px solid var(--ln); background: rgba(255, 255, 255, .03); color: var(--tx); padding: 0 8px; }
+.wz-nav { justify-content: flex-end; margin-top: 12px; }
+.ch-card.ch-form { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn) inset; }
+.ch-badge { font: 600 10px Inter, sans-serif; color: #0B0F17; background: var(--warn); border-radius: 8px; padding: 2px 6px; }
+@media (max-width: 480px) { .wz-filter { grid-template-columns: 1fr 1fr; } .wz-filter select { grid-column: 1 / -1; } }

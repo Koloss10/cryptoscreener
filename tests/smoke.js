@@ -299,7 +299,9 @@ async function run(name, fn, browser) {
         assert.deepEqual(await syms(), ['1000PEPEUSDT']);
         await page.uncheck('#chFavOnly');
         // новий простір — копія поточного, зберігається між перезавантаженнями
-        await page.click('#chSpaces [data-space-add]');
+        await page.click('#chSpaces [data-space-add]');                          // відкривається майстер простору
+        assert.equal(await page.isVisible('#chWiz'), true);
+        await page.click('#wzSave');
         assert.equal(await page.locator('#chSpaces .ch-space:not(.ch-add)').count(), 4);
         assert.equal(await page.inputValue('#chSort'), 'vol24');
         await page.fill('#chName', 'Мій набір'); await page.dispatchEvent('#chName', 'change');
@@ -411,6 +413,60 @@ async function run(name, fn, browser) {
         await page.click('#chMore summary');
         await page.selectOption('#chBars', '100');
         assert.equal((await page.evaluate(() => JSON.parse(localStorage.getItem('okavo_scope_charts_v1')))).spaces[0].bars, 100);
+    }, browser);
+
+    await run('charts: workspace wizard sets grid size, range filters, several sorts and a frozen order; formations highlight cards', async page => {
+        // свіжа формація ETH (історія вкладки «Формації» в браузері)
+        await page.addInitScript(() => {
+            if (sessionStorage.getItem('seeded')) return;
+            sessionStorage.setItem('seeded', '1');
+            const now = Date.now();
+            localStorage.setItem('cs_form_v1', JSON.stringify({ signals: [{ id: 'x1', symbol: 'ETHUSDT', type: 'surge', side: 'long', time: now - 60000, entry: 100, stop: 99, take: 102, status: 'open' }] }));
+        });
+        await liveSetup(page);
+        await page.evaluate(() => window.openTab('charts', document.getElementById('nav-charts')));
+        await page.waitForTimeout(300);
+        const syms = () => page.$$eval('#chGrid .ch-card', cs => cs.map(c => c.dataset.sym));
+        await page.click('#chEdit');
+        assert.equal(await page.isVisible('#chWiz'), true);
+        // 1. назва й сітка 2×2
+        await page.fill('#wzName', 'Скальп');
+        await page.click('#wzBody [data-grid="2x2"]');
+        // 2. підсвітка будь-якої формації
+        await page.click('#wzNext');
+        await page.check('input[name="wzForm"][value="any"]');
+        // 3. фільтр «обсяг 24г від 2000 млн $»: лишаються BTC (9 млрд) і ETH (5 млрд)
+        await page.click('#wzNext');
+        await page.click('[data-add-filter]');
+        await page.selectOption('#wzFilters [data-f="key"]', 'vol24');
+        await page.fill('#wzFilters [data-f="min"]', '2000');
+        // 4. два правила й пересортування лише кнопкою
+        await page.click('#wzNext');
+        await page.selectOption('[data-sort="0"]', 'spike');
+        await page.selectOption('[data-sort="1"]', 'vol24');
+        await page.selectOption('#wzResort', '-1');
+        // 5–6. графік і EMA 20
+        await page.click('#wzNext');
+        await page.click('#wzNext');
+        await page.check('[data-ema="20"]');
+        await page.click('#wzSave');
+        assert.equal(await page.isVisible('#chWiz'), false);
+        assert.match(await page.textContent('#chSpaces .ch-on'), /Скальп/);
+        assert.deepEqual((await syms()).sort(), ['BTCUSDT', 'ETHUSDT']);
+        const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('okavo_scope_charts_v1')));
+        const sp = saved.spaces[saved.active];
+        assert.equal(sp.cols, 2); assert.equal(sp.limit, 4);
+        assert.deepEqual(sp.sorts, ['spike', 'vol24']); assert.equal(sp.resort, -1);
+        assert.deepEqual(sp.filters, [{ key: 'vol24', min: 2000, max: null }]);
+        assert.deepEqual(sp.ema, [20]); assert.equal(sp.formation, 'any');
+        // кнопка «Пересортувати» видна, бо порядок заморожено
+        assert.equal(await page.isVisible('#chResort'), true);
+        // картка ETH підсвічена формацією
+        assert.equal(await page.$eval('#chGrid .ch-card[data-sym="ETHUSDT"]', c => c.classList.contains('ch-form')), true);
+        assert.match(await page.textContent('#chGrid .ch-card[data-sym="ETHUSDT"] [data-badge]'), /Сплеск обсягу/);
+        assert.equal(await page.$eval('#chGrid .ch-card[data-sym="BTCUSDT"]', c => c.classList.contains('ch-form')), false);
+        // нові метрики на картці
+        assert.match(await page.textContent('#chGrid .ch-card[data-sym="ETHUSDT"] [data-m="corrBtc"]'), /%|—/);
     }, browser);
 
     await run('charts and screener fall back to Bybit when Binance Futures does not answer', async page => {

@@ -13,6 +13,8 @@
     let st = load();
     let rows = [];
     let shown = [];          // символи, що зараз у сітці (порядок)
+    const rowBy = new Map(); // монета → останній рядок метрик (для денних максимуму й мінімуму на графіку)
+    const orderCache = {};   // номер простору → { at, syms } — порядок до наступного пересортування
     const cardTf = {};       // таймфрейм окремої картки (поверх таймфрейму простору), лише до перезавантаження
     const hist = new Map();  // «джерело|монета|tf» → { at, candles, pending, failed, limit } — свічки з REST
     const HTF_TTL = { '1h': 60e3, '4h': 180e3, '1d': 300e3 };
@@ -64,7 +66,21 @@
 
     function setSpace(patch) {
         st.spaces[st.active] = C.normalizeSpace({ ...space(), ...patch }, st.active);
+        delete orderCache[st.active];      // інші фільтри чи правила — сортуємо заново
         save();
+    }
+    // Простір з майстра (charts-wizard.js): замінює поточний або додається новим
+    function applySpace(next, asNew) {
+        if (!next) return;
+        if (asNew) {
+            if (st.spaces.length >= C.MAX_SPACES) return;     // більше просторів не можна — поточний не перезаписуємо
+            st = C.addSpace(st, '');
+        }
+        st.spaces[st.active] = C.normalizeSpace(next, st.active);
+        delete orderCache[st.active];
+        for (const k of Object.keys(views)) delete views[k];
+        for (const k of Object.keys(cardTf)) delete cardTf[k];
+        save(); rebuild();
     }
 
     // ---------- сітка ----------
@@ -78,6 +94,7 @@
     <button type="button" class="ch-sym" data-open title="Відкрити в терміналі">${esc(base)}<span class="lv-mu">/USDT</span></button>
     <span class="ch-tfs" role="group" aria-label="Таймфрейм картки">${Object.keys(C.TFS).map(t => `<button type="button" class="ch-mini${t === tf ? ' ch-on' : ''}" data-ctf="${t}">${t}</button>`).join('')}</span>
     <button type="button" class="ch-bot" data-assist title="Торговий помічник: сигнал і план угоди" aria-label="Торговий помічник">🤖</button>
+    <span class="ch-badge" data-badge hidden></span>
     <button type="button" class="ch-fav${fav ? ' ch-on' : ''}" data-fav aria-pressed="${fav}" title="${fav ? 'Прибрати з обраного' : 'В обране'}" aria-label="Обране">${fav ? '★' : '☆'}</button>
     <button type="button" class="ch-full" data-open title="Відкрити на повному графіку" aria-label="Повний графік">⤢</button>
   </header>
@@ -88,6 +105,8 @@
     <div><dt>Обсяг 24г</dt><dd data-m="vol24"></dd></div>
     <div><dt>NATR 5m</dt><dd data-m="natr5"></dd></div>
     <div><dt>Сплеск</dt><dd data-m="spike"></dd></div>
+    <div><dt>Угоди 1г</dt><dd data-m="trades1h"></dd></div>
+    <div><dt>Кор BTC</dt><dd data-m="corrBtc"></dd></div>
   </dl>
   <canvas class="ch-canvas" aria-label="Графік ${esc(base)}: колесо або щипок — масштаб, перетягування — прокрутка, подвійний клік — до останніх свічок" role="img"></canvas>
 </article>`;
@@ -101,6 +120,9 @@
         set('vol24', usd(r.vol24));
         set('natr5', r.natr5 === null ? '—' : r.natr5.toFixed(2) + '%');
         set('spike', r.spike === null ? '—' : '×' + r.spike.toFixed(1), r.spike !== null && r.spike >= 3 ? 'lv-hot' : '');
+        const tr = r.trades1h;
+        set('trades1h', tr === null || tr === undefined ? '—' : tr >= 1e6 ? (tr / 1e6).toFixed(1) + 'M' : tr >= 1e3 ? (tr / 1e3).toFixed(1) + 'K' : String(tr));
+        set('corrBtc', r.corrBtc === null || r.corrBtc === undefined ? '—' : Math.round(r.corrBtc) + '%');
     }
 
     // ---------- свічки з біржі (REST): 1h / 4h / 1d і давня історія 1m–15m ----------
@@ -192,7 +214,7 @@
         const upC = css.getPropertyValue('--up').trim() || '#34D399', dnC = css.getPropertyValue('--dn').trim() || '#FB7185';
         const muC = css.getPropertyValue('--mu').trim() || '#8A93A6', acC = css.getPropertyValue('--ac').trim() || '#22D3EE';
         const plotW = w - LABEL_W;
-        const volH = Math.round(h * 0.2);
+        const volH = space().showVol ? Math.round(h * 0.2) : 0;
         const L = C.layout(candles, plotW, h, 6, volH);
         cv._layout = { L, plotW, count: candles.length };
         if (!L.items.length) {
@@ -209,6 +231,33 @@
             ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1;
             ctx.beginPath(); ctx.moveTo(Math.round(it.cx) + 0.5, it.hi); ctx.lineTo(Math.round(it.cx) + 0.5, it.lo); ctx.stroke();
             ctx.fillRect(it.x, it.y, it.w, it.h);
+        }
+        const yOf = p => L.span > 0 ? L.pad + (L.max - p) / L.span * L.innerH : L.pad + L.innerH / 2;
+        // EMA вибраних періодів (рахуються на всій історії картки, малюються у видимій частині)
+        const EMA_C = { 20: '#FBBF24', 50: '#A78BFA', 200: '#60A5FA' };
+        const first = all.length - v.end - candles.length;
+        for (const n of space().ema) {
+            const line = C.emaLine(all, n).slice(first, first + candles.length);
+            ctx.strokeStyle = EMA_C[n] || muC; ctx.lineWidth = 1.2; ctx.beginPath();
+            let on = false;
+            line.forEach((val, i) => {
+                if (val === null) { on = false; return; }
+                const x = L.items[i].cx, y = yOf(val);
+                if (on) ctx.lineTo(x, y); else { ctx.moveTo(x, y); on = true; }
+            });
+            ctx.stroke(); ctx.lineWidth = 1;
+        }
+        // денні максимум і мінімум (24 год), якщо вони в межах видимих цін
+        const row = rowBy.get(sym);
+        if (space().dayRange && row) {
+            ctx.setLineDash([6, 4]); ctx.font = '9px Inter, sans-serif'; ctx.textAlign = 'left';
+            for (const [p, label] of [[row.high24, 'макс 24г'], [row.low24, 'мін 24г']]) {
+                if (typeof p !== 'number' || !(p >= L.min && p <= L.max)) continue;
+                const y = Math.round(yOf(p)) + 0.5;
+                ctx.strokeStyle = muC; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(plotW, y); ctx.stroke();
+                ctx.fillStyle = muC; ctx.fillText(label, 4, y - 3);
+            }
+            ctx.setLineDash([]);
         }
         // лінія й мітка останньої видимої ціни, межі діапазону; якщо вид зсунутий в історію — мітка приглушена
         const lastC = v.end ? muC : acC;
@@ -337,7 +386,14 @@
         const grid = $('chGrid');
         const s = space();
         grid.style.setProperty('--ch-cols', s.cols);
-        const picked = C.pickRows(rows, s, st.favs);
+        // порядок: свіжий або «заморожений» до наступного пересортування (налаштування простору)
+        const now = Date.now(), oc = orderCache[st.active];
+        const due = s.resort === 0 || !oc || (s.resort > 0 && now - oc.at >= s.resort * 1000);
+        const ranked = C.keepOrder(C.rankRows(rows, s, st.favs), due ? null : oc.syms);
+        if (due) orderCache[st.active] = { at: now, syms: ranked.map(r => r.symbol) };
+        const picked = ranked.slice(0, C.LIMITS.includes(s.limit) ? s.limit : 9);
+        for (const r of rows) rowBy.set(r.symbol, r);
+        $('chResort').hidden = s.resort === 0;
         const syms = picked.map(r => r.symbol);
         $('chCount').textContent = rows.length ? `${picked.length} з ${rows.length} монет${feedSource() === 'bybit' ? ' · Bybit' : ''}` : '';
         if (!rows.length) {
@@ -355,9 +411,13 @@
             shown = syms;
         }
         const bySym = new Map(picked.map(r => [r.symbol, r]));
+        const marks = C.formationMarks(window.formationSignals ? window.formationSignals() : [], s.formation, now);
         grid.querySelectorAll('.ch-card').forEach(card => {
             const r = bySym.get(card.dataset.sym);
             if (r) fillStats(card, r);
+            const m = marks.get(card.dataset.sym), badge = card.querySelector('[data-badge]');
+            card.classList.toggle('ch-form', !!m);
+            if (badge) { badge.hidden = !m; badge.textContent = m ? `${C.FORMATIONS[m.type]}${m.side === 'long' ? ' ↑' : m.side === 'short' ? ' ↓' : ''}` : ''; }
             draw(card);
         });
     }
@@ -368,17 +428,32 @@
         $('chSpaces').addEventListener('click', e => {
             const b = e.target.closest('button');
             if (!b) return;
-            if (b.hasAttribute('data-space-add')) st = C.addSpace(st, '');
-            else st.active = +b.dataset.space;
+            if (b.hasAttribute('data-space-add')) {
+                // новий простір — через майстер, з налаштувань поточного як основи
+                if (window.openSpaceWizard) {
+                    window.openSpaceWizard({ ...space(), name: '' }, { title: 'Новий робочий простір' }).then(next => applySpace(next, true));
+                    return;
+                }
+                st = C.addSpace(st, '');
+            } else st.active = +b.dataset.space;
             save(); rebuild();
         });
         $('chDel').addEventListener('click', () => {
             if (st.spaces.length <= 1) return;
             if (!confirm(`Видалити робочий простір «${space().name}»?`)) return;
-            st = C.removeSpace(st, st.active); save(); rebuild();
+            st = C.removeSpace(st, st.active);
+            for (const k of Object.keys(orderCache)) delete orderCache[k];     // номери просторів зсунулися
+            save(); rebuild();
         });
         $('chName').addEventListener('change', e => { setSpace({ name: e.target.value }); renderSpaces(); });
-        $('chSort').addEventListener('change', e => { setSpace({ sort: e.target.value }); render(); });
+        $('chSort').addEventListener('change', e => {
+            const v = e.target.value;           // головне правило; додаткові з майстра лишаються
+            setSpace({ sort: v, sorts: [v, ...space().sorts.slice(1).filter(k => k !== v)] }); render();
+        });
+        $('chEdit').addEventListener('click', () => {
+            if (window.openSpaceWizard) window.openSpaceWizard(space(), { title: `Простір «${space().name}»` }).then(next => applySpace(next, false));
+        });
+        $('chResort').addEventListener('click', () => { delete orderCache[st.active]; render(); });
         $('chLimit').addEventListener('change', e => { setSpace({ limit: +e.target.value }); render(); });
         $('chBars').addEventListener('change', e => { setSpace({ bars: +e.target.value }); for (const k of Object.keys(views)) delete views[k]; render(); });
         $('chTf').addEventListener('click', e => {
