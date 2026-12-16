@@ -58,12 +58,17 @@
         $('pfBtn').addEventListener('click', e => { e.stopPropagation(); isOpen() ? close() : open(); });
         $('pfClose').addEventListener('click', () => { close(); $('pfBtn').focus(); });
         document.addEventListener('keydown', e => { if (e.key === 'Escape' && isOpen()) { close(); $('pfBtn').focus(); } });
-        document.addEventListener('click', e => { if (isOpen() && !e.target.closest('#pfMenu') && !e.target.closest('#pfBtn')) close(); });
+        document.addEventListener('click', e => {
+            // e.target може бути вже прибраний з DOM (перемальований вміст меню) — тоді це клік усередині меню
+            if (isOpen() && e.target.isConnected && !e.target.closest('#pfMenu') && !e.target.closest('#pfBtn')) close();
+        });
 
         $('pfName').addEventListener('input', e => { prof = P.normalizeProfile({ ...prof, name: e.target.value }); save(); paintAvatar(); });
         $('pfColors').addEventListener('click', e => {
             const b = e.target.closest('[data-color]'); if (!b) return;
-            prof = P.normalizeProfile({ ...prof, color: b.dataset.color }); save(); renderMenu();
+            prof = P.normalizeProfile({ ...prof, color: b.dataset.color }); save();
+            $('pfColors').querySelectorAll('[data-color]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+            paintAvatar();
         });
         $('pfStart').addEventListener('change', e => { prof = P.normalizeProfile({ ...prof, startTab: e.target.value }); save(); });
         $('pfGoFavs').addEventListener('click', () => {
