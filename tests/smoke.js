@@ -245,7 +245,7 @@ async function run(name, fn, browser) {
         assert.equal(saved.spaces.length, 4); assert.deepEqual(saved.favs, ['1000PEPEUSDT']);
         // компактний режим ховає метрики
         await page.check('#chCompact');
-        assert.equal(await page.$eval('#chGrid .ch-card .ch-stats', e => e.hidden), true);
+        assert.equal(await page.isVisible('#chGrid .ch-card .ch-stats'), false);
         // на телефоні сторінка не прокручується вбік
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
         // назва монети відкриває термінал
