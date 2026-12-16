@@ -1062,6 +1062,7 @@ async function run(name, fn, browser) {
         await page.fill('#saName', 'Рух'); await page.fill('#sa_pct', '2.5'); await page.selectOption('#sa_period', '5m');
         await page.fill('#saSyms', 'eth, sol'); await page.click('#saSave');
         await page.waitForFunction(() => /Алерт додано/.test(document.getElementById('saMsg').textContent));
+        await page.waitForFunction(() => /зміна ≥/.test(document.getElementById('saRules').textContent));   // список перечитується після збереження
         const add = db.rpc.find(c => c.name === 'alert_save');
         assert.equal(add.body.p_id, null); assert.equal(add.body.p_type, 'price_change');
         assert.deepEqual(add.body.p_params, { pct: 2.5, period: '5m', dir: 'any' });
@@ -1072,6 +1073,7 @@ async function run(name, fn, browser) {
         assert.equal(await page.inputValue('#saSyms'), 'ETH, SOL');
         await page.fill('#sa_pct', '4'); await page.click('#saSave');
         await page.waitForFunction(() => /Алерт змінено/.test(document.getElementById('saMsg').textContent));
+        await page.waitForFunction(() => /зміна ≥ 4%/.test(document.getElementById('saRules').textContent));
         assert.equal(db.rpc.filter(c => c.name === 'alert_save')[1].body.p_id, 1);
         // перетин ціни потребує одну монету
         await page.selectOption('#saType', 'price_cross'); await page.fill('#sa_price', '100'); await page.fill('#saSyms', 'BTC, ETH'); await page.click('#saSave');
@@ -1084,8 +1086,8 @@ async function run(name, fn, browser) {
         // видалення з підтвердженням
         page.once('dialog', d => d.accept());
         await page.click('#saRules [data-sa="del"]');
-        await page.waitForFunction(() => /Алерт видалено/.test(document.getElementById('saMsg').textContent));
-        assert.match(await page.textContent('#saRules'), /ще немає/);
+        await page.waitForFunction(() => /ще немає/.test(document.getElementById('saRules').textContent));
+        assert.match(await page.textContent('#saMsg'), /Алерт видалено/);
         assert.equal(calls.exchange.length, 0);
     }, browser);
 
