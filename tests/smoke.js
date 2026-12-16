@@ -786,6 +786,26 @@ async function run(name, fn, browser) {
         await page.evaluate(() => window.drawChart());       // шар не має кидати помилок (run() перевіряє pageerror)
     }, browser);
 
+    await run('density map: circles around the price instead of the table, remembered; walls and levels on the chart grid', async page => {
+        await densSetup(page);
+        await page.click('#dsMode [data-mode="map"]');
+        assert.equal(await page.isVisible('#dsMapWrap'), true);
+        assert.equal(await page.isVisible('#dsTableWrap'), false);
+        const painted = await page.$eval('#dsMap', cv => {
+            const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+            let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n;
+        });
+        assert.ok(painted > 500, 'map painted: ' + painted);
+        await page.reload(); await page.waitForTimeout(300);
+        await page.click('#navMoreBtn'); await page.click('#nav-dens');
+        assert.equal(await page.isVisible('#dsMapWrap'), true);
+        // у сітці «Графіків» плотності й рівні малюються без помилок (run() перевіряє pageerror)
+        await page.evaluate(() => window.openTab('charts', document.getElementById('nav-charts')));
+        await page.evaluate(() => window.densFeed.pollOnce());
+        await page.waitForTimeout(200);
+        assert.ok(await page.locator('#chGrid .ch-card').count() > 0);
+    }, browser);
+
     await run('density tab shows a pause when Binance rate-limits (HTTP 429)', async page => {
         await densSetup(page, { status: 429 });
         assert.equal(await page.textContent('#dsStatus'), 'Ліміт Binance: пауза');

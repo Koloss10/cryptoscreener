@@ -1,11 +1,13 @@
-// Вкладка «Плотності» і шар плотностей на графіку. Дані — density-feed.js (книги ордерів Binance Futures).
+// Вкладка «Плотності» (таблиця або карта «кола») і шар плотностей на графіку. Дані — density-feed.js (книги ордерів
+// Binance Futures; коли скрінер на запасному джерелі — Bybit). Розкладка карти — densmap-core.js.
 (function () {
     'use strict';
 
     const STORE_KEY = 'cs_dens_v1';
     const UNIVERSE = 30;                       // скільки найліквідніших монет опитуємо
     const STATUS_TEXT = { idle: 'Очікування', live: 'Наживо', limited: 'Ліміт Binance: пауза', error: 'Помилка' };
-    const state = { sortKey: 'usd', sortDir: 'desc', minUsd: 200000, maxDist: 2, status: 'idle', detail: '' };
+    const state = { sortKey: 'usd', sortDir: 'desc', minUsd: 200000, maxDist: 2, mode: 'table', status: 'idle', detail: '' };
+    let mapItems = [];
     const COLUMNS = [
         { key: 'symbol', label: 'Монета' },
         { key: 'side', label: 'Бік' },
@@ -28,11 +30,12 @@
                 if (s.sortDir === 'asc' || s.sortDir === 'desc') state.sortDir = s.sortDir;
                 if (Number.isFinite(s.minUsd) && s.minUsd >= 0) state.minUsd = s.minUsd;
                 if (Number.isFinite(s.maxDist) && s.maxDist > 0) state.maxDist = s.maxDist;
+                if (s.mode === 'map' || s.mode === 'table') state.mode = s.mode;
             }
         } catch (e) { /* сховище недоступне — лишаються значення за замовчуванням */ }
     }
     function save() {
-        try { localStorage.setItem(STORE_KEY, JSON.stringify({ sortKey: state.sortKey, sortDir: state.sortDir, minUsd: state.minUsd, maxDist: state.maxDist })); }
+        try { localStorage.setItem(STORE_KEY, JSON.stringify({ sortKey: state.sortKey, sortDir: state.sortDir, minUsd: state.minUsd, maxDist: state.maxDist, mode: state.mode })); }
         catch (e) { /* приватний режим: налаштування не збережуться */ }
     }
 
@@ -75,8 +78,43 @@
         chip.dataset.s = state.status === 'idle' ? 'connecting' : state.status === 'limited' ? 'reconnecting' : state.status;
         const detail = document.getElementById('dsDetail');
         detail.hidden = !(state.detail && state.status !== 'live');
-        detail.textContent = detail.hidden ? '' : `Binance Futures: ${state.detail}. Спробуємо знову автоматично.`;
-        document.getElementById('dsCount').textContent = `${list.length} плотностей`;
+        const src = window.liveFeed && window.liveFeed.source && window.liveFeed.source() === 'bybit' ? 'Bybit' : 'Binance Futures';
+        detail.textContent = detail.hidden ? '' : `${src}: ${state.detail}. Спробуємо знову автоматично.`;
+        document.getElementById('dsCount').textContent = `${list.length} плотностей · ${src}`;
+        document.querySelectorAll('#dsMode [data-mode]').forEach(b => { const on = b.dataset.mode === state.mode; b.classList.toggle('ch-on', on); b.setAttribute('aria-pressed', String(on)); });
+        document.getElementById('dsTableWrap').hidden = state.mode !== 'table';
+        document.getElementById('dsMapWrap').hidden = state.mode !== 'map';
+        if (state.mode === 'map') drawMap(list);
+    }
+
+    function drawMap(list) {
+        const cv = document.getElementById('dsMap');
+        const dpr = window.devicePixelRatio || 1, w = Math.max(10, cv.clientWidth), h = Math.max(10, cv.clientHeight);
+        if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+        const ctx = cv.getContext && cv.getContext('2d');
+        if (!ctx) return;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+        const css = getComputedStyle(document.documentElement);
+        const upC = css.getPropertyValue('--up').trim() || '#34D399', dnC = css.getPropertyValue('--dn').trim() || '#FB7185';
+        const muC = css.getPropertyValue('--mu').trim() || '#8A93A6', goldC = css.getPropertyValue('--warn').trim() || '#FBBF24';
+        const L = window.DensMap.layout(list, w, h, state.maxDist);
+        mapItems = L.items;
+        ctx.strokeStyle = muC; ctx.fillStyle = muC; ctx.font = '10px Inter, sans-serif'; ctx.textAlign = 'center';
+        ctx.globalAlpha = 0.5;
+        for (const ring of L.rings) { ctx.beginPath(); ctx.arc(L.cx, L.cy, ring.r, 0, Math.PI * 2); ctx.stroke(); ctx.fillText(`${ring.pct}%`, L.cx + ring.r - 12, L.cy - 4); }
+        ctx.beginPath(); ctx.moveTo(L.cx - L.R, L.cy); ctx.lineTo(L.cx + L.R, L.cy); ctx.stroke();
+        ctx.globalAlpha = 1; ctx.fillText('ціна', L.cx, L.cy + 4);
+        ctx.fillText('продавці ▲', L.cx, 12); ctx.fillText('покупці ▼', L.cx, h - 4);
+        for (const it of L.items) {
+            const col = it.wall.side === 'bid' ? upC : dnC;
+            ctx.globalAlpha = 0.35; ctx.fillStyle = col; ctx.beginPath(); ctx.arc(it.x, it.y, it.r, 0, Math.PI * 2); ctx.fill();
+            ctx.globalAlpha = 1; ctx.strokeStyle = it.gold ? goldC : col; ctx.lineWidth = it.gold ? 2.5 : 1; ctx.stroke(); ctx.lineWidth = 1;
+            if (it.r >= 9) {
+                ctx.fillStyle = '#E6EAF2'; ctx.font = '600 10px Inter, sans-serif';
+                ctx.fillText(it.wall.symbol.replace(/USDT$/, ''), it.x, it.y - 1);
+                ctx.font = '9px "JetBrains Mono", monospace'; ctx.fillText('$' + window.fmtK(it.wall.usd), it.x, it.y + 10);
+            }
+        }
     }
 
     function bind() {
@@ -90,6 +128,16 @@
         const body = document.getElementById('dsBody');
         body.addEventListener('click', e => { const tr = e.target.closest('tr[data-sym]'); if (tr) window.openFuturesChart(tr.dataset.sym); });
         body.addEventListener('keydown', e => { if (e.key === 'Enter') { const tr = e.target.closest('tr[data-sym]'); if (tr) window.openFuturesChart(tr.dataset.sym); } });
+        document.getElementById('dsMode').addEventListener('click', e => {
+            const b = e.target.closest('[data-mode]'); if (!b) return;
+            state.mode = b.dataset.mode; save(); render();
+        });
+        document.getElementById('dsMap').addEventListener('click', e => {
+            const r = e.currentTarget.getBoundingClientRect();
+            const it = window.DensMap.hit(mapItems, e.clientX - r.left, e.clientY - r.top);
+            if (!it) return;
+            if (window.openCoin) window.openCoin(it.wall.symbol); else window.openFuturesChart(it.wall.symbol);
+        });
         const usd = document.getElementById('dsMinUsd'), dist = document.getElementById('dsMaxDist');
         usd.value = state.minUsd / 1000; dist.value = state.maxDist;
         usd.addEventListener('input', () => { state.minUsd = Math.max(0, parseFloat(usd.value) || 0) * 1000; save(); render(); });
@@ -107,9 +155,15 @@
             getSymbols: () => (window.liveFeed ? window.liveFeed.getRows() : [])
                 .filter(r => r.vol24 !== null).sort((a, b) => b.vol24 - a.vol24).slice(0, UNIVERSE)
                 .map(r => ({ symbol: r.symbol, vol1h: r.vol1h, vol24: r.vol24 })),
-            getPriority: () => (visible('view-terminal') && window.app ? window.app.sym : null),
-            isActive: () => !document.hidden && (visible('view-dens') || visible('view-terminal') || visible('view-form')),
-            onUpdate: () => { render(); if (visible('view-terminal') && window.app.layers.dens) window.drawChart(); },
+            getPriority: () => (visible('view-coins') && window.coinsSymbol ? window.coinsSymbol() : visible('view-terminal') && window.app ? window.app.sym : null),
+            // плотності потрібні й на графіках сітки та «Монет»
+            isActive: () => !document.hidden && ['view-dens', 'view-terminal', 'view-form', 'view-charts', 'view-coins'].some(visible),
+            getSource: () => (window.liveFeed && window.liveFeed.source ? window.liveFeed.source() : 'binance'),
+            onUpdate: () => {
+                render();
+                if (visible('view-terminal') && window.app.layers.dens) window.drawChart();
+                if (window.redrawCharts) window.redrawCharts();
+            },
             onStatus: (s, detail) => { state.status = s; state.detail = detail || ''; render(); },
             opts: { minUsd: 100000, minRatio: 8, maxDistPct: 5, perSide: 3 }
         });

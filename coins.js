@@ -44,7 +44,7 @@
     const tone = (r, col) => col.fmt === 'pct' && typeof r[col.key] === 'number' ? (r[col.key] >= 0 ? 'lv-up' : 'lv-dn') : '';
 
     // ---------- графіки ----------
-    const OPTS = JSON.stringify({ showVol: true, dayRange: true, ema: [] });
+    const OPTS = JSON.stringify({ showVol: true, dayRange: true, ema: [], levels: true, trends: true, walls: true, minTouches: 3 });
     function cardHtml(tf, big) {
         return `<article class="ch-card co-card" data-sym="${esc(st.sym)}" data-tf="${tf}" data-vk="coins|${tf}${big ? '' : '|q'}" data-bars="${big ? 200 : 120}" data-opts='${OPTS}'>
   ${big ? '' : `<header class="ch-head"><span class="lv-mu">${tf}</span></header>`}
@@ -223,6 +223,7 @@
             if (/^[A-Z0-9]{2,20}USDT$/.test(sym)) { st.sym = sym; save(); }
             window.openTab('coins', $('nav-coins'));
         };
+        window.coinsSymbol = () => st.sym;      // плотності опитують цю монету частіше (dens.js)
         window.renderCoins = () => { if (window.liveFeed && window.liveFeed.getRows && !rows.length) rows = window.liveFeed.getRows(); $('coCharts').dataset.k = ''; render(); };
         if (visible()) window.renderCoins();
     }

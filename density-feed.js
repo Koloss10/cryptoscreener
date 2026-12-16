@@ -1,12 +1,14 @@
-// Опитувач книг ордерів Binance Futures для карти плотностей. Мережа, годинник і джерело символів
+// Опитувач книг ордерів Binance Futures (або Bybit, коли скрінер працює на запасному джерелі) для карти плотностей. Мережа, годинник і джерело символів
 // підміняються параметрами (див. tests/density-feed.test.js). Один запит на тік, по колу.
 (function (root) {
     'use strict';
 
     const REST_BASE = 'https://fapi.binance.com/fapi/v1';
+    const BYBIT_BASE = 'https://api.bybit.com/v5/market';
     const DEFAULTS = {
         intervalMs: 2500,        // 1 запит / 2.5 с; глибина 1000 важить 20 → ≈ 480 з 2400 ваги на хвилину
         depthLimit: 1000,        // допустимі значення Binance Futures: 5, 10, 20, 50, 100, 500, 1000
+        bybitLimit: 500,         // Bybit linear: найбільше 500 рівнів на бік
         priorityEvery: 3,        // кожен 3-й запит — символ поточного графіка
         limitPauseMs: 60000,     // пауза після HTTP 429
         banPauseMs: 300000,      // пауза після HTTP 418 (IP тимчасово заблоковано)
@@ -29,12 +31,20 @@
             if (o.onStatus) o.onStatus(s, detail);
         };
 
-        function fetchBook(symbol) {
+        const source = () => (o.getSource && o.getSource() === 'bybit' ? 'bybit' : 'binance');
+        function fetchBook(symbol, src) {
             const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
             const t = ctl ? setTimeout(() => ctl.abort(), o.fetchTimeoutMs) : null;
-            return o.fetchImpl(`${REST_BASE}/depth?symbol=${symbol}&limit=${o.depthLimit}`, ctl ? { signal: ctl.signal } : undefined)
+            const url = src === 'bybit'
+                ? `${BYBIT_BASE}/orderbook?category=linear&symbol=${symbol}&limit=${o.bybitLimit}`
+                : `${REST_BASE}/depth?symbol=${symbol}&limit=${o.depthLimit}`;
+            return o.fetchImpl(url, ctl ? { signal: ctl.signal } : undefined)
                 .finally(() => { if (t) clearTimeout(t); });
         }
+        // Відповідь Bybit v5 → формат Binance ({ bids, asks }), який розуміє Density.parseBook
+        const toBinance = (src, j) => (src === 'bybit'
+            ? (j && j.retCode === 0 && j.result ? { bids: j.result.b, asks: j.result.a, T: j.result.ts } : null)
+            : j);
 
         function nextSymbol(list) {
             ticks++;
@@ -61,15 +71,16 @@
             if (o.now() < pausedUntil) return;
             prune(list);
             const symbol = nextSymbol(list);
+            const src = source();
             try {
-                const res = await fetchBook(symbol);
+                const res = await fetchBook(symbol, src);
                 if (res.status === 429 || res.status === 418) {
                     pausedUntil = o.now() + (res.status === 418 ? o.banPauseMs : o.limitPauseMs);
                     setStatus('limited', 'HTTP ' + res.status);
                     return;
                 }
                 if (!res.ok) { fail('HTTP ' + res.status); return; }
-                const book = Density.parseBook(await res.json());
+                const book = Density.parseBook(toBinance(src, await res.json()));
                 if (!book) { fail('некоректна книга ордерів'); return; }
                 failures = 0;
                 const found = Density.detect(book, o.opts);
