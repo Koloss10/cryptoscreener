@@ -96,7 +96,7 @@
     <button type="button" class="ch-bot" data-assist title="Торговий помічник: сигнал і план угоди" aria-label="Торговий помічник">🤖</button>
     <span class="ch-badge" data-badge hidden></span>
     <button type="button" class="ch-fav${fav ? ' ch-on' : ''}" data-fav aria-pressed="${fav}" title="${fav ? 'Прибрати з обраного' : 'В обране'}" aria-label="Обране">${fav ? '★' : '☆'}</button>
-    <button type="button" class="ch-full" data-open title="Відкрити на повному графіку" aria-label="Повний графік">⤢</button>
+    <button type="button" class="ch-full" data-coin title="Відкрити на великому графіку (вкладка «Монети»)" aria-label="Великий графік">⤢</button>
   </header>
   <dl class="ch-stats"${st.compact ? ' hidden' : ''}>
     <div><dt>Ціна</dt><dd data-m="price"></dd></div>
@@ -166,15 +166,26 @@
         return e && e.candles ? e.candles : (e && e.failed ? [] : null);
     }
 
+    // Картка може бути й поза сіткою (вкладка «Монети»): тоді таймфрейм, кількість свічок, ключ виду й налаштування
+    // графіка задають її атрибути data-tf, data-bars, data-vk і data-opts
+    const tfOf = card => card.dataset.tf || cardTf[card.dataset.sym] || space().tf;
+    const vkOf = card => card.dataset.vk || card.dataset.sym;
+    const barsOf = card => +card.dataset.bars || space().bars;
+    function optsOf(card) {
+        if (!card.dataset.opts) return space();
+        try { const o = JSON.parse(card.dataset.opts); return { showVol: o.showVol !== false, dayRange: o.dayRange !== false, ema: Array.isArray(o.ema) ? o.ema : [] }; }
+        catch (e) { return space(); }
+    }
     // Вид картки (масштаб і прокрутка) для її поточного таймфрейму; новий таймфрейм — вид з нуля
-    function viewOf(sym, tf) {
-        const v = views[sym];
-        return v && v.tf === tf ? v : (views[sym] = { tf, bars: space().bars, end: 0, want: 0 });
+    function viewOf(card) {
+        const key = vkOf(card), tf = tfOf(card);
+        const v = views[key];
+        return v && v.tf === tf ? v : (views[key] = { tf, bars: barsOf(card), end: 0, want: 0 });
     }
     // Усі свічки картки: для 1h/4h/1d — з біржі; для 1m–15m — потік, а коли потрібно більше — ще й історія з біржі.
     // Повертає { candles, loading }.
-    function cardCandles(sym, tf, v) {
-        const need = Math.max(space().bars, v.want || 0, v.bars + v.end);
+    function cardCandles(sym, tf, v, bars) {
+        const need = Math.max(bars, v.want || 0, v.bars + v.end);
         if (C.isHtf(tf)) {
             const hc = histCandles(sym, tf, need);
             return { candles: hc || [], loading: hc === null };
@@ -197,9 +208,9 @@
         const cv = card.querySelector('canvas');
         const sym = card.dataset.sym;
         if (!cv || !window.liveFeed || !window.liveFeed.getCandles) return;
-        const tf = cardTf[sym] || space().tf;
-        const v0 = viewOf(sym, tf);
-        const { candles: all, loading } = cardCandles(sym, tf, v0);
+        const tf = tfOf(card), opts = optsOf(card);
+        const v0 = viewOf(card);
+        const { candles: all, loading } = cardCandles(sym, tf, v0, barsOf(card));
         const v = C.clampView(v0, all.length);
         card.dataset.view = `${v.bars},${v.end},${all.length}`;
         const candles = C.sliceView(all, v);
@@ -214,7 +225,7 @@
         const upC = css.getPropertyValue('--up').trim() || '#34D399', dnC = css.getPropertyValue('--dn').trim() || '#FB7185';
         const muC = css.getPropertyValue('--mu').trim() || '#8A93A6', acC = css.getPropertyValue('--ac').trim() || '#22D3EE';
         const plotW = w - LABEL_W;
-        const volH = space().showVol ? Math.round(h * 0.2) : 0;
+        const volH = opts.showVol ? Math.round(h * 0.2) : 0;
         const L = C.layout(candles, plotW, h, 6, volH);
         cv._layout = { L, plotW, count: candles.length };
         if (!L.items.length) {
@@ -236,7 +247,7 @@
         // EMA вибраних періодів (рахуються на всій історії картки, малюються у видимій частині)
         const EMA_C = { 20: '#FBBF24', 50: '#A78BFA', 200: '#60A5FA' };
         const first = all.length - v.end - candles.length;
-        for (const n of space().ema) {
+        for (const n of opts.ema) {
             const line = C.emaLine(all, n).slice(first, first + candles.length);
             ctx.strokeStyle = EMA_C[n] || muC; ctx.lineWidth = 1.2; ctx.beginPath();
             let on = false;
@@ -249,7 +260,7 @@
         }
         // денні максимум і мінімум (24 год), якщо вони в межах видимих цін
         const row = rowBy.get(sym);
-        if (space().dayRange && row) {
+        if (opts.dayRange && row) {
             ctx.setLineDash([6, 4]); ctx.font = '9px Inter, sans-serif'; ctx.textAlign = 'left';
             for (const [p, label] of [[row.high24, 'макс 24г'], [row.low24, 'мін 24г']]) {
                 if (typeof p !== 'number' || !(p >= L.min && p <= L.max)) continue;
@@ -271,7 +282,7 @@
         ctx.fillText(price(candles[candles.length - 1].close), plotW + 4, Math.min(h - 16, Math.max(24, L.lastY + 3)));
         if (v.end) { ctx.fillStyle = muC; ctx.textAlign = 'right'; ctx.fillText('↻ двічі клікніть — до останніх', plotW - 4, h - 4); }
         // хрестик під курсором: лінії, ціна праворуч, час свічки внизу
-        const hv = hover[sym];
+        const hv = hover[vkOf(card)];
         if (hv && hv.x >= 0 && hv.x <= plotW && hv.y >= 0 && hv.y <= h) {
             const i = C.indexAtX(L, hv.x), it = L.items[i], c = candles[i];
             ctx.strokeStyle = muC; ctx.setLineDash([2, 3]);
@@ -297,9 +308,7 @@
     function plotPos(cv, e) { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
     function totalOf(cv) { const d = cv.closest('.ch-card').dataset.view; return d ? +d.split(',')[2] || 0 : 0; }
     function setView(card, next) {
-        const sym = card.dataset.sym;
-        const tf = cardTf[sym] || space().tf;
-        const v = viewOf(sym, tf), total = totalOf(card.querySelector('canvas'));
+        const v = viewOf(card), total = totalOf(card.querySelector('canvas'));
         v.bars = next.bars; v.end = next.end;
         // дійшли до найдавнішої свічки — просимо в біржі більше історії (до 1000)
         if (C.atOldest(v, total) && total < C.MAX_HISTORY) v.want = Math.min(C.MAX_HISTORY, Math.max(total * 2, v.bars + v.end + 50));
@@ -309,14 +318,14 @@
         const cv = card.querySelector('canvas');
         const lay = cv._layout, total = totalOf(cv);
         if (!lay || !total) return;
-        const sym = card.dataset.sym, v = viewOf(sym, cardTf[sym] || space().tf);
+        const v = viewOf(card);
         setView(card, C.zoomView(v, total, factor, lay.plotW ? x / lay.plotW : 1));
     }
     function panBy(card, dx) {
         const cv = card.querySelector('canvas');
         const lay = cv._layout, total = totalOf(cv);
         if (!lay || !total || !lay.count) return;
-        const sym = card.dataset.sym, v = viewOf(sym, cardTf[sym] || space().tf);
+        const v = viewOf(card);
         setView(card, C.panView(v, total, dx / (lay.plotW / lay.count)));
     }
 
@@ -338,7 +347,7 @@
                 const [a, b] = [...pts.values()];
                 drag = { card, pinch: { dist: Math.hypot(a.x - b.x, a.y - b.y) || 1 } };
             } else drag = { card, lastX: e.clientX };
-            if (e.pointerType !== 'mouse') { hover[card.dataset.sym] = plotPos(e.target, e); draw(card); }
+            if (e.pointerType !== 'mouse') { hover[vkOf(card)] = plotPos(e.target, e); draw(card); }
             card.classList.add('ch-grab');
         });
         grid.addEventListener('pointermove', e => {
@@ -355,28 +364,28 @@
             if (drag && drag.card === card && pts.has(e.pointerId) && drag.lastX !== undefined) {
                 const dx = e.clientX - drag.lastX;
                 drag.lastX = e.clientX;
-                if (dx) { delete hover[card.dataset.sym]; panBy(card, dx); }
+                if (dx) { delete hover[vkOf(card)]; panBy(card, dx); }
                 return;
             }
-            if (e.pointerType === 'mouse') { hover[card.dataset.sym] = pos; draw(card); }
+            if (e.pointerType === 'mouse') { hover[vkOf(card)] = pos; draw(card); }
         });
         const up = e => {
             pts.delete(e.pointerId);
             if (!drag) return;
             const card = drag.card;
             if (pts.size === 1) { drag = { card, lastX: undefined }; return; }     // з двох пальців лишився один — без стрибка
-            if (!pts.size) { card.classList.remove('ch-grab'); if (e.pointerType !== 'mouse') delete hover[card.dataset.sym]; drag = null; draw(card); }
+            if (!pts.size) { card.classList.remove('ch-grab'); if (e.pointerType !== 'mouse') delete hover[vkOf(card)]; drag = null; draw(card); }
         };
         grid.addEventListener('pointerup', up);
         grid.addEventListener('pointercancel', up);
         grid.addEventListener('pointerout', e => {
             const card = cardOf(e.target); if (!card || pts.size || e.pointerType !== 'mouse') return;
-            delete hover[card.dataset.sym]; draw(card);
+            delete hover[vkOf(card)]; draw(card);
         });
         grid.addEventListener('dblclick', e => {
             const card = cardOf(e.target); if (!card) return;
-            const sym = card.dataset.sym, v = viewOf(sym, cardTf[sym] || space().tf);
-            v.bars = space().bars; v.end = 0; v.want = 0;
+            const v = viewOf(card);
+            v.bars = barsOf(card); v.end = 0; v.want = 0;
             draw(card);
         });
     }
@@ -392,7 +401,6 @@
         const ranked = C.keepOrder(C.rankRows(rows, s, st.favs), due ? null : oc.syms);
         if (due) orderCache[st.active] = { at: now, syms: ranked.map(r => r.symbol) };
         const picked = ranked.slice(0, C.LIMITS.includes(s.limit) ? s.limit : 9);
-        for (const r of rows) rowBy.set(r.symbol, r);
         $('chResort').hidden = s.resort === 0;
         const syms = picked.map(r => r.symbol);
         $('chCount').textContent = rows.length ? `${picked.length} з ${rows.length} монет${feedSource() === 'bybit' ? ' · Bybit' : ''}` : '';
@@ -480,11 +488,12 @@
             const t = e.target.closest('[data-ctf]');
             if (t) { cardTf[sym] = t.dataset.ctf; card.querySelectorAll('[data-ctf]').forEach(x => x.classList.toggle('ch-on', x === t)); draw(card); return; }
             if (e.target.closest('[data-assist]') && window.openAssist) { window.openAssist(sym); return; }
+            if (e.target.closest('[data-coin]') && window.openCoin) { window.openCoin(sym); return; }
             if (e.target.closest('[data-open]') && window.openFuturesChart) window.openFuturesChart(sym);
         });
 
         bindChartGestures($('chGrid'));
-        window.addEventListener('scope:rows', e => { rows = Array.isArray(e.detail) ? e.detail : []; render(); });
+        window.addEventListener('scope:rows', e => { rows = Array.isArray(e.detail) ? e.detail : []; for (const r of rows) rowBy.set(r.symbol, r); render(); });
         let rt = null;
         window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (visible()) $('chGrid').querySelectorAll('.ch-card').forEach(draw); }, 150); });
     }
@@ -492,8 +501,11 @@
     function start() {
         if (!$('view-charts')) return;
         if (window.liveFeed && window.liveFeed.getRows) rows = window.liveFeed.getRows();
+        for (const r of rows) rowBy.set(r.symbol, r);
         bind();
         renderSpaces(); renderControls();
+        // Ті самі інтерактивні графіки для інших вкладок («Монети»): картка .ch-card з data-sym і полотном
+        window.ScopeCharts = { draw, bindGestures: bindChartGestures, row: sym => rowBy.get(sym) };
         window.renderCharts = () => { if (window.liveFeed && window.liveFeed.getRows && !rows.length) rows = window.liveFeed.getRows(); shown = []; render(); };
         window.renderCharts();      // вкладку могли відкрити посиланням …/#charts ще до цього скрипта (nav.js)
     }

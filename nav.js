@@ -88,6 +88,7 @@
             try { history.replaceState(null, '', '#' + id); } catch (e) { /* file:// у деяких браузерах не дозволяє — не критично */ }
             if (id === 'live' && window.renderLive) window.renderLive();
             if (id === 'charts' && window.renderCharts) window.renderCharts();
+            if (id === 'coins' && window.renderCoins) window.renderCoins();
             if (id === 'dens' && window.renderDens) window.renderDens();
             if (id === 'form' && window.renderForm) window.renderForm();
             if (id === 'trade' && window.renderTrade) window.renderTrade();

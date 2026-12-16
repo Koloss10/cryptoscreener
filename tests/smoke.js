@@ -469,6 +469,52 @@ async function run(name, fn, browser) {
         assert.match(await page.textContent('#chGrid .ch-card[data-sym="ETHUSDT"] [data-m="corrBtc"]'), /%|—/);
     }, browser);
 
+    await run('coins: big chart with the coin list, keyboard to switch coins and timeframes, open interest under the chart', async page => {
+        const oiAsked = [];
+        await page.route('**/futures/data/openInterestHist**', route => {
+            oiAsked.push(route.request().url());
+            const now = Date.now();
+            return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
+                body: JSON.stringify(Array.from({ length: 30 }, (_, i) => ({ timestamp: now - (30 - i) * 300000, sumOpenInterestValue: String(1e9 + i * 1e6) }))) });
+        });
+        await liveSetup(page);
+        await page.evaluate(() => window.openTab('charts', document.getElementById('nav-charts')));
+        await page.waitForTimeout(300);
+        // ⤢ на картці відкриває «Монети» з цією монетою
+        await page.click('#chGrid .ch-card[data-sym="ETHUSDT"] [data-coin]');
+        assert.equal(await page.$eval('#view-coins', e => e.classList.contains('hidden')), false);
+        assert.match(await page.textContent('#coSym'), /ETH/);
+        assert.equal(await page.locator('#coBody tr[data-sym]').count(), 3);
+        assert.equal(await page.locator('#coBody tr.co-on').getAttribute('data-sym'), 'ETHUSDT');
+        // великий графік намальовано
+        await page.waitForTimeout(300);
+        const painted = await page.$eval('#coCharts canvas', cv => {
+            const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+            let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n;
+        });
+        assert.ok(painted > 200, 'canvas painted: ' + painted);
+        // відкритий інтерес запитано для ETH
+        assert.ok(oiAsked.some(u => u.includes('symbol=ETHUSDT')), JSON.stringify(oiAsked));
+        assert.match(await page.textContent('#coOiInfo'), /\$/);
+        // клавіатура: пробіл — наступна монета за списком (за обсягом 1г), Alt+2 — 5m
+        await page.click('#coSym');
+        await page.keyboard.press('Space');
+        assert.notEqual(await page.locator('#coBody tr.co-on').getAttribute('data-sym'), 'ETHUSDT');
+        await page.keyboard.press('Alt+Digit2');
+        assert.equal(await page.$eval('#coTf [data-tf="5m"]', b => b.getAttribute('aria-pressed')), 'true');
+        assert.equal(await page.$eval('#coCharts .ch-card', c => c.dataset.tf), '5m');
+        // 4 графіки однієї монети
+        await page.click('#coTf [data-quad]');
+        assert.deepEqual(await page.$$eval('#coCharts .ch-card', cs => cs.map(c => c.dataset.tf)), ['1m', '5m', '15m', '4h']);
+        // сортування за назвою і клік по рядку
+        await page.click('#coHead [data-sort="symbol"]');
+        assert.deepEqual(await page.$$eval('#coBody tr[data-sym]', t => t.map(r => r.dataset.sym)), ['1000PEPEUSDT', 'BTCUSDT', 'ETHUSDT']);
+        await page.click('#coBody tr[data-sym="BTCUSDT"]');
+        assert.match(await page.textContent('#coSym'), /BTC/);
+        // на телефоні сторінка не прокручується вбік
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    }, browser);
+
     await run('charts and screener fall back to Bybit when Binance Futures does not answer', async page => {
         await page.addInitScript(() => { window.WebSocket = class { constructor() {} close() {} }; });
         await page.route('**/fapi/v1/**', r => r.fulfill({ status: 451, body: '' }));

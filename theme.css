@@ -237,3 +237,24 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 .ch-card.ch-form { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn) inset; }
 .ch-badge { font: 600 10px Inter, sans-serif; color: #0B0F17; background: var(--warn); border-radius: 8px; padding: 2px 6px; }
 @media (max-width: 480px) { .wz-filter { grid-template-columns: 1fr 1fr; } .wz-filter select { grid-column: 1 / -1; } }
+
+/* Вкладка «Монети» (coins.js) */
+.co-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 420px); gap: 12px; align-items: start; }
+.co-main, .co-side { min-width: 0; }
+.co-tfs { margin: 6px 0; flex-wrap: wrap; }
+.co-stats { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 8px; }
+.co-charts { display: grid; gap: 8px; }
+.co-charts.co-quad { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.co-big { height: 440px; }
+.co-quad .ch-canvas { height: 230px; }
+.co-oi { margin-top: 8px; border: 1px solid var(--ln); border-radius: 12px; padding: 6px 8px; }
+.co-oi-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
+.co-oi-canvas { display: block; width: 100%; height: 90px; }
+.co-tools { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+.co-tools input[type="search"] { flex: 1; min-height: 36px; border-radius: 10px; border: 1px solid var(--ln); background: rgba(255, 255, 255, .03); color: var(--tx); padding: 0 10px; }
+.co-list { max-height: 640px; overflow: auto; border: 1px solid var(--ln); border-radius: 12px; }
+.co-table th button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; padding: 0; white-space: nowrap; }
+.co-table thead th { position: sticky; top: 0; background: var(--pan2); z-index: 1; }
+.co-table tbody tr { cursor: pointer; }
+.co-table tbody tr.co-on { outline: 1px solid var(--ac); outline-offset: -1px; background: color-mix(in srgb, var(--ac) 10%, transparent); }
+@media (max-width: 900px) { .co-layout { grid-template-columns: 1fr; } .co-big { height: 320px; } .co-list { max-height: 420px; } }

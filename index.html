@@ -101,6 +101,7 @@
     <nav class="sc-nav mb-2.5" aria-label="Розділи">
         <div class="sc-main">
             <button id="nav-charts" data-onclick="window.openTab('charts',this)" class="t-btn gold-btn py-1.5 px-2 rounded-lg text-xs">📊 Графіки</button>
+            <button id="nav-coins" data-onclick="window.openTab('coins',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🪙 Монети</button>
             <button id="nav-live" data-onclick="window.openTab('live',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">📡 Скринер</button>
             <button id="nav-trade" data-onclick="window.openTab('trade',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">💼 Торгівля</button>
             <button id="nav-bot" data-onclick="window.openTab('bot',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🤖 Бот</button>
@@ -150,6 +151,34 @@
             <table class="lv-table"><thead id="lvHead"></thead><tbody id="lvBody"></tbody></table>
         </div>
         <p class="lv-note" id="lvNote">Топ-40 USDT-ф'ючерсів за обсягом. Дані Binance Futures по WebSocket, метрики оновлюються раз на 2 с. Підсвітка: NATR ≥ 2% і сплеск обсягу ≥ ×3. Клік по рядку відкриває графік. Це аналітика, а не рекомендація.</p>
+    </section>
+
+    <!-- ВКЛАДКА «МОНЕТИ»: великий графік монети й список монет з метриками (coins.js, coins-core.js) -->
+    <section id="view-coins" class="tab-view panel p-3.5 hidden">
+        <div class="co-layout">
+            <div class="co-main">
+                <div class="lv-top">
+                    <h2 id="coSym">—</h2>
+                    <button type="button" id="coTerm" class="lv-btn ch-tool" title="Відкрити в терміналі з ботом Veles і TradingView">📈 У терміналі</button>
+                </div>
+                <div class="ch-group co-tfs" id="coTf" role="group" aria-label="Таймфрейм"></div>
+                <dl class="ch-stats co-stats" id="coStats"></dl>
+                <div id="coCharts" class="co-charts"></div>
+                <div id="coOiWrap" class="co-oi">
+                    <div class="co-oi-head"><span class="lv-mu">Відкритий інтерес</span><span id="coOiInfo" class="lv-mu"></span></div>
+                    <canvas id="coOi" class="co-oi-canvas" role="img" aria-label="Відкритий інтерес"></canvas>
+                </div>
+                <p class="lv-note">Пробіл або ↓ — наступна монета, ↑ — попередня, Alt+1…6 — таймфрейм. Колесо або щипок — масштаб, перетягування — прокрутка. Це аналітика, а не рекомендація.</p>
+            </div>
+            <aside class="co-side" aria-label="Монети">
+                <div class="co-tools">
+                    <input id="coSearch" type="search" placeholder="Пошук монети" autocomplete="off" aria-label="Пошук монети">
+                    <label class="ch-check"><input id="coOiOn" type="checkbox"> Відкритий інтерес</label>
+                </div>
+                <details class="ch-more"><summary>Підсвітка</summary><div class="lv-filters" id="coHl"></div></details>
+                <div class="co-list"><table class="lv-table co-table"><thead id="coHead"></thead><tbody id="coBody"></tbody></table></div>
+            </aside>
+        </div>
     </section>
 
     <!-- ВКЛАДКА «ГРАФІКИ»: сітка міні-графіків, відсортованих за правилом робочого простору (charts.js, charts-core.js) -->
@@ -914,6 +943,7 @@
     <script src="analysis.js" defer></script>
     <script src="metrics.js" defer></script>
     <script src="row-extras.js" defer></script>
+    <script src="coins-core.js" defer></script>
     <script src="charts-core.js" defer></script>
     <script src="assist-core.js" defer></script>
     <script src="feed.js" defer></script>
@@ -935,6 +965,7 @@
     <script src="live.js" defer></script>
     <script src="charts-wizard.js" defer></script>
     <script src="charts.js" defer></script>
+    <script src="coins.js" defer></script>
     <script src="assist.js" defer></script>
     <script src="dens.js" defer></script>
     <script src="compare.js" defer></script>
