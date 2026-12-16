@@ -71,6 +71,7 @@
             if (id === 'dens' && window.renderDens) window.renderDens();
             if (id === 'form' && window.renderForm) window.renderForm();
             if (id === 'trade' && window.renderTrade) window.renderTrade();
+            if (id === 'bot' && window.renderBot) window.renderBot();
             if (id === 'cmp' && window.renderCompare) window.renderCompare();
             if (id === 'sig' && window.renderSignals) window.renderSignals();
             if (id !== 'cmp' && window.leaveCompare) window.leaveCompare();

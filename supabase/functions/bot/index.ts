@@ -1,0 +1,56 @@
+// Okavo Scope: серверний торговий бот (лише Bybit Demo і Binance Futures Testnet — адреси зашиті в exchanges.ts).
+// Викликається розкладом pg_cron раз на хвилину (міграція *_bot_schedule.sql) із секретом у заголовку x-bot-secret;
+// секрет лежить у Vault і перевіряється RPC bot_cron_ok. verify_jwt = false (розклад не має JWT користувача).
+// Уся логіка — у runner.mjs / core.mjs / market.mjs (тестуються без Deno); тут лише зʼєднання.
+// Розгортати ВСІ файли теки разом: index.ts, runner.mjs, core.mjs, market.mjs, exchanges.ts, sign.js, assist-core.js, metrics.js.
+import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+import { binance, bybit, closePosition, marketNotional } from "./exchanges.ts";
+import { runAll } from "./runner.mjs";
+import "./assist-core.js";
+import "./metrics.js";
+
+const A = (globalThis as any).AssistCore;
+const Metrics = (globalThis as any).Metrics;
+const noSession = { persistSession: false, autoRefreshToken: false };
+const env = (name: string): string => { const v = Deno.env.get(name); if (!v) throw new Error(`missing env ${name}`); return v; };
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const must = <T>(r: { data: T; error: { message: string } | null }): T => { if (r.error) throw new Error(r.error.message); return r.data; };
+
+Deno.serve(async (req: Request) => {
+  if (req.method !== "POST") return json(405, { error: "method not allowed" });
+  const secret = req.headers.get("x-bot-secret") ?? "";
+  if (!/^[0-9a-f]{64}$/.test(secret)) return json(401, { error: "unauthorized" });
+  const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: noSession });
+  if ((await db.rpc("bot_cron_ok", { p_secret: secret })).data !== true) return json(401, { error: "unauthorized" });
+
+  const fetchJson = async (url: string) => {
+    const r = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(10000) });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return await r.json();
+  };
+  const result = await runAll({
+    A, Metrics, fetchJson, now: () => Date.now(),
+    rand: (n: number) => crypto.getRandomValues(new Uint8Array(n)),
+    listUsers: async () => must(await db.rpc("bot_due_users")) ?? [],
+    openTrades: async (uid: string) => must(await db.from("bot_trades").select("*").eq("user_id", uid).in("status", ["opening", "open"]).order("id")) ?? [],
+    closedToday: async (uid: string) => {
+      const d = new Date(); d.setUTCHours(0, 0, 0, 0);
+      return must(await db.from("bot_trades").select("pnl,closed_at").eq("user_id", uid).eq("status", "closed").gte("closed_at", d.toISOString())) ?? [];
+    },
+    lastOpenAt: async (uid: string) => {
+      const r = must(await db.from("bot_trades").select("created_at").eq("user_id", uid).order("created_at", { ascending: false }).limit(1)) as { created_at: string }[];
+      return r && r[0] ? Date.parse(r[0].created_at) : null;
+    },
+    secretsFor: async (uid: string, exchange: string) => {
+      const data = must(await db.rpc("ex_secret_for", { p_uid: uid, p_exchange: exchange }));
+      const k = Array.isArray(data) ? data[0] : data as any;
+      return k?.api_key && k?.api_secret ? { key: k.api_key as string, secret: k.api_secret as string, status: k.status as string } : null;
+    },
+    makeExchange: (name: string, key: string, secret: string) => (name === "bybit" ? bybit(key, secret) : binance(key, secret)),
+    marketNotional, closePosition,
+    insertTrade: async (row: Record<string, unknown>) => (must(await db.from("bot_trades").insert(row).select("id").single()) as { id: number }).id,
+    updateTrade: async (id: number, patch: Record<string, unknown>) => { must(await db.from("bot_trades").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", id)); },
+    setStatus: async (uid: string, note: string) => { must(await db.from("bot_settings").update({ last_run_at: new Date().toISOString(), last_note: note }).eq("user_id", uid)); },
+  });
+  return json(200, { ok: true, users: result.length });
+});

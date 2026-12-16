@@ -358,7 +358,8 @@
             const a = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
             return { ready: true, signedIn: true, aal2: !!(a.data && a.data.currentLevel === 'aal2'), email: (sess.user && sess.user.email) || '' };
         },
-        signOut: () => signOut()
+        signOut: () => signOut(),
+        client: () => client()          // для вкладки «Бот» (bot.js): читання своїх рядків і RPC bot_save
     };
 
     window.addEventListener('DOMContentLoaded', () => { bind(); syncUi(); });

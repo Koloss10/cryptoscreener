@@ -1,0 +1,114 @@
+// Один запуск серверного бота Scope (за розкладом раз на хвилину). Без Deno і мережі: усе передається в deps.
+// index.ts звʼязує deps із Supabase і біржами. Тести: tests/bot-runner.test.mjs.
+//
+// Порядок для кожного користувача:
+// 1) немає перевіреного ключа → нічого не робимо;
+// 2) ордери «opening» з попереднього запуску (відповідь біржі загубилась) читаємо за ідентифікатором, НОВОГО НЕ НАДСИЛАЄМО;
+// 3) угоди бота без позиції на біржі (закрили вручну або спрацював стоп біржі) позначаємо закритими;
+// 4) ринкові дані → decide() → спершу закриття, потім щонайбільше один вхід;
+// 5) вхід: запис «opening» у базу ДО ордера (з ідентифікатором), ордер один раз, без повторів;
+//    на Bybit Demo — ще й стоп і тейк на біржі (на Binance Testnet бот закриває сам за ціною).
+import { decide, normalizeBot, newLink, pnlUsd } from './core.mjs';
+import { marketRows } from './market.mjs';
+
+export const OPENING_TIMEOUT_MS = 120e3;
+const short = e => (e && e.message ? String(e.message).slice(0, 200) : 'error');
+const filled = f => f && f.qty > 0 && /fill/i.test(String(f.status || ''));
+const roundTick = (v, tick) => (tick > 0 ? Math.round(v / tick) * tick : v);
+
+export async function runAll(deps) {
+    const users = await deps.listUsers();
+    const out = [];
+    for (const u of users) {
+        try { out.push(await runUser(u, deps)); }
+        catch (e) {
+            console.error('bot user failed:', short(e));
+            out.push({ uid: u.user_id, error: true });
+            try { await deps.setStatus(u.user_id, 'Помилка запуску: ' + short(e)); } catch { /* журнал не критичний */ }
+        }
+    }
+    return out;
+}
+
+export async function runUser(u, deps) {
+    const { A, Metrics } = deps;
+    const uid = u.user_id;
+    const s = normalizeBot(u.settings, A);
+    const now = deps.now();
+    let trades = await deps.openTrades(uid);
+
+    const keys = await deps.secretsFor(uid, s.exchange);
+    if (!keys || keys.status !== 'active') {
+        await deps.setStatus(uid, `Немає перевіреного ключа ${s.exchange === 'bybit' ? 'Bybit Demo' : 'Binance Testnet'}: додайте й перевірте його у «Торгівлі».`);
+        return { uid, skipped: 'keys' };
+    }
+    const ex = deps.makeExchange(s.exchange, keys.key, keys.secret);
+    const log = [];
+
+    // 2) незавершені входи: лише читаємо стан ордера за ідентифікатором
+    for (const t of trades.filter(t => t.status === 'opening')) {
+        const f = await ex.byLink(t.symbol, t.link);
+        if (filled(f)) { await deps.updateTrade(t.id, { status: 'open', entry: f.price || t.entry, qty: f.qty, opened_at: new Date(now).toISOString() }); log.push(`${t.symbol}: вхід підтверджено`); }
+        else if (now - Date.parse(t.created_at) > OPENING_TIMEOUT_MS) { await deps.updateTrade(t.id, { status: 'failed', note: 'ордер не знайдено на біржі' }); log.push(`${t.symbol}: вхід не відбувся`); }
+    }
+    trades = (await deps.openTrades(uid));
+    const pending = trades.filter(t => t.status === 'opening');
+    const open = trades.filter(t => t.status === 'open');
+
+    // 3) звірка з біржею
+    const positions = (await ex.positions()).filter(p => p.amt !== 0);
+    const withPos = new Set(positions.map(p => p.symbol));
+    const symbols = [...new Set([...s.symbols, ...open.map(t => t.symbol)])];
+    const { rows, errors } = await marketRows(s.exchange, symbols, deps.fetchJson, Metrics);
+    const live = [];
+    for (const t of open) {
+        if (withPos.has(t.symbol)) { live.push(t); continue; }
+        const px = rows[t.symbol] ? rows[t.symbol].price : null;
+        await deps.updateTrade(t.id, { status: 'closed', reason: 'external', exit: px, pnl: px ? pnlUsd(t, px) : null, closed_at: new Date(now).toISOString() });
+        log.push(`${t.symbol}: позиції на біржі вже немає (закрито стопом біржі або вручну)`);
+    }
+    const mine = new Set([...live, ...pending].map(t => t.symbol));
+    const busySymbols = [...withPos].filter(x => !mine.has(x)).concat(pending.map(t => t.symbol));
+
+    // 4) рішення
+    const { actions, notes } = decide({
+        settings: s, rows, trades: live, busySymbols,
+        closedToday: await deps.closedToday(uid), lastOpenAt: await deps.lastOpenAt(uid), now
+    }, A);
+
+    for (const a of actions.filter(a => a.type === 'close')) {
+        const t = live.find(x => x.symbol === a.symbol);
+        try {
+            const f = await deps.closePosition(ex, a.symbol, newLink(deps.rand));
+            const exit = (f && f.price) || (rows[a.symbol] && rows[a.symbol].price) || null;
+            await deps.updateTrade(t.id, { status: 'closed', reason: a.reason, exit, pnl: exit ? pnlUsd(t, exit) : null, closed_at: new Date(now).toISOString() });
+            log.push(`${a.symbol}: закрито (${a.reason === 'sl' ? 'стоп' : a.reason === 'tp' ? 'тейк' : 'час'})`);
+        } catch (e) { log.push(`${a.symbol}: не вдалося закрити: ${short(e)}`); }
+    }
+
+    // 5) щонайбільше один вхід за запуск
+    const o = actions.find(a => a.type === 'open');
+    if (o) {
+        const link = newLink(deps.rand);
+        const id = await deps.insertTrade({ user_id: uid, exchange: s.exchange, symbol: o.symbol, side: o.side, notional: o.notional, lev: o.lev, sl: o.sl, tp: o.tp, entry: rows[o.symbol].price, link, status: 'opening' });
+        try {
+            const f = await deps.marketNotional(ex, o.symbol, o.side === 'long' ? 'BUY' : 'SELL', o.notional, o.lev, link);
+            const entry = f.price || rows[o.symbol].price;
+            await deps.updateTrade(id, { status: 'open', entry, qty: f.qty, opened_at: new Date(now).toISOString() });
+            log.push(`${o.symbol}: вхід ${o.side === 'long' ? 'LONG' : 'SHORT'} на ${o.notional} USDT`);
+            if (s.exchange === 'bybit' && ex.tradingStop) {
+                try {
+                    const F = await ex.filt(o.symbol);
+                    await ex.tradingStop(o.symbol, { sl: roundTick(o.sl, F && F.tick), tp: roundTick(o.tp, F && F.tick) });
+                } catch (e) { log.push(`${o.symbol}: стоп і тейк на біржі не встановлено (${short(e)}), бот закриє сам`); }
+            }
+        } catch (e) {
+            // відмова біржі (expose) — входу точно немає; інше (мережа) — стан невідомий, з'ясуємо наступного разу за ідентифікатором
+            if (e && e.expose === true) { await deps.updateTrade(id, { status: 'failed', note: short(e) }); log.push(`${o.symbol}: біржа відхилила вхід: ${short(e)}`); }
+            else log.push(`${o.symbol}: відповідь біржі не отримано, перевірю наступного запуску`);
+        }
+    }
+
+    await deps.setStatus(uid, [...log, ...notes, ...errors.map(x => 'Дані: ' + x)].join(' · ').slice(0, 1000) || 'Без змін.');
+    return { uid, actions: actions.length, log };
+}
