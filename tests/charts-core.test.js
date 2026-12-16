@@ -67,7 +67,7 @@ test('layout handles a flat price and empty input without dividing by zero', () 
 test('normalizeState repairs broken storage and keeps valid workspaces and favourites', () => {
     const d = C.normalizeState(null);
     assert.equal(d.spaces.length, 3); assert.equal(d.active, 0); assert.deepEqual(d.favs, []);
-    const s = C.normalizeState({ spaces: [{ name: 'Мій', sort: 'bogus', tf: '1h', cols: 9 }], active: 5, favs: ['BTCUSDT', 'BTCUSDT', '<img>', 3] });
+    const s = C.normalizeState({ spaces: [{ name: 'Мій', sort: 'bogus', tf: '2h', cols: 9 }], active: 5, favs: ['BTCUSDT', 'BTCUSDT', '<img>', 3] });
     assert.equal(s.spaces[0].name, 'Мій');
     assert.equal(s.spaces[0].sort, 'gain24');
     assert.equal(s.spaces[0].tf, '5m');
@@ -94,4 +94,36 @@ test('toggleFav adds and removes a symbol', () => {
     assert.deepEqual(s.favs, ['ETHUSDT']);
     s = C.toggleFav(s, 'ETHUSDT');
     assert.deepEqual(s.favs, []);
+});
+
+test('1h and 4h are valid workspace timeframes', () => {
+    assert.equal(C.normalizeSpace({ tf: '1h' }, 0).tf, '1h');
+    assert.equal(C.normalizeSpace({ tf: '4h' }, 0).tf, '4h');
+    assert.equal(C.isHtf('1h'), true); assert.equal(C.isHtf('15m'), false);
+});
+
+test('klineUrl: Binance Futures or Bybit, only for 1h/4h and valid symbols', () => {
+    assert.equal(C.klineUrl('binance', 'BTCUSDT', '1h'), 'https://fapi.binance.com/fapi/v1/klines?symbol=BTCUSDT&interval=1h&limit=60');
+    assert.equal(C.klineUrl('bybit', 'ETHUSDT', '4h', 30), 'https://api.bybit.com/v5/market/kline?category=linear&symbol=ETHUSDT&interval=240&limit=30');
+    assert.equal(C.klineUrl('binance', 'BTCUSDT', '5m'), null);
+    assert.equal(C.klineUrl('binance', 'BTC/USDT&x=1', '1h'), null);
+});
+
+test('parseKlines: Binance rows and Bybit newest-first list both come out oldest first', () => {
+    const bn = C.parseKlines('binance', [[1000, '1', '2', '0.5', '1.5', '10', 0, '15'], [2000, '1.5', '2', '1', '1.8', '5', 0, '9']]);
+    assert.deepEqual(bn.map(c => [c.time, c.close, c.quote]), [[1000, 1.5, 15], [2000, 1.8, 9]]);
+    const bb = C.parseKlines('bybit', { retCode: 0, result: { list: [['2000', '1.5', '2', '1', '1.8', '5', '9'], ['1000', '1', '2', '0.5', '1.5', '10', '15']] } });
+    assert.deepEqual(bb.map(c => c.time), [1000, 2000]);
+    assert.deepEqual(C.parseKlines('bybit', { retCode: 10001, result: {} }), []);
+    assert.deepEqual(C.parseKlines('binance', { code: -1121 }), []);
+    assert.deepEqual(C.parseKlines('binance', [[1, 'x', '1', '1', '1', '1', 0, '1']]), []);
+});
+
+test('layout with a volume strip keeps prices above it and scales volume bars to the biggest one', () => {
+    const cs = [{ open: 1, high: 2, low: 1, close: 2, quote: 100 }, { open: 2, high: 3, low: 1, close: 1, quote: 50 }];
+    const L = C.layout(cs, 100, 100, 0, 20);
+    assert.ok(Math.max(...L.items.map(i => i.lo)) <= 80 + 1e-9);                // ціни не заходять у смугу обсягу
+    assert.equal(L.items[0].vh, 18); assert.equal(L.items[1].vh, 9);
+    assert.equal(L.items[0].vy + L.items[0].vh, 100);
+    assert.equal(C.layout(cs, 100, 100, 0).items[0].vh, 0);                       // без смуги — як раніше
 });

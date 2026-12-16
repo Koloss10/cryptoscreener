@@ -6,15 +6,21 @@
 
     const COLORS = ['pink', 'cyan', 'violet', 'green', 'amber', 'slate'];
     // Вкладки, які можна зробити стартовими (ідентифікатори view-*); підпис — для списку в меню
-    const START_TABS = { live: 'Скринер', charts: 'Графіки', dens: 'Плотності', form: 'Формації', sig: 'Сигнали', cmp: 'Порівняння', terminal: 'Термінал' };
+    const START_TABS = { charts: 'Графіки', live: 'Скринер', dens: 'Плотності', form: 'Формації', sig: 'Сигнали', cmp: 'Порівняння', terminal: 'Термінал' };
+    const DEFAULT_TAB = 'charts';   // з 16.12.2026 Scope відкривається сіткою графіків (як скрінери графіків); раніше — «Скринер»
 
+    // v: 2 — профіль після зміни стартової вкладки за замовчуванням. У старих профілях (без v) «Скринер» стояв лише як
+    // тодішнє значення за замовчуванням, тож переводимо його на «Графіки»; явний вибір після оновлення зберігається.
     function normalizeProfile(raw) {
         const o = raw && typeof raw === 'object' ? raw : {};
         const name = String(o.name || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 32);
+        let startTab = Object.prototype.hasOwnProperty.call(START_TABS, o.startTab) ? o.startTab : DEFAULT_TAB;
+        if (o.v !== 2 && startTab === 'live') startTab = DEFAULT_TAB;
         return {
             name,
             color: COLORS.includes(o.color) ? o.color : COLORS[0],
-            startTab: Object.prototype.hasOwnProperty.call(START_TABS, o.startTab) ? o.startTab : 'live'
+            startTab,
+            v: 2
         };
     }
 
@@ -33,7 +39,7 @@
     function startTabFor(p, hash) {
         const h = String(hash || '').replace(/^#/, '');
         if (h) return null;
-        return p.startTab === 'live' ? null : p.startTab;
+        return p.startTab === DEFAULT_TAB ? null : p.startTab;
     }
 
     // Рядок стану акаунта для меню: пошта показується частково (a…@gmail.com), щоб не світити її на екрані повністю
@@ -51,7 +57,7 @@
             : { text: `Увійшли: ${who} · потрібна 2FA`, tone: 'warn', action: '🔐 Підтвердити 2FA' };
     }
 
-    const api = { COLORS, START_TABS, normalizeProfile, initials, displayName, startTabFor, maskEmail, accountLine };
+    const api = { COLORS, START_TABS, DEFAULT_TAB, normalizeProfile, initials, displayName, startTabFor, maskEmail, accountLine };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.ProfileCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

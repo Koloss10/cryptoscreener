@@ -16,8 +16,30 @@
         fundHi: { label: 'Фандинг вгору', key: 'funding', dir: 'desc' },
         fundLo: { label: 'Фандинг вниз', key: 'funding', dir: 'asc' }
     };
-    // Таймфрейми карток: хвилин у свічці (з потоку 1m). 1г не даємо: потік тримає ~8 год історії на монету.
-    const TFS = { '1m': 1, '5m': 5, '15m': 15 };
+    // Таймфрейми карток: хвилин у свічці. 1m/5m/15m — з потоку 1m (~8 год історії на монету);
+    // 1h і 4h потік не вміщує, тому їх свічки картка дочитує з REST біржі (HTF, klineUrl, parseKlines).
+    const TFS = { '1m': 1, '5m': 5, '15m': 15, '1h': 60, '4h': 240 };
+    const HTF = { '1h': { binance: '1h', bybit: '60' }, '4h': { binance: '4h', bybit: '240' } };
+    const isHtf = tf => Object.prototype.hasOwnProperty.call(HTF, tf);
+    const SYM_RE = /^[A-Z0-9]{2,20}USDT$/;
+
+    // Адреса свічок старшого таймфрейму: Binance Futures або Bybit (запасне джерело)
+    function klineUrl(source, symbol, tf, limit = 60) {
+        if (!isHtf(tf) || !SYM_RE.test(symbol)) return null;
+        const n = Math.max(1, Math.min(200, limit | 0));
+        return source === 'bybit'
+            ? `https://api.bybit.com/v5/market/kline?category=linear&symbol=${symbol}&interval=${HTF[tf].bybit}&limit=${n}`
+            : `https://fapi.binance.com/fapi/v1/klines?symbol=${symbol}&interval=${HTF[tf].binance}&limit=${n}`;
+    }
+
+    // Відповідь біржі → свічки (старіші першими). Binance: масив рядків; Bybit: { result: { list } }, новіші першими.
+    function parseKlines(source, json) {
+        const list = source === 'bybit' ? (json && json.retCode === 0 && json.result && json.result.list) : json;
+        if (!Array.isArray(list)) return [];
+        return list.map(k => ({ time: +k[0], open: +k[1], high: +k[2], low: +k[3], close: +k[4], vol: +k[5], quote: +(source === 'bybit' ? k[6] : k[7]) }))
+            .filter(c => Number.isFinite(c.time) && [c.open, c.high, c.low, c.close].every(v => Number.isFinite(v) && v > 0))
+            .sort((a, b) => a.time - b.time);
+    }
     const COLS = [1, 2, 3, 4];
     const LIMITS = [6, 9, 12, 20, 40];
     const MAX_SPACES = 8;
@@ -64,14 +86,17 @@
     }
 
     // Розкладка свічок у прямокутнику w×h (пікселі, y вниз). Повертає тіла й тіні свічок і межі цін.
+    // volH > 0 — нижня смуга такої висоти під стовпчики обсягу (vy, vh у кожної свічки), ціни — над нею.
     // Порожній масив або нульовий діапазон цін — без ділення на нуль (лінія посередині).
-    function layout(candles, w, h, pad = 4) {
+    function layout(candles, w, h, pad = 4, volH = 0) {
         const list = (candles || []).filter(c => c && [c.open, c.high, c.low, c.close].every(v => num(v) !== null));
         if (!list.length || w <= 0 || h <= 0) return { items: [], min: null, max: null };
-        let min = Infinity, max = -Infinity;
-        for (const c of list) { if (c.low < min) min = c.low; if (c.high > max) max = c.high; }
+        let min = Infinity, max = -Infinity, maxVol = 0;
+        const volOf = c => num(c.quote) || num(c.vol) || 0;
+        for (const c of list) { if (c.low < min) min = c.low; if (c.high > max) max = c.high; maxVol = Math.max(maxVol, volOf(c)); }
         const span = max - min;
-        const innerH = Math.max(1, h - 2 * pad);
+        const vH = Math.max(0, Math.min(h / 2, volH));
+        const innerH = Math.max(1, h - vH - 2 * pad);
         const y = v => span > 0 ? pad + (max - v) / span * innerH : pad + innerH / 2;
         const step = w / list.length;
         const bodyW = Math.max(1, Math.min(14, step * 0.7));
@@ -82,7 +107,9 @@
                 x: cx - bodyW / 2, w: bodyW, cx,
                 y: top, h: Math.max(1, bottom - top),
                 hi: y(c.high), lo: y(c.low),
-                up: c.close >= c.open
+                up: c.close >= c.open,
+                vh: vH && maxVol > 0 ? Math.max(1, volOf(c) / maxVol * (vH - 2)) : 0,
+                vy: h - (vH && maxVol > 0 ? Math.max(1, volOf(c) / maxVol * (vH - 2)) : 0)
             };
         });
         return { items, min, max, lastY: y(list[list.length - 1].close) };
@@ -141,7 +168,7 @@
         return { ...state, favs: has ? state.favs.filter(x => x !== sym) : [...state.favs, sym].slice(-100) };
     }
 
-    const api = { SORTS, TFS, COLS, LIMITS, MAX_SPACES, pickRows, candlesFor, layout, normalizeSpace, normalizeState, defaultSpaces, addSpace, removeSpace, toggleFav };
+    const api = { SORTS, TFS, HTF, isHtf, klineUrl, parseKlines, COLS, LIMITS, MAX_SPACES, pickRows, candlesFor, layout, normalizeSpace, normalizeState, defaultSpaces, addSpace, removeSpace, toggleFav };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.ChartsCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

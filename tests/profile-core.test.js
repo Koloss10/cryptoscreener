@@ -4,11 +4,11 @@ const assert = require('node:assert/strict');
 const P = require('../profile-core.js');
 
 test('normalizeProfile repairs broken storage and strips markup from the name', () => {
-    assert.deepEqual(P.normalizeProfile(null), { name: '', color: 'pink', startTab: 'live' });
+    assert.deepEqual(P.normalizeProfile(null), { name: '', color: 'pink', startTab: 'charts', v: 2 });
     const p = P.normalizeProfile({ name: '  <b>Андрій</b>  ', color: 'nope', startTab: 'trade' });
     assert.equal(p.name, 'bАндрій/b');
     assert.equal(p.color, 'pink');
-    assert.equal(p.startTab, 'live');            // «Торгівля» не може бути стартовою
+    assert.equal(p.startTab, 'charts');          // «Торгівля» не може бути стартовою → за замовчуванням «Графіки»
     assert.equal(P.normalizeProfile({ name: 'x'.repeat(80) }).name.length, 32);
     assert.equal(P.normalizeProfile({ color: 'cyan', startTab: 'charts' }).startTab, 'charts');
 });
@@ -26,10 +26,11 @@ test('displayName falls back to a guest label', () => {
 });
 
 test('startTabFor respects a tab link in the address and skips the default tab', () => {
-    const p = P.normalizeProfile({ startTab: 'charts' });
-    assert.equal(P.startTabFor(p, ''), 'charts');
-    assert.equal(P.startTabFor(p, '#dens'), null);
-    assert.equal(P.startTabFor(P.normalizeProfile({}), ''), null);
+    const p = P.normalizeProfile({ startTab: 'dens', v: 2 });
+    assert.equal(P.startTabFor(p, ''), 'dens');
+    assert.equal(P.startTabFor(p, '#live'), null);
+    assert.equal(P.startTabFor(P.normalizeProfile({}), ''), null);                   // «Графіки» вже відкриті розміткою
+    assert.equal(P.startTabFor(P.normalizeProfile({ startTab: 'live', v: 2 }), ''), 'live');
 });
 
 test('accountLine shows guest, signed in without 2FA and with 2FA, with a masked email', () => {
@@ -40,4 +41,10 @@ test('accountLine shows guest, signed in without 2FA and with 2FA, with a masked
     const ok = P.accountLine({ signedIn: true, aal2: true, email: '' });
     assert.equal(ok.tone, 'ok'); assert.match(ok.text, /акаунт Scope · 2FA ✓/);
     assert.equal(P.maskEmail('not-an-email'), '');
+});
+
+test('old profiles: the former default «Скринер» moves to «Графіки», other choices stay', () => {
+    assert.equal(P.normalizeProfile({ name: 'А', startTab: 'live' }).startTab, 'charts');
+    assert.equal(P.normalizeProfile({ startTab: 'dens' }).startTab, 'dens');
+    assert.equal(P.normalizeProfile({ startTab: 'live', v: 2 }).startTab, 'live');   // вибрано вже після оновлення
 });
