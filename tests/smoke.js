@@ -385,6 +385,7 @@ async function run(name, fn, browser) {
         const [bars0, end0, total] = await view();
         assert.equal(end0, 0);
         assert.ok(total >= bars0 && bars0 >= 15, `view ${bars0},${end0},${total}`);
+        await page.locator(sel + ' canvas').scrollIntoViewIfNeeded();        // на вузькому екрані картка може бути нижче видимої частини
         const box = await page.locator(sel + ' canvas').boundingBox();
         // колесо вгору — наближення: видно менше свічок
         await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2);
