@@ -169,6 +169,56 @@ async function run(name, fn, browser) {
     }, browser);
 
 
+    // --- меню профілю: лише цей пристрій, переходи в Okavo Pilot ---
+    await run('profile menu: opens from the avatar, saves name, colour and start tab on this device, links to Pilot', async page => {
+        await mockBinance(page);
+        await page.goto(PAGE); await page.waitForTimeout(600);
+        assert.equal(await page.textContent('#pfAvatar'), '?');
+        assert.equal(await page.isVisible('#pfMenu'), false);
+        await page.click('#pfBtn');
+        assert.equal(await page.isVisible('#pfMenu'), true);
+        assert.equal(await page.getAttribute('#pfBtn', 'aria-expanded'), 'true');
+        await page.fill('#pfName', 'Андрій Коваль');
+        assert.equal(await page.textContent('#pfAvatar'), 'АК');
+        assert.equal(await page.textContent('#pfMenuName'), 'Андрій Коваль');
+        await page.click('#pfColors [data-color="cyan"]');
+        assert.equal(await page.getAttribute('#pfAvatar', 'data-color'), 'cyan');
+        await page.selectOption('#pfStart', 'dens');
+        const hrefs = await page.$$eval('#pfMenu [data-pilot]', as => as.map(a => a.href));
+        assert.equal(hrefs.length, 4);
+        assert.ok(hrefs.every(h => h === 'https://koloss10.github.io/Orbix/'));
+        // на телефоні меню не виходить за екран
+        const box = await page.$eval('#pfMenu', e => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right }; });
+        assert.ok(box.l >= 0 && box.r <= 390, JSON.stringify(box));
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+        await page.keyboard.press('Escape');
+        assert.equal(await page.isVisible('#pfMenu'), false);
+        // після перезавантаження: те саме імʼя, колір і стартова вкладка «Плотності»
+        await page.reload(); await page.waitForTimeout(600);
+        assert.equal(await page.textContent('#pfAvatar'), 'АК');
+        assert.equal(await page.getAttribute('#pfAvatar', 'data-color'), 'cyan');
+        assert.equal(await page.$eval('#view-dens', e => e.classList.contains('hidden')), false);
+        // клік поза меню закриває його
+        await page.click('#pfBtn');
+        await page.mouse.click(5, 700);
+        assert.equal(await page.isVisible('#pfMenu'), false);
+    }, browser);
+
+    await run('profile menu: a tab link in the address wins over the start tab; reset clears only Scope keys', async page => {
+        await mockBinance(page);
+        await page.addInitScript(() => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem('okavo_scope_profile_v1', JSON.stringify({ name: 'Ann', startTab: 'dens' })); localStorage.setItem('zorya3', 'pilot-bots'); } });
+        await page.goto(PAGE + '#cmp'); await page.waitForTimeout(600);
+        assert.equal(await page.$eval('#view-cmp', e => e.classList.contains('hidden')), false);
+        assert.equal(await page.$eval('#view-dens', e => e.classList.contains('hidden')), true);
+        page.once('dialog', d => d.accept());
+        await page.click('#pfBtn');
+        await Promise.all([page.waitForEvent('load'), page.click('#pfReset')]);
+        await page.waitForTimeout(400);
+        assert.equal(await page.evaluate(() => localStorage.getItem('okavo_scope_profile_v1')), null);
+        assert.equal(await page.evaluate(() => localStorage.getItem('zorya3')), 'pilot-bots');     // дані Pilot не чіпаємо
+        assert.equal(await page.textContent('#pfAvatar'), '?');
+    }, browser);
+
     // --- вкладка «Скринер» (live): підроблені WebSocket і fapi REST ---
     async function liveSetup(page, { kl } = {}) {
         await page.addInitScript(() => {
