@@ -93,7 +93,10 @@
         $('pfReset').addEventListener('click', () => {
             if (!confirm('Скинути профіль, робочі простори графіків і фільтри скринера на цьому пристрої? Дані Okavo Pilot не зміняться.')) return;
             try { SCOPE_KEYS.forEach(k => localStorage.removeItem(k)); } catch (e) { /* приватний режим */ }
-            location.reload();
+            // Видалення з localStorage доходить до сховища браузера асинхронно. Якщо перезавантажити одразу, нова сторінка
+            // (часто в новому процесі) інколи ще читає старий профіль. Коротка пауза дає видаленню зберегтися.
+            close();
+            setTimeout(() => location.reload(), 300);
         });
         $('pfMenu').addEventListener('click', e => {
             const b = e.target.closest('[data-go]'); if (!b) return;
