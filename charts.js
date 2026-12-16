@@ -222,6 +222,7 @@
         lvCache.set(vkOf(card), next);
         return next;
     }
+    const providers = new Map();          // назва → () => свічки; картка з data-feed="назва" малює їх
     const usdK = v => (v >= 1e6 ? '$' + (v / 1e6).toFixed(1) + 'M' : '$' + Math.round(v / 1e3) + 'K');
     function draw(card) {
         const cv = card.querySelector('canvas');
@@ -229,7 +230,8 @@
         if (!cv || !window.liveFeed || !window.liveFeed.getCandles) return;
         const tf = tfOf(card), opts = optsOf(card);
         const v0 = viewOf(card);
-        const { candles: all, loading } = cardCandles(sym, tf, v0, barsOf(card));
+        const prov = card.dataset.feed && providers.get(card.dataset.feed);       // свої свічки (симулятор), а не потік біржі
+        const { candles: all, loading } = prov ? { candles: prov() || [], loading: false } : cardCandles(sym, tf, v0, barsOf(card));
         const v = C.clampView(v0, all.length);
         card.dataset.view = `${v.bars},${v.end},${all.length}`;
         const candles = C.sliceView(all, v);
@@ -557,7 +559,7 @@
         bind();
         renderSpaces(); renderControls();
         // Ті самі інтерактивні графіки для інших вкладок («Монети»): картка .ch-card з data-sym і полотном
-        window.ScopeCharts = { draw, bindGestures: bindChartGestures, row: sym => rowBy.get(sym) };
+        window.ScopeCharts = { draw, bindGestures: bindChartGestures, row: sym => rowBy.get(sym), provide: (name, fn) => providers.set(name, fn) };
         // перемалювати відкриті графіки без перебудови сітки (нові плотності тощо)
         window.redrawCharts = () => {
             if (visible()) $('chGrid').querySelectorAll('.ch-card').forEach(draw);

@@ -157,7 +157,7 @@
                 .map(r => ({ symbol: r.symbol, vol1h: r.vol1h, vol24: r.vol24 })),
             getPriority: () => (visible('view-coins') && window.coinsSymbol ? window.coinsSymbol() : visible('view-terminal') && window.app ? window.app.sym : null),
             // плотності потрібні й на графіках сітки та «Монет»
-            isActive: () => !document.hidden && ['view-dens', 'view-terminal', 'view-form', 'view-charts', 'view-coins'].some(visible),
+            isActive: () => !document.hidden && ['view-dens', 'view-terminal', 'view-form', 'view-charts', 'view-coins', 'view-cons'].some(visible),
             getSource: () => (window.liveFeed && window.liveFeed.source ? window.liveFeed.source() : 'binance'),
             onUpdate: () => {
                 render();
