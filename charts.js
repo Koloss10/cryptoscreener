@@ -215,6 +215,7 @@
         bind();
         renderSpaces(); renderControls();
         window.renderCharts = () => { if (window.liveFeed && window.liveFeed.getRows && !rows.length) rows = window.liveFeed.getRows(); shown = []; render(); };
+        window.renderCharts();      // вкладку могли відкрити посиланням …/#charts ще до цього скрипта (nav.js)
     }
 
     window.addEventListener('DOMContentLoaded', start);

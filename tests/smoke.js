@@ -212,15 +212,15 @@ async function run(name, fn, browser) {
         await page.evaluate(() => window.openTab('charts', document.getElementById('nav-charts')));
         await page.waitForTimeout(300);
         const syms = () => page.$$eval('#chGrid .ch-card', cs => cs.map(c => c.dataset.sym));
-        assert.equal((await syms()).length, 4);
+        assert.equal((await syms()).length, 3);                                     // лише крипто (як у «Скринері»): без акції NVDA
         assert.equal(await page.locator('#chSpaces .ch-space:not(.ch-add)').count(), 3);
-        assert.match(await page.textContent('#chCount'), /4 з 4 монет/);
+        assert.match(await page.textContent('#chCount'), /3 з 3 монет/);
         // сплеск обсягу: ETH має ×9 за останні 5 хв
         await page.selectOption('#chSort', 'spike');
         assert.equal((await syms())[0], 'ETHUSDT');
         assert.match(await page.textContent('#chGrid .ch-card[data-sym="ETHUSDT"] [data-m="spike"]'), /×9\.0/);
         await page.selectOption('#chSort', 'vol24');
-        assert.deepEqual(await syms(), ['BTCUSDT', 'ETHUSDT', 'NVDAUSDT', '1000PEPEUSDT']);
+        assert.deepEqual(await syms(), ['BTCUSDT', 'ETHUSDT', '1000PEPEUSDT']);
         // на полотні намальовано свічки (непрозорі пікселі)
         const painted = await page.$eval('#chGrid .ch-card canvas', cv => {
             const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
@@ -231,9 +231,9 @@ async function run(name, fn, browser) {
         await page.click('#chGrid .ch-card[data-sym="BTCUSDT"] [data-ctf="15m"]');
         assert.equal(await page.$eval('#chGrid .ch-card[data-sym="BTCUSDT"] [data-ctf="15m"]', b => b.classList.contains('ch-on')), true);
         // обране й фільтр «Лише обране»
-        await page.click('#chGrid .ch-card[data-sym="NVDAUSDT"] [data-fav]');
+        await page.click('#chGrid .ch-card[data-sym="1000PEPEUSDT"] [data-fav]');
         await page.check('#chFavOnly');
-        assert.deepEqual(await syms(), ['NVDAUSDT']);
+        assert.deepEqual(await syms(), ['1000PEPEUSDT']);
         await page.uncheck('#chFavOnly');
         // новий простір — копія поточного, зберігається між перезавантаженнями
         await page.click('#chSpaces [data-space-add]');
@@ -242,7 +242,7 @@ async function run(name, fn, browser) {
         await page.fill('#chName', 'Мій набір'); await page.dispatchEvent('#chName', 'change');
         assert.match(await page.textContent('#chSpaces .ch-on'), /Мій набір/);
         const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('okavo_scope_charts_v1')));
-        assert.equal(saved.spaces.length, 4); assert.deepEqual(saved.favs, ['NVDAUSDT']);
+        assert.equal(saved.spaces.length, 4); assert.deepEqual(saved.favs, ['1000PEPEUSDT']);
         // компактний режим ховає метрики
         await page.check('#chCompact');
         assert.equal(await page.$eval('#chGrid .ch-card .ch-stats', e => e.hidden), true);
