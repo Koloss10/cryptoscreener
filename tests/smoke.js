@@ -1016,6 +1016,81 @@ async function run(name, fn, browser) {
         assert.equal(calls.exchange.length, 0);                                           // бот із браузера на біржу нічого не надсилає
     }, browser);
 
+    // --- серверні алерти у вкладці «Алерти»: Supabase підроблено, правила й Telegram змінюються лише через RPC alert_* ---
+    async function alertRoutes(page, { rules = [], tg = null, events = [] } = {}) {
+        const db = { rules: [...rules], tg, events: [...events], rpc: [] };
+        const ok = (r, body) => r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(body) });
+        await page.route(`**/${SB_HOST}/rest/v1/alert_rules**`, r => ok(r, db.rules));
+        await page.route(`**/${SB_HOST}/rest/v1/alert_telegram**`, r => ok(r, db.tg ? [db.tg] : []));
+        await page.route(`**/${SB_HOST}/rest/v1/alert_events**`, r => ok(r, db.events));
+        await page.route(`**/${SB_HOST}/rest/v1/rpc/alert_*`, r => {
+            if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 200, headers: CORS });
+            const name = new URL(r.request().url()).pathname.split('/').pop(), b = JSON.parse(r.request().postData() || '{}');
+            db.rpc.push({ name, body: b });
+            if (name === 'alert_save') {
+                const row = { id: b.p_id || db.rules.length + 1, name: b.p_name, type: b.p_type, params: b.p_params, scope: b.p_scope, telegram: b.p_telegram, cooldown_min: b.p_cooldown, active: true, last_fired_at: null };
+                db.rules = b.p_id ? db.rules.map(x => (x.id === b.p_id ? row : x)) : [...db.rules, row];
+                return ok(r, row.id);
+            }
+            if (name === 'alert_delete') { db.rules = db.rules.filter(x => x.id !== b.p_id); return ok(r, null); }
+            if (name === 'alert_tg_save') { db.tg = { chat_id: b.p_chat, token_hint: b.p_token.slice(-4), test_requested_at: '2026-12-16T12:00:00Z', last_ok_at: null, last_error: null }; return ok(r, null); }
+            return ok(r, null);
+        });
+        return db;
+    }
+
+    await run('server alerts: without a session only the sign-in hint is shown', async page => {
+        await tradeSetup(page, { session: null });
+        await page.evaluate(() => window.openTab('alerts', document.getElementById('nav-alerts')));
+        await page.waitForTimeout(300);
+        assert.equal(await page.isVisible('#saMain'), false);
+        assert.match(await page.textContent('#saGate'), /Увійдіть в акаунт Scope/);
+        assert.equal(await page.locator('#saType option').count(), 9);
+    }, browser);
+
+    await run('server alerts: add, edit and delete a rule via RPC; Telegram token goes once and leaves the page', async page => {
+        const calls = await tradeSetup(page);
+        const db = await alertRoutes(page, { events: [{ id: 5, rule_name: 'Фандинг', symbol: 'ETHUSDT', text: 'Фандинг 0.2000% (поріг ±0.1%)', created_at: '2026-12-16T11:00:00Z' }] });
+        await page.evaluate(() => window.openTab('alerts', document.getElementById('nav-alerts')));
+        await page.waitForFunction(() => !document.getElementById('saMain').hidden);
+        assert.match(await page.textContent('#saEvents'), /ETH.*Фандинг 0\.2000%/);
+        assert.match(await page.textContent('#saTgState'), /не підключено/);
+        // поля залежать від умови: для сплеску обсягу — лише множник
+        await page.selectOption('#saType', 'volume_spike');
+        assert.equal(await page.isVisible('#sa_mult'), true); assert.equal(await page.isVisible('#sa_price'), false);
+        await page.selectOption('#saType', 'price_change');
+        await page.fill('#saName', 'Рух'); await page.fill('#sa_pct', '2.5'); await page.selectOption('#sa_period', '5m');
+        await page.fill('#saSyms', 'eth, sol'); await page.click('#saSave');
+        await page.waitForFunction(() => /Алерт додано/.test(document.getElementById('saMsg').textContent));
+        await page.waitForFunction(() => /зміна ≥/.test(document.getElementById('saRules').textContent));   // список перечитується після збереження
+        const add = db.rpc.find(c => c.name === 'alert_save');
+        assert.equal(add.body.p_id, null); assert.equal(add.body.p_type, 'price_change');
+        assert.deepEqual(add.body.p_params, { pct: 2.5, period: '5m', dir: 'any' });
+        assert.deepEqual(add.body.p_scope, { mode: 'list', symbols: ['ETHUSDT', 'SOLUSDT'] });
+        assert.match(await page.textContent('#saRules'), /зміна ≥ 2\.5% за 5 хв/);
+        // зміна: форма заповнюється, зберігається з тим самим id
+        await page.click('#saRules [data-sa="edit"]');
+        assert.equal(await page.inputValue('#saSyms'), 'ETH, SOL');
+        await page.fill('#sa_pct', '4'); await page.click('#saSave');
+        await page.waitForFunction(() => /Алерт змінено/.test(document.getElementById('saMsg').textContent));
+        await page.waitForFunction(() => /зміна ≥ 4%/.test(document.getElementById('saRules').textContent));
+        assert.equal(db.rpc.filter(c => c.name === 'alert_save')[1].body.p_id, 1);
+        // перетин ціни потребує одну монету
+        await page.selectOption('#saType', 'price_cross'); await page.fill('#sa_price', '100'); await page.fill('#saSyms', 'BTC, ETH'); await page.click('#saSave');
+        assert.match(await page.textContent('#saMsg'), /одну монету/);
+        // Telegram: токен поле очищується після відправки
+        await page.fill('#saTgTok', '123456789:' + 'A'.repeat(35)); await page.fill('#saTgChat', '42'); await page.click('#saTgSave');
+        await page.waitForFunction(() => /Підключено: чат 42/.test(document.getElementById('saTgState').textContent));
+        assert.equal(await page.inputValue('#saTgTok'), '');
+        assert.equal(db.rpc.find(c => c.name === 'alert_tg_save').body.p_chat, '42');
+        // видалення з підтвердженням
+        page.once('dialog', d => d.accept());
+        await page.click('#saRules [data-sa="del"]');
+        await page.waitForFunction(() => /ще немає/.test(document.getElementById('saRules').textContent));
+        assert.match(await page.textContent('#saMsg'), /Алерт видалено/);
+        assert.equal(calls.exchange.length, 0);
+    }, browser);
+
     await run('profile menu: shows the Scope account with a masked email and 2FA, leads to «Торгівля» and signs out', async page => {
         const calls = await tradeSetup(page);
         await page.click('#pfBtn');

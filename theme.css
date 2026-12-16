@@ -262,3 +262,12 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 /* Карта плотностей «кола» (dens.js, densmap-core.js) */
 .ds-map canvas { display: block; width: 100%; height: 520px; border: 1px solid var(--ln); border-radius: 14px; cursor: pointer; }
 @media (max-width: 700px) { .ds-map canvas { height: 380px; } }
+
+/* Серверні алерти (server-alerts.js) */
+.sa-panel { border-top: 1px solid var(--ln); margin-top: 14px; padding-top: 6px; }
+.sa-panel [hidden] { display: none !important; }
+.sa-panel .lv-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sa-off { opacity: .55; }
+.sa-ev { display: flex; gap: 10px; padding: 6px 2px; border-bottom: 1px solid var(--ln); font-size: 12px; }
+.sa-ev time { color: var(--mu); white-space: nowrap; }
+.sa-ev b { color: var(--tx); }
