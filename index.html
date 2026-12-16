@@ -106,6 +106,7 @@
         <button id="nav-sig" data-onclick="window.openTab('sig',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🔔 Сигнали</button>
         <button id="nav-cmp" data-onclick="window.openTab('cmp',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">⚖️ Порівняння</button>
         <button id="nav-trade" data-onclick="window.openTab('trade',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">💼 Торгівля</button>
+        <button id="nav-bot" data-onclick="window.openTab('bot',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">🤖 Бот</button>
         <button id="nav-terminal" data-onclick="window.openTab('terminal',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-slate-400">📈 Термінал</button>
         <button id="nav-velesbot" data-onclick="window.openTab('velesbot',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-emerald-400 border border-emerald-500/30">🤖 Veles-Бот (симуляція)</button>
         <button id="nav-backtest" data-onclick="window.openTab('backtest',this)" class="t-btn py-1.5 px-2 rounded-lg text-xs font-bold text-amber-300">🧪 Veles Бектест</button>
@@ -310,6 +311,42 @@
 
         <div class="lv-filters"><label>Не чіпати пари (через кому; напр. ті, де працюють боти Okavo)<input id="trBlock" placeholder="BTCUSDT, ETHUSDT" autocomplete="off" spellcheck="false"></label></div>
         <div id="trBody"></div>
+    </section>
+
+    <!-- ВКЛАДКА «БОТ»: серверний бот Scope (bot.js; сервер — supabase/functions/bot) -->
+    <section id="view-bot" class="tab-view hidden panel p-3.5">
+        <div class="lv-top">
+            <h2>🤖 Торговий бот Scope</h2>
+            <span id="boState" class="lv-chip" data-s="connecting">Вимкнено</span>
+        </div>
+        <p id="boGate" class="lv-note lv-warn">Увійдіть в акаунт Scope у вкладці «Торгівля», щоб налаштувати бота.</p>
+        <button type="button" id="boGo" class="lv-btn" data-go-trade>Перейти до входу й ключів</button>
+        <div id="boMain" hidden>
+            <p class="lv-note">Бот працює на сервері Scope раз на хвилину: шукає сигнал (рух за 15 хв + сплеск обсягу в бік години) на ваших парах, входить за ринком із сумою за вашим ризиком, ставить стоп і тейк і закриває угоду за ними або за часом. Лише Bybit Demo / Binance Futures Testnet, ключ із «Торгівлі». Сигнал не перевірений на історії.</p>
+            <div id="boForm" class="lv-filters">
+                <label>Біржа<select id="boEx"><option value="bybit">Bybit Demo</option><option value="binance">Binance Futures Testnet</option></select></label>
+                <label>Пари (до 10)<input id="boSyms" type="text" autocomplete="off" placeholder="BTC, ETH, SOL"></label>
+                <label>Депозит, USDT<input id="bo_deposit" type="number" min="10" step="10" inputmode="decimal"></label>
+                <label>Ризик на угоду, %<input id="bo_riskPct" type="number" min="0.1" max="5" step="0.1" inputmode="decimal"></label>
+                <label>Стоп, × NATR<input id="bo_slNatr" type="number" min="0.5" max="5" step="0.1" inputmode="decimal"></label>
+                <label>Тейк / стоп (R:R)<input id="bo_rr" type="number" min="0.5" max="10" step="0.5" inputmode="decimal"></label>
+                <label>Плече, ×<input id="bo_lev" type="number" min="1" max="10" step="1" inputmode="numeric"></label>
+                <label>Угод одночасно<input id="bo_maxOpen" type="number" min="1" max="3" step="1" inputmode="numeric"></label>
+                <label>Денний ліміт збитку, %<input id="bo_dailyLossPct" type="number" min="0.5" max="10" step="0.5" inputmode="decimal"></label>
+                <label>Пауза після входу, хв<input id="bo_cooldownMin" type="number" min="1" max="240" step="1" inputmode="numeric"></label>
+                <label>Найдовше в угоді, год<input id="bo_maxHoldH" type="number" min="1" max="72" step="1" inputmode="numeric"></label>
+            </div>
+            <p id="boRisk" class="lv-note"></p>
+            <div class="lv-row">
+                <label class="ch-check"><input id="boOn" type="checkbox"> Бот увімкнений</label>
+                <button type="button" id="boSave" class="lv-btn lv-on">Зберегти</button>
+                <button type="button" id="boReload" class="lv-btn">Оновити</button>
+            </div>
+            <p id="boMsg" class="lv-note" role="status"></p>
+            <p id="boLast" class="lv-note"></p>
+            <h3 class="bo-h">Останні угоди бота</h3>
+            <div id="boTrades"></div>
+        </div>
     </section>
 
     <main id="view-terminal" class="tab-view hidden space-y-2.5">
@@ -881,5 +918,6 @@
     <script src="profile.js" defer></script>
     <script src="form.js" defer></script>
     <script src="trade.js" defer></script>
+    <script src="bot.js" defer></script>
 </body>
 </html>

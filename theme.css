@@ -193,3 +193,6 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 .as-plan { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 4px 12px; margin: 0 0 8px; font-size: 13px; }
 .as-plan div { display: flex; justify-content: space-between; gap: 6px; }
 .as-plan dt { color: var(--mu); } .as-plan dd { margin: 0; font-family: 'JetBrains Mono', monospace; }
+/* вкладка «Бот» (bot.js) */
+#view-bot [hidden] { display: none !important; }
+.bo-h { margin: 14px 0 8px; font: 600 14px 'Space Grotesk', Inter, sans-serif; }

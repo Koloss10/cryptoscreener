@@ -731,6 +731,58 @@ async function run(name, fn, browser) {
     }
     const acceptDialogs = (page, store) => page.on('dialog', d => { store.push(d.message()); d.accept(); });
 
+    // --- вкладка «Бот»: серверний бот Scope; запити до Supabase підроблено, біржі не викликаються ---
+    async function botRoutes(page, { row = null, trades = [] } = {}) {
+        const saved = [];
+        await page.route(`**/${SB_HOST}/rest/v1/bot_settings**`, r => r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(row ? [row] : []) }));
+        await page.route(`**/${SB_HOST}/rest/v1/bot_trades**`, r => r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(trades) }));
+        await page.route(`**/${SB_HOST}/rest/v1/rpc/bot_save`, r => {
+            if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 200, headers: CORS });
+            saved.push(JSON.parse(r.request().postData() || '{}'));
+            return r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: 'null' });
+        });
+        return saved;
+    }
+
+    await run('bot tab: without a session it only points to sign-in', async page => {
+        await tradeSetup(page, { session: null });
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForTimeout(300);
+        assert.equal(await page.isVisible('#boMain'), false);
+        assert.match(await page.textContent('#boGate'), /Увійдіть в акаунт Scope/);
+        await page.click('#boGo');
+        assert.equal(await page.$eval('#view-trade', e => e.classList.contains('hidden')), false);
+    }, browser);
+
+    await run('bot tab: shows settings and journal, enabling asks for confirmation and saves once via bot_save', async page => {
+        const calls = await tradeSetup(page);
+        const saved = await botRoutes(page, {
+            row: { enabled: false, settings: { exchange: 'bybit', symbols: ['ETHUSDT'], deposit: 2000, riskPct: 1 }, last_run_at: null, last_note: null },
+            trades: [{ symbol: 'ETHUSDT', side: 'long', status: 'closed', notional: 400, lev: 3, entry: 100, sl: 99, tp: 102, exit: 102, pnl: 8, reason: 'tp', created_at: '2026-12-16T10:00:00Z' }]
+        });
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForFunction(() => !document.getElementById('boMain').hidden);
+        assert.equal(await page.inputValue('#boSyms'), 'ETH');
+        assert.equal(await page.inputValue('#bo_deposit'), '2000');
+        assert.match(await page.textContent('#boRisk'), /20\.00 USDT/);
+        assert.match(await page.textContent('#boTrades'), /тейк/);
+        assert.equal(await page.textContent('#boState'), 'Вимкнено');
+        // відмова в підтвердженні: нічого не збережено
+        page.once('dialog', d => d.dismiss());
+        await page.check('#boOn'); await page.click('#boSave'); await page.waitForTimeout(200);
+        assert.equal(saved.length, 0); assert.equal(await page.isChecked('#boOn'), false);
+        // згода: один виклик bot_save з увімкненням і парами
+        const dialogs = []; page.once('dialog', d => { dialogs.push(d.message()); d.accept(); });
+        await page.fill('#boSyms', 'eth, sol'); await page.check('#boOn'); await page.click('#boSave');
+        await page.waitForFunction(() => /Бот увімкнено/.test(document.getElementById('boMsg').textContent));
+        assert.match(dialogs[0], /Bybit Demo/);
+        assert.equal(saved.length, 1);
+        assert.equal(saved[0].p_enabled, true);
+        assert.deepEqual(saved[0].p_settings.symbols, ['ETHUSDT', 'SOLUSDT']);
+        assert.equal(await page.textContent('#boState'), 'Увімкнено');
+        assert.equal(calls.exchange.length, 0);                                           // бот із браузера на біржу нічого не надсилає
+    }, browser);
+
     await run('profile menu: shows the Scope account with a masked email and 2FA, leads to «Торгівля» and signs out', async page => {
         const calls = await tradeSetup(page);
         await page.click('#pfBtn');
