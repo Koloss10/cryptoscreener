@@ -253,6 +253,41 @@ async function run(name, fn, browser) {
         assert.equal(await page.$eval('#view-terminal', e => e.classList.contains('hidden')), false);
     }, browser);
 
+    await run('charts assistant: signal and risk plan for a coin, fills the trade form without sending anything', async page => {
+        const sent = [];
+        page.on('request', r => { if (/supabase\.co\/functions/.test(r.url())) sent.push(r.url()); });
+        await page.route('**/ozffbhmfyoerdiosbfqq.supabase.co/**', r => r.abort());
+        const now = Math.floor(Date.now() / 60000) * 60000;
+        // ETH: рівний ріст 100 → ~104 за 130 хв, сплеск обсягу в останні 5 хв → сигнал LONG
+        const rising = () => Array.from({ length: 130 }, (_, i) => {
+            const t = now - (129 - i) * 60000, close = 100 + i * 0.03;
+            return [t, close - 0.03, close + 0.2, close - 0.2, close, 10, t + 59999, i >= 125 ? 9000 : 1000];
+        });
+        await liveSetup(page, { kl: sym => sym === 'ETHUSDT' ? rising() : null });
+        await page.evaluate(() => window.openTab('charts', document.getElementById('nav-charts')));
+        await page.waitForTimeout(300);
+        assert.equal(await page.isVisible('#asPanel'), false);
+        await page.click('#chGrid .ch-card[data-sym="ETHUSDT"] [data-assist]');
+        assert.equal(await page.isVisible('#asPanel'), true);
+        assert.match(await page.textContent('#asSignal'), /Сигнал: LONG/);
+        assert.match(await page.textContent('#asPlan'), /Стоп/);
+        assert.equal(await page.isDisabled('#asGo'), false);
+        await page.fill('#as_riskPct', '0.5'); await page.dispatchEvent('#as_riskPct', 'change');
+        const notional = await page.getAttribute('#asGo', 'data-notional');
+        assert.ok(+notional >= 5 && +notional <= 5000, notional);
+        assert.equal(JSON.parse(await page.evaluate(() => localStorage.getItem('okavo_scope_assist_v1'))).riskPct, 0.5);
+        // монета без сигналу: кнопка вимкнена
+        await page.click('#chGrid .ch-card[data-sym="BTCUSDT"] [data-assist]');
+        assert.match(await page.textContent('#asSignal'), /Сигналу немає/);
+        assert.equal(await page.isDisabled('#asGo'), true);
+        await page.click('#chGrid .ch-card[data-sym="ETHUSDT"] [data-assist]');
+        await page.click('#asGo');
+        assert.equal(await page.$eval('#view-trade', e => e.classList.contains('hidden')), false);
+        const ts = await page.evaluate(() => ({ symbol: window.tradeState.symbol, notional: window.tradeState.notional, lev: window.tradeState.lev, hint: window.tradeState.hint }));
+        assert.equal(ts.symbol, 'ETHUSDT'); assert.equal(ts.notional, notional); assert.equal(ts.lev, '3'); assert.match(ts.hint, /LONG/);
+        assert.deepEqual(sent, []);                                                   // на сервер торгівлі нічого не пішло
+    }, browser);
+
     await run('charts: before the feed delivers rows the grid waits instead of erroring', async page => {
         await page.addInitScript(() => { window.WebSocket = class { constructor() {} close() {} }; });
         await page.route('**/fapi/v1/**', r => r.abort());

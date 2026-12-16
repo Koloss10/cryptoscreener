@@ -67,6 +67,7 @@
     <span class="ch-rank">${i + 1}</span>
     <button type="button" class="ch-sym" data-open title="Відкрити в терміналі">${esc(base)}<span class="lv-mu">/USDT</span></button>
     <span class="ch-tfs" role="group" aria-label="Таймфрейм картки">${Object.keys(C.TFS).map(t => `<button type="button" class="ch-mini${t === tf ? ' ch-on' : ''}" data-ctf="${t}">${t}</button>`).join('')}</span>
+    <button type="button" class="ch-bot" data-assist title="Торговий помічник: сигнал і план угоди" aria-label="Торговий помічник">🤖</button>
     <button type="button" class="ch-fav${fav ? ' ch-on' : ''}" data-fav aria-pressed="${fav}" title="${fav ? 'Прибрати з обраного' : 'В обране'}" aria-label="Обране">${fav ? '★' : '☆'}</button>
   </header>
   <dl class="ch-stats"${st.compact ? ' hidden' : ''}>
@@ -201,6 +202,7 @@
             if (e.target.closest('[data-fav]')) { st = C.toggleFav(st, sym); save(); shown = []; render(); return; }
             const t = e.target.closest('[data-ctf]');
             if (t) { cardTf[sym] = t.dataset.ctf; card.querySelectorAll('[data-ctf]').forEach(x => x.classList.toggle('ch-on', x === t)); draw(card); return; }
+            if (e.target.closest('[data-assist]') && window.openAssist) { window.openAssist(sym); return; }
             if (e.target.closest('[data-open]') && window.openFuturesChart) window.openFuturesChart(sym);
         });
 
