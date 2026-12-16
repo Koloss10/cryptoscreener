@@ -190,3 +190,64 @@ test('layout with a volume strip keeps prices above it and scales volume bars to
     assert.equal(L.items[0].vy + L.items[0].vh, 100);
     assert.equal(C.layout(cs, 100, 100, 0).items[0].vh, 0);                       // без смуги — як раніше
 });
+
+test('range filters: empty bounds do nothing, units are millions for volume and percent for funding', () => {
+    const rows = [
+        { symbol: 'AUSDT', vol24: 5e6, chg24: 3, funding: 0.0005 },
+        { symbol: 'BUSDT', vol24: 50e6, chg24: -2, funding: -0.0001 },
+        { symbol: 'CUSDT', vol24: 500e6, chg24: 12, funding: null }
+    ];
+    const pick = filters => C.rankRows(rows, ws({ sort: 'alpha', filters })).map(r => r.symbol);
+    assert.deepEqual(pick([{ key: 'vol24', min: 10, max: null }]), ['BUSDT', 'CUSDT']);
+    assert.deepEqual(pick([{ key: 'vol24', min: 10, max: 100 }]), ['BUSDT']);
+    assert.deepEqual(pick([{ key: 'chg24', min: null, max: 5 }]), ['AUSDT', 'BUSDT']);
+    assert.deepEqual(pick([{ key: 'funding', min: 0.01, max: null }]), ['AUSDT']);           // 0.01 % = 0.0001
+    assert.deepEqual(pick([{ key: 'funding', min: -1, max: 1 }]), ['AUSDT', 'BUSDT']);       // без значення не проходить
+    assert.deepEqual(ws({ filters: [{ key: 'vol24', min: null, max: null }, { key: 'nope', min: 1 }] }).filters, []);
+});
+
+test('several sort rules: coins with the best average place across all rules come first', () => {
+    const rows = [
+        { symbol: 'AUSDT', chg24: 10, vol1h: 1 },    // 1-е за ростом, 3-є за обсягом → 0+2
+        { symbol: 'BUSDT', chg24: 5, vol1h: 5 },     // 2-е і 2-е → 1+1
+        { symbol: 'CUSDT', chg24: 1, vol1h: 9 }      // 3-є і 1-е → 2+0
+    ];
+    assert.deepEqual(C.rankRows(rows, ws({ sorts: ['gain24', 'vol1h'] })).map(r => r.symbol), ['AUSDT', 'BUSDT', 'CUSDT']);
+    rows[1].vol1h = 10;                               // B: 1+0 = 1 — найкраще
+    assert.deepEqual(C.rankRows(rows, ws({ sorts: ['gain24', 'vol1h'] })).map(r => r.symbol)[0], 'BUSDT');
+    // старе одне поле sort стає списком sorts; повтори й невідомі відкидаються
+    assert.deepEqual(ws({ sort: 'vol24' }).sorts, ['vol24']);
+    assert.deepEqual(ws({ sorts: ['natr', 'natr', 'bad', 'spike', 'vol24', 'gain24'] }).sorts, ['natr', 'spike', 'vol24']);
+    assert.equal(ws({ sorts: ['natr', 'spike'] }).sort, 'natr');
+});
+
+test('keepOrder holds the previous order until the next re-sort, new coins go after, dropped coins vanish', () => {
+    const ranked = ['C', 'A', 'D'].map(symbol => ({ symbol }));
+    assert.deepEqual(C.keepOrder(ranked, ['A', 'B', 'C']).map(r => r.symbol), ['A', 'C', 'D']);
+    assert.deepEqual(C.keepOrder(ranked, null).map(r => r.symbol), ['C', 'A', 'D']);
+    assert.equal(ws({ resort: 30 }).resort, 30); assert.equal(ws({ resort: 7 }).resort, 0); assert.equal(ws({ resort: -1 }).resort, -1);
+});
+
+test('formation marks: fresh formations of the chosen type, newest per coin', () => {
+    const now = 10 * 3600e3;
+    const sg = (symbol, type, ago, side = 'long') => ({ symbol, type, side, time: now - ago * 60000 });
+    const list = [sg('AUSDT', 'breakout', 5), sg('AUSDT', 'surge', 2, 'short'), sg('BUSDT', 'retest', 50), sg('CUSDT', 'nope', 1)];
+    const any = C.formationMarks(list, 'any', now);
+    assert.deepEqual([...any.keys()], ['AUSDT']);
+    assert.equal(any.get('AUSDT').type, 'surge');
+    assert.equal(C.formationMarks(list, 'breakout', now).get('AUSDT').type, 'breakout');
+    assert.equal(C.formationMarks(list, 'none', now).size, 0);
+    assert.equal(ws({ formation: 'bounce' }).formation, 'bounce'); assert.equal(ws({ formation: 'x' }).formation, 'none');
+});
+
+test('EMA line and chart options of a workspace', () => {
+    const cs = [1, 2, 3, 4, 5].map(close => ({ close }));
+    const e = C.emaLine(cs, 3);
+    assert.deepEqual(e.slice(0, 2), [null, null]);
+    assert.equal(e[2], 2);
+    assert.equal(e[3], 3); assert.equal(e[4], 4);
+    assert.deepEqual(C.emaLine(cs, 10), [null, null, null, null, null]);
+    assert.deepEqual(ws({ ema: [200, 7, 20] }).ema, [20, 200]);
+    assert.equal(ws({}).dayRange, true); assert.equal(ws({ showVol: false }).showVol, false);
+    assert.equal(ws({ cols: 6, limit: 24 }).limit, 24);
+});

@@ -14,8 +14,35 @@
         natr: { label: 'Волатильність (NATR)', key: 'natr5', dir: 'desc' },
         spike: { label: 'Сплеск обсягу', key: 'spike', dir: 'desc' },
         fundHi: { label: 'Фандинг вгору', key: 'funding', dir: 'desc' },
-        fundLo: { label: 'Фандинг вниз', key: 'funding', dir: 'asc' }
+        fundLo: { label: 'Фандинг вниз', key: 'funding', dir: 'asc' },
+        move5: { label: 'Рух 5хв', key: 'abs5', dir: 'desc' },
+        gain1h: { label: 'Ріст 1г', key: 'chg60', dir: 'desc' },
+        vol5: { label: 'Обсяг 5хв', key: 'vol5', dir: 'desc' },
+        trades: { label: 'Угоди 1г', key: 'trades1h', dir: 'desc' },
+        corrLo: { label: 'Найменша кореляція з BTC', key: 'corrBtc', dir: 'asc' },
+        corrHi: { label: 'Найбільша кореляція з BTC', key: 'corrBtc', dir: 'desc' },
+        alpha: { label: 'За алфавітом', key: 'symbol', dir: 'asc' }
     };
+    const MAX_SORTS = 3;
+    // Як часто пересортовувати сітку, с: 0 — з кожним оновленням (раз на 2 с), -1 — лише кнопкою
+    const RESORTS = [0, 30, 60, 300, -1];
+
+    // Метрики для фільтрів «від–до». unit — скільки «сирих» одиниць в одиниці поля (обсяг у млн $, фандинг у %).
+    const FILTERS = {
+        chg5: { label: 'Зміна 5хв, %', unit: 1 }, chg15: { label: 'Зміна 15хв, %', unit: 1 },
+        chg60: { label: 'Зміна 1г, %', unit: 1 }, chg24: { label: 'Зміна 24г, %', unit: 1 },
+        vol5: { label: 'Обсяг 5хв, млн $', unit: 1e6 }, vol15: { label: 'Обсяг 15хв, млн $', unit: 1e6 },
+        vol1h: { label: 'Обсяг 1г, млн $', unit: 1e6 }, vol24: { label: 'Обсяг 24г, млн $', unit: 1e6 },
+        trades1h: { label: 'Угоди 1г, тис.', unit: 1e3 }, natr5: { label: 'NATR 5m, %', unit: 1 },
+        spike: { label: 'Сплеск обсягу, ×', unit: 1 }, corrBtc: { label: 'Кореляція з BTC (−100…100)', unit: 1 },
+        funding: { label: 'Фандинг, %', unit: 0.01 }
+    };
+    const MAX_FILTERS = 8;
+    // Підсвітка карток, де свіжа формація (вкладка «Формації»): типи — як у formations.js
+    const FORMATIONS = { none: 'Без підсвітки', any: 'Будь-яка формація', breakout: 'Пробій рівня', retest: 'Ретест рівня', surge: 'Сплеск обсягу', bounce: 'Відскок від плотності' };
+    const EMAS = [20, 50, 200];
+    // Готові розміри сітки: колонок × рядків
+    const GRIDS = [[2, 2], [3, 3], [4, 3], [4, 4], [5, 4], [6, 4]];
     // Таймфрейми карток: хвилин у свічці. 1m/5m/15m — з потоку 1m (~8 год історії на монету); давнішу історію
     // для них картка дочитує з REST біржі лише тоді, коли потрібно більше свічок, ніж є в потоці.
     // 1h, 4h і 1d потік не вміщує, тому їх свічки картка завжди бере з REST (HTF, klineUrl, parseKlines).
@@ -88,8 +115,8 @@
             .filter(c => Number.isFinite(c.time) && [c.open, c.high, c.low, c.close].every(v => Number.isFinite(v) && v > 0))
             .sort((a, b) => a.time - b.time);
     }
-    const COLS = [1, 2, 3, 4];
-    const LIMITS = [6, 9, 12, 20, 40];
+    const COLS = [1, 2, 3, 4, 5, 6];
+    const LIMITS = [4, 6, 9, 12, 16, 20, 24, 40];
     const BARS = [50, 60, 100, 200, 500, 1000];     // скільки свічок показує картка без масштабу
     const MAX_SPACES = 8;
 
@@ -97,33 +124,94 @@
 
     function sortValue(row, key) {
         if (key === 'abs15') return num(row.chg15) === null ? null : Math.abs(row.chg15);
+        if (key === 'abs5') return num(row.chg5) === null ? null : Math.abs(row.chg5);
         return num(row[key]);
     }
 
-    // Відбір рядків для сітки: пошук, мінімальний обсяг за годину, мінімальний NATR, лише обране; потім сортування й обмеження.
-    // Монети без значення метрики сортування йдуть у кінець, а не випадають.
-    function pickRows(rows, ws, favs) {
-        const sort = SORTS[ws.sort] || SORTS.gain24;
+    // Фільтр «від–до»: порожня межа не діє; монета без значення метрики не проходить активний фільтр
+    function passFilter(row, f) {
+        const def = FILTERS[f.key];
+        if (!def) return true;
+        const lo = num(f.min), hi = num(f.max);
+        if (lo === null && hi === null) return true;
+        const v = num(row[f.key]);
+        if (v === null) return false;
+        return (lo === null || v >= lo * def.unit) && (hi === null || v <= hi * def.unit);
+    }
+
+    // Порядок за одним правилом: монети без значення — у кінець, рівні — за алфавітом
+    function sortBy(list, sortKey) {
+        const sort = SORTS[sortKey] || SORTS.gain24;
+        const sign = sort.dir === 'asc' ? 1 : -1;
+        return list.slice().sort((a, b) => {
+            if (sort.key === 'symbol') return a.symbol.localeCompare(b.symbol);
+            const av = sortValue(a, sort.key), bv = sortValue(b, sort.key);
+            if (av === null) return bv === null ? a.symbol.localeCompare(b.symbol) : 1;
+            if (bv === null) return -1;
+            return av === bv ? a.symbol.localeCompare(b.symbol) : sign * (av - bv);
+        });
+    }
+
+    // Відбір рядків для сітки: пошук, мінімальний обсяг за годину, мінімальний NATR, фільтри «від–до», лише обране;
+    // потім сортування (кілька правил — за середнім місцем у кожному). Повертає весь відсортований список.
+    function rankRows(rows, ws, favs) {
         const search = String(ws.search || '').trim().toUpperCase();
         const favSet = new Set(favs || []);
         const minVol = num(ws.minVol1h) || 0, minNatr = num(ws.minNatr) || 0;
+        const filters = Array.isArray(ws.filters) ? ws.filters : [];
         const list = (rows || []).filter(r => {
             if (!r || typeof r.symbol !== 'string') return false;
             if (search && !r.symbol.includes(search)) return false;
             if (ws.favOnly && !favSet.has(r.symbol)) return false;
             if (minVol && !(num(r.vol1h) !== null && r.vol1h >= minVol)) return false;
             if (minNatr && !(num(r.natr5) !== null && r.natr5 >= minNatr)) return false;
-            return true;
+            return filters.every(f => passFilter(r, f));
         });
-        const sign = sort.dir === 'asc' ? 1 : -1;
-        list.sort((a, b) => {
-            const av = sortValue(a, sort.key), bv = sortValue(b, sort.key);
-            if (av === null) return bv === null ? a.symbol.localeCompare(b.symbol) : 1;
-            if (bv === null) return -1;
-            return av === bv ? a.symbol.localeCompare(b.symbol) : sign * (av - bv);
-        });
+        const sorts = (Array.isArray(ws.sorts) && ws.sorts.length ? ws.sorts : [ws.sort]).filter(k => SORTS[k]);
+        if (sorts.length <= 1) return sortBy(list, sorts[0] || 'gain24');
+        // кілька правил: місце монети в кожному, середнє місце — менше краще
+        const rank = new Map(list.map(r => [r.symbol, 0]));
+        for (const k of sorts) sortBy(list, k).forEach((r, i) => rank.set(r.symbol, rank.get(r.symbol) + i));
+        return list.slice().sort((a, b) => (rank.get(a.symbol) - rank.get(b.symbol)) || a.symbol.localeCompare(b.symbol));
+    }
+
+    // Порядок «заморожений» до наступного пересортування: монети з попереднього порядку на своїх місцях,
+    // нові — після них у свіжому порядку; монети, що випали з фільтрів, зникають
+    function keepOrder(ranked, frozen) {
+        if (!Array.isArray(frozen) || !frozen.length) return ranked;
+        const pos = new Map(frozen.map((s, i) => [s, i]));
+        const old = ranked.filter(r => pos.has(r.symbol)).sort((a, b) => pos.get(a.symbol) - pos.get(b.symbol));
+        return [...old, ...ranked.filter(r => !pos.has(r.symbol))];
+    }
+
+    function pickRows(rows, ws, favs, frozen) {
         const limit = LIMITS.includes(ws.limit) ? ws.limit : 9;
-        return list.slice(0, limit);
+        return keepOrder(rankRows(rows, ws, favs), frozen).slice(0, limit);
+    }
+
+    // Свіжі формації для підсвітки: монета → тип найсвіжішої формації вибраного типу за останні maxAgeMs
+    function formationMarks(signals, kind, now, maxAgeMs = 30 * 60000) {
+        const out = new Map();
+        if (!kind || kind === 'none' || !Array.isArray(signals)) return out;
+        for (const sg of signals) {
+            if (!sg || typeof sg.symbol !== 'string' || !FORMATIONS[sg.type] || !Number.isFinite(sg.time)) continue;
+            if (kind !== 'any' && sg.type !== kind) continue;
+            if (now - sg.time > maxAgeMs || sg.time > now + 60000) continue;
+            const prev = out.get(sg.symbol);
+            if (!prev || sg.time > prev.time) out.set(sg.symbol, { type: sg.type, side: sg.side, time: sg.time });
+        }
+        return out;
+    }
+
+    // EMA за закриттями; перші period−1 значень — null
+    function emaLine(candles, period) {
+        const out = new Array((candles || []).length).fill(null);
+        if (!candles || candles.length < period) return out;
+        const k = 2 / (period + 1);
+        let e = candles.slice(0, period).reduce((s, c) => s + c.close, 0) / period;
+        out[period - 1] = e;
+        for (let i = period; i < candles.length; i++) { e = candles[i].close * k + e * (1 - k); out[i] = e; }
+        return out;
     }
 
     // Свічки таймфрейму tf з 1-хвилинних (Metrics.aggregate), останні max штук
@@ -177,13 +265,25 @@
     function normalizeSpace(s, i) {
         const o = s && typeof s === 'object' ? s : {};
         const name = String(o.name || '').trim().slice(0, 24) || `Простір ${i + 1}`;
+        // правила сортування: нове поле sorts (до трьох) або старе одне sort
+        const sorts = [...new Set((Array.isArray(o.sorts) ? o.sorts : [o.sort]).filter(k => SORTS[k]))].slice(0, MAX_SORTS);
+        if (!sorts.length) sorts.push('gain24');
         return {
             name,
-            sort: SORTS[o.sort] ? o.sort : 'gain24',
+            sort: sorts[0],
             tf: TFS[o.tf] ? o.tf : '5m',
             cols: COLS.includes(o.cols) ? o.cols : 3,
             limit: LIMITS.includes(o.limit) ? o.limit : 9,
             bars: BARS.includes(o.bars) ? o.bars : 60,
+            sorts,
+            resort: RESORTS.includes(o.resort) ? o.resort : 0,
+            filters: (Array.isArray(o.filters) ? o.filters : [])
+                .filter(f => f && FILTERS[f.key] && (num(f.min) !== null || num(f.max) !== null))
+                .slice(0, MAX_FILTERS).map(f => ({ key: f.key, min: num(f.min), max: num(f.max) })),
+            formation: FORMATIONS[o.formation] ? o.formation : 'none',
+            ema: EMAS.filter(n => Array.isArray(o.ema) && o.ema.includes(n)),
+            dayRange: o.dayRange === undefined ? true : !!o.dayRange,
+            showVol: o.showVol === undefined ? true : !!o.showVol,
             search: String(o.search || '').slice(0, 16),
             minVol1h: Math.max(0, num(o.minVol1h) || 0),
             minNatr: Math.max(0, num(o.minNatr) || 0),
@@ -228,7 +328,8 @@
     }
 
     const api = {
-        SORTS, TFS, HTF, isHtf, klineUrl, parseKlines, mergeCandles, MAX_HISTORY, COLS, LIMITS, BARS, MAX_SPACES, MIN_BARS,
+        SORTS, MAX_SORTS, RESORTS, FILTERS, MAX_FILTERS, FORMATIONS, EMAS, GRIDS, rankRows, keepOrder, passFilter, formationMarks, emaLine,
+        TFS, HTF, isHtf, klineUrl, parseKlines, mergeCandles, MAX_HISTORY, COLS, LIMITS, BARS, MAX_SPACES, MIN_BARS,
         pickRows, candlesFor, layout, priceAtY, indexAtX, clampView, zoomView, panView, sliceView, atOldest,
         normalizeSpace, normalizeState, defaultSpaces, addSpace, removeSpace, toggleFav
     };

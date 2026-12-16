@@ -22,7 +22,7 @@
             .map(t => ({
                 symbol: t.symbol,
                 turnover: +t.turnover24h || 0,
-                ticker: { lastPrice: t.lastPrice, priceChangePercent: t.price24hPcnt === undefined || t.price24hPcnt === '' ? null : String(+t.price24hPcnt * 100), quoteVolume: t.turnover24h },
+                ticker: { lastPrice: t.lastPrice, priceChangePercent: t.price24hPcnt === undefined || t.price24hPcnt === '' ? null : String(+t.price24hPcnt * 100), quoteVolume: t.turnover24h, highPrice: t.highPrice24h, lowPrice: t.lowPrice24h },
                 funding: t.fundingRate === undefined || t.fundingRate === '' ? null : +t.fundingRate
             }))
             .sort((a, b) => b.turnover - a.turnover)
@@ -96,8 +96,10 @@
         }
 
         function getRows() {
-            return symbols.filter(s => candles.has(s))
+            const rows = symbols.filter(s => candles.has(s))
                 .map(s => Metrics.buildRow(s, candles.get(s), tickers.get(s), funding.has(s) ? funding.get(s) : null));
+            const Extras = o.RowExtras || root.RowExtras;     // додаткові метрики (row-extras.js): кореляція з BTC тощо
+            return Extras ? Extras.extendRows(rows, s => candles.get(s), s => tickers.get(s), Metrics.aggregate) : rows;
         }
 
         function start() {

@@ -123,6 +123,7 @@
         load();
         bind();
         window.formationsScan = scan;        // використовується тестами
+        window.formationSignals = () => state.signals.slice();   // підсвітка карток у «Графіках» (лише читання)
         window.renderForm = render;
         setInterval(scan, SCAN_MS);
         render();
