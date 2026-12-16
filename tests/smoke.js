@@ -218,7 +218,8 @@ async function run(name, fn, browser) {
         await page.click('#pfBtn');
         await Promise.all([page.waitForEvent('load'), page.click('#pfReset')]);
         await page.waitForTimeout(400);
-        assert.equal(await page.evaluate(() => localStorage.getItem('okavo_scope_profile_v1')), null);
+        const diag = await page.evaluate(() => JSON.stringify({ seeded: sessionStorage.getItem('seeded'), nav: (performance.getEntriesByType('navigation')[0] || {}).type, url: location.href.replace(/^.*\//, ''), t: Math.round(performance.now()) }));
+        assert.equal(await page.evaluate(() => localStorage.getItem('okavo_scope_profile_v1')), null, diag);
         assert.equal(await page.evaluate(() => localStorage.getItem('zorya3')), 'pilot-bots');     // дані Pilot не чіпаємо
         assert.equal(await page.textContent('#pfAvatar'), '?');
     }, browser);
