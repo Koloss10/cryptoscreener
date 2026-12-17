@@ -11,3 +11,4 @@ cf-worker.js
 wrangler.jsonc
 package.json
 package-lock.json
+.claude
