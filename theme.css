@@ -366,6 +366,26 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
     --ac: #C084FC; --ac2: #F472B6; --up: #34D399; --dn: #FB7185; --warn: #FBBF24; --actx: #1A0F2B;
     --glow1: rgba(192, 132, 252, .10); --glow2: rgba(244, 114, 182, .08);
 }
+:root[data-theme="sunset"] {
+    --bg: #1A0E0A; --pan: #241510; --pan2: #1E120D; --ln: #3A2419; --tx: #F6E9E1; --mu: #B39484;
+    --ac: #FB923C; --ac2: #F43F5E; --up: #4ADE80; --dn: #F87171; --warn: #FACC15; --actx: #1A0C05;
+    --glow1: rgba(251, 146, 60, .10); --glow2: rgba(244, 63, 94, .08);
+}
+:root[data-theme="rose"] {
+    --bg: #1A0B13; --pan: #24101B; --pan2: #1E0D17; --ln: #3B1C2D; --tx: #F8E8F0; --mu: #B48FA3;
+    --ac: #F472B6; --ac2: #C084FC; --up: #34D399; --dn: #FB7185; --warn: #FBBF24; --actx: #1F0814;
+    --glow1: rgba(244, 114, 182, .10); --glow2: rgba(192, 132, 252, .08);
+}
+:root[data-theme="paper"] {
+    --bg: #FAFAF7; --pan: #FFFFFF; --pan2: #F3F3EE; --ln: #E2E2DA; --tx: #1F2328; --mu: #6B6F76;
+    --ac: #374151; --ac2: #2563EB; --up: #16A34A; --dn: #DC2626; --warn: #B45309; --actx: #FFFFFF;
+    --glow1: transparent; --glow2: transparent; color-scheme: light;
+}
+:root[data-theme="matrix"] {
+    --bg: #020803; --pan: #06120A; --pan2: #040D07; --ln: #0F2A17; --tx: #C9F7D6; --mu: #5E9C70;
+    --ac: #22C55E; --ac2: #86EFAC; --up: #22C55E; --dn: #F87171; --warn: #FACC15; --actx: #02140A;
+    --glow1: rgba(34, 197, 94, .08); --glow2: rgba(134, 239, 172, .05);
+}
 /* жорстко білий текст і сірі класи Tailwind-знімка — до кольорів теми (у темних темах виглядає так само) */
 .text-white { color: var(--tx); }
 .text-slate-400, .text-gray-400 { color: var(--mu); }
@@ -375,3 +395,106 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 .pf-theme { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--ln); background: var(--pan2); color: var(--tx); font: 500 13px Inter, sans-serif; cursor: pointer; text-align: left; }
 .pf-theme[aria-pressed="true"] { border-color: var(--ac); box-shadow: 0 0 0 1px var(--ac) inset; }
 .pf-theme-sw { flex: 0 0 auto; width: 18px; height: 18px; border-radius: 999px; border: 1px solid var(--ln); background: linear-gradient(135deg, var(--sw1) 50%, var(--sw2) 50%); }
+
+/* ===== 17.12.2026: розкладка як у Digash — меню «Ще», нижнє меню телефона, панель скринера, шапки карток ===== */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.sc-more { position: relative; flex: 0 0 auto; }
+.sc-more > #navMore { white-space: nowrap; min-height: 36px; padding: 0 12px; border-radius: 8px; font: 600 12px Inter, sans-serif; color: var(--mu); background: transparent; cursor: pointer; border: 0; }
+.sc-more > #navMore.gold-btn { color: var(--actx); background: linear-gradient(135deg, var(--ac), color-mix(in srgb, var(--ac) 70%, var(--ac2))); }
+.sc-more-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 50; min-width: 200px; padding: 6px; display: grid; gap: 2px; }
+.sc-more-menu[hidden] { display: none; }
+.sc-more-menu button, .sheet-list button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; color: var(--tx); font: 500 14px Inter, sans-serif; text-align: left; cursor: pointer; }
+.sc-more-menu button:hover, .sheet-list button:hover, .sc-more-menu button.is-on, .sheet-list button.is-on { background: color-mix(in srgb, var(--ac) 14%, transparent); color: var(--ac); }
+@media (min-width: 640px) { .sc-main { overflow: visible; flex-wrap: wrap; } }
+.m-nav { display: none; }
+.sheet-bg { position: fixed; inset: 0; z-index: 55; background: rgba(0, 0, 0, .45); }
+.sheet-bg[hidden] { display: none; }
+.sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; max-height: 82vh; overflow: auto; padding: 8px 14px calc(16px + env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0; }
+.sheet[hidden] { display: none; }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; min-height: 44px; font-size: 16px; }
+.sheet-list { display: grid; gap: 2px; margin-bottom: 10px; }
+#moreThemes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* панель над сіткою: пошук і кнопки-фільтри */
+.ch-top { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; }
+.ch-find { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px; border: 1px solid var(--ln); border-radius: 12px; background: var(--pan2); color: var(--mu); }
+.ch-find input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--tx); font: 400 14px Inter, sans-serif; outline: none; }
+.ch-ico { flex: 0 0 auto; width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--ln); background: var(--pan2); color: var(--tx); font-size: 15px; cursor: pointer; }
+.ch-ico.ch-on { border-color: var(--ac); background: color-mix(in srgb, var(--ac) 16%, var(--pan2)); color: var(--ac); }
+.ch-count { margin-left: 4px; font-size: 12px; white-space: nowrap; }
+.ch-note { margin: -4px 2px 10px; }
+.ch-sheet-only { display: none; }
+.ch-dock { display: none; }
+.ch-spaces { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+.ch-sp-item { display: inline-flex; align-items: center; gap: 2px; border-radius: 12px; }
+.ch-sp-item.is-on { background: color-mix(in srgb, var(--ac) 10%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ac) 45%, transparent) inset; }
+.ch-sp-sub { display: block; font: 500 10px Inter, sans-serif; opacity: .75; }
+.ch-sp-acts { display: inline-flex; gap: 1px; padding-right: 4px; }
+.ch-sp-act { border: 0; background: transparent; color: var(--mu); min-width: 28px; min-height: 28px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+.ch-sp-act:hover { color: var(--ac); background: color-mix(in srgb, var(--ac) 12%, transparent); }
+.ch-folded #chPanel { display: none; }
+
+/* картка: шапка в один рядок, метрики поверх графіка, бліда легка версія поза екраном */
+#chGrid .ch-card { position: relative; }
+#chGrid .ch-head { flex-wrap: nowrap; gap: 4px; padding: 4px 6px; background: color-mix(in srgb, var(--pan) 85%, transparent); }
+.ch-logo { flex: 0 0 auto; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: hsl(var(--h, 200) 55% 45%); color: #fff; font: 700 10px Inter, sans-serif; }
+#chGrid .ch-sym { padding: 2px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ch-f { color: var(--mu); font: 500 10px Inter, sans-serif; }
+#chGrid .ch-tfs { margin-left: 4px; flex: 0 0 auto; }
+#chGrid .ch-mini { min-height: 24px; padding: 0 5px; }
+.ch-acts { margin-left: auto; display: inline-flex; align-items: center; flex: 0 0 auto; }
+#chGrid .ch-bot, #chGrid .ch-fav, #chGrid .ch-full { min-width: 26px; min-height: 26px; font-size: 13px; }
+#chGrid .ch-fav:not(.ch-on) { opacity: .35; filter: grayscale(1); }
+.ch-body { position: relative; }
+#chGrid .ch-stats { position: absolute; top: 4px; left: 6px; z-index: 2; pointer-events: none; flex-direction: column; gap: 0; padding: 3px 6px; border-radius: 6px; background: color-mix(in srgb, var(--pan2) 75%, transparent); font-size: 10.5px; line-height: 1.45; }
+#chGrid .ch-stats[hidden] { display: none; }
+#chGrid .ch-canvas { height: 230px; }
+.ch-lite { display: none; position: absolute; inset: 0; margin: 0; align-items: center; justify-content: center; gap: 8px; font: 500 13px 'JetBrains Mono', monospace; color: var(--mu); pointer-events: none; }
+#chGrid .ch-card[data-stale] .ch-lite { display: flex; }
+/* компʼютер: шапка картки з'являється при наведенні, якщо не ввімкнено «☰ шапки завжди» */
+@media (min-width: 640px) and (hover: hover) {
+    #chGrid:not(.ch-heads) .ch-card .ch-head { position: absolute; top: 0; left: 0; right: 0; z-index: 3; opacity: 0; transition: opacity .12s; background: var(--pan); }
+    #chGrid:not(.ch-heads) .ch-card:hover .ch-head, #chGrid:not(.ch-heads) .ch-card:focus-within .ch-head { opacity: 1; }
+}
+
+/* сторінки «Оновлення» і «Документація» */
+.up-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.up-list li { padding: 10px 12px; border: 1px solid var(--ln); border-radius: 12px; background: var(--pan2); font-size: 14px; }
+.up-list time { display: block; color: var(--mu); font: 500 12px 'JetBrains Mono', monospace; margin-bottom: 2px; }
+.dc-list { display: grid; gap: 8px; }
+.dc-list details { border: 1px solid var(--ln); border-radius: 12px; background: var(--pan2); padding: 0 12px; }
+.dc-list summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+.dc-list p { margin: 0 0 12px; color: var(--mu); font-size: 14px; line-height: 1.55; }
+
+/* телефон: без верхнього меню; нижнє меню, плаваюча панель простору й таймфрейму, простори — аркушем знизу */
+@media (max-width: 639px) {
+    .sc-nav { display: none; }
+    body { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+    .m-nav { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); background: var(--pan); border-top: 1px solid var(--ln); }
+    .m-nav button { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 52px; border: 0; background: transparent; color: var(--mu); font: 500 11px Inter, sans-serif; cursor: pointer; }
+    .m-nav button span { font-size: 18px; line-height: 1; filter: grayscale(.6); }
+    .m-nav button.is-on { color: var(--ac); }
+    .m-nav button.is-on span { filter: none; }
+    .ch-desk { display: none; }
+    .ch-count { display: none; }
+    #view-charts { padding-bottom: 76px; }
+    #chPanel { display: none; }
+    #view-charts.ch-sheet-open #chPanel { display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; max-height: 82vh; overflow: auto; padding: 8px 14px calc(16px + env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0; background: var(--pan); border-top: 1px solid var(--ln); }
+    .ch-sheet-open .ch-sheet-only { display: flex; }
+    .ch-sheet-open .ch-add .ch-sheet-only { display: inline; }
+    .ch-sheet-open .ch-spaces { flex-direction: column; align-items: stretch; }
+    .ch-sheet-open .ch-sp-item { justify-content: space-between; padding: 2px; }
+    .ch-sheet-open .ch-space { flex: 1; text-align: left; min-height: 52px; }
+    .ch-sheet-open .ch-space.ch-add { width: auto; font-size: 15px; background: var(--ac); color: var(--actx); }
+    .ch-sheet-open .ch-desk-tf { display: none; }
+    .ch-dock { display: flex; align-items: stretch; gap: 8px; position: fixed; left: 8px; right: 8px; bottom: calc(66px + env(safe-area-inset-bottom)); z-index: 45; }
+    #view-charts.hidden .ch-dock { display: none; }
+    .ch-space-btn { flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: 1fr auto; text-align: left; align-items: center; column-gap: 6px; padding: 6px 12px; border: 1px solid var(--ln); border-radius: 14px; background: var(--pan); color: var(--tx); cursor: pointer; box-shadow: 0 8px 24px -12px rgba(0, 0, 0, .6); }
+    .ch-space-btn b { grid-column: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+    .ch-space-btn small { grid-column: 1; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ch-space-btn > span { grid-column: 2; grid-row: 1 / span 2; color: var(--mu); }
+    .ch-dock .ch-group { background: var(--pan); border-radius: 14px; box-shadow: 0 8px 24px -12px rgba(0, 0, 0, .6); align-items: center; }
+    .ch-dock .ch-chip { min-width: 30px; padding: 0 5px; font-size: 11px; }
+    #chGrid .ch-stats { position: static; flex-direction: row; flex-wrap: wrap; gap: 0 10px; border-radius: 0; background: transparent; padding: 4px 8px 0; }
+    #chGrid .ch-canvas { height: 290px; }
+}

@@ -217,6 +217,24 @@
         if (f && f.scrollIntoView) f.scrollIntoView({ block: 'start' });
     };
 
+    // Монети з ваших правил для фільтра 🔔 у «Скринері»: Set монет; 'all', якщо є правило на всі монети; null — не ввійшли
+    window.alertSymbols = async function () {
+        const c = sb();
+        let a = null;
+        try { a = window.scopeAuth ? await window.scopeAuth.status() : null; } catch (e) { a = null; }
+        if (!c || !a || !a.signedIn) return null;
+        const r = await c.from('alert_rules').select('type,scope,active');
+        if (r.error) return null;
+        const out = new Set();
+        for (const row of r.data || []) {
+            if (row.active === false || row.type === 'listing') continue;
+            const sc = row.scope || {};
+            if (sc.mode && sc.mode !== 'list') return 'all';
+            (sc.symbols || []).forEach(x => out.add(x));
+        }
+        return out;
+    };
+
     window.renderServerAlerts = load;
     window.addEventListener('DOMContentLoaded', () => { if ($('saPanel') && R) bind(); });
 })();

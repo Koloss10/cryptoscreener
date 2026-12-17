@@ -34,6 +34,15 @@
         if (redraw) { window.dispatchEvent(new CustomEvent('scope:theme', { detail: prof.theme })); window.dispatchEvent(new Event('resize')); }
     }
     applyTheme(false);
+    function pickTheme(id) {
+        prof = P.normalizeProfile({ ...prof, theme: id }); save();
+        document.querySelectorAll('[data-theme-id]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.themeId === prof.theme)));
+        applyTheme(true);
+    }
+    const themeButtons = () => Object.entries(P.THEMES).map(([k, t]) =>
+        `<button type="button" class="pf-theme" data-theme-id="${k}" aria-pressed="${k === prof.theme}" style="--sw1:${t.sw[0]};--sw2:${t.sw[1]}"><span class="pf-theme-sw" aria-hidden="true"></span>${t.name}</button>`).join('');
+    // Ті самі теми в аркуші «Ще» на телефоні (shell.js викликає перед показом аркуша)
+    window.renderMoreThemes = () => { const el = $('moreThemes'); if (el) el.innerHTML = themeButtons(); };
 
     function paintAvatar() {
         for (const el of [$('pfAvatar'), $('pfMenuAvatar')]) {
@@ -49,8 +58,7 @@
         $('pfColors').innerHTML = P.COLORS.map(c =>
             `<button type="button" class="pf-swatch" data-color="${c}" aria-pressed="${c === prof.color}" aria-label="Колір ${c}"></button>`).join('');
         $('pfStart').innerHTML = Object.entries(P.START_TABS).filter(([k]) => $('nav-' + k)).map(([k, v]) => `<option value="${k}"${k === prof.startTab ? ' selected' : ''}>${v}</option>`).join('');
-        $('pfThemes').innerHTML = Object.entries(P.THEMES).map(([k, t]) =>
-            `<button type="button" class="pf-theme" data-theme-id="${k}" aria-pressed="${k === prof.theme}" style="--sw1:${t.sw[0]};--sw2:${t.sw[1]}"><span class="pf-theme-sw" aria-hidden="true"></span>${t.name}</button>`).join('');
+        $('pfThemes').innerHTML = themeButtons();
         $('pfFavRow').hidden = !$('view-charts');      // обране живе у вкладці «Графіки»
         const n = favCount();
         $('pfFavs').textContent = n ? `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'монета' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? 'монети' : 'монет'}` : 'поки порожньо';
@@ -98,12 +106,8 @@
             $('pfColors').querySelectorAll('[data-color]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
             paintAvatar();
         });
-        $('pfThemes').addEventListener('click', e => {
-            const b = e.target.closest('[data-theme-id]'); if (!b) return;
-            prof = P.normalizeProfile({ ...prof, theme: b.dataset.themeId }); save();
-            $('pfThemes').querySelectorAll('[data-theme-id]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
-            applyTheme(true);
-        });
+        $('pfThemes').addEventListener('click', e => { const b = e.target.closest('[data-theme-id]'); if (b) pickTheme(b.dataset.themeId); });
+        if ($('moreThemes')) $('moreThemes').addEventListener('click', e => { const b = e.target.closest('[data-theme-id]'); if (b) pickTheme(b.dataset.themeId); });
         $('pfStart').addEventListener('change', e => { prof = P.normalizeProfile({ ...prof, startTab: e.target.value }); save(); });
         $('pfGoFavs').addEventListener('click', () => {
             close();

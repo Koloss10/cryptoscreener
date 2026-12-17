@@ -30,6 +30,15 @@ async function mockBinance(page, { slowBtc = false } = {}) {
     });
 }
 
+// Телефон (як у Digash): простори, сортування й «Фільтри і вигляд» — в аркуші знизу; розділи — нижнє меню й аркуш «Ще»
+async function openSpaces(page) { if (!(await page.isVisible('#chPanel'))) await page.click('#chSpaceBtn'); }
+async function closeSpaces(page) { if (await page.isVisible('#chPanelClose')) await page.click('#chPanelClose'); }
+async function goTab(page, id) {
+    if (await page.isVisible(`#mNav [data-tab="${id}"]`)) { await page.click(`#mNav [data-tab="${id}"]`); return; }
+    await page.click('#mNav [data-more]');
+    await page.click(`#moreSheet [data-tab="${id}"]`);
+}
+
 async function run(name, fn, browser) {
     if (process.env.ONLY && !name.includes(process.env.ONLY)) return;   // ONLY=trade node tests/smoke.js — лише потрібні тести
     const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
@@ -152,11 +161,19 @@ async function run(name, fn, browser) {
         assert.equal(await page.locator('#chSpaces .ch-space:not(.ch-add)').count(), 3);
         assert.match(await page.textContent('#chCount'), /3 з 3 монет/);
         // сплеск обсягу: ETH має ×9 за останні 5 хв
+        await openSpaces(page);
         await page.selectOption('#chSort', 'spike');
         assert.equal((await syms())[0], 'ETHUSDT');
-        assert.match(await page.textContent('#chGrid .ch-card[data-sym="ETHUSDT"] [data-m="spike"]'), /×9\.0/);
         await page.selectOption('#chSort', 'vol24');
         assert.deepEqual(await syms(), ['BTCUSDT', 'ETHUSDT', '1000PEPEUSDT']);
+        await closeSpaces(page);
+        // шапка картки в один рядок: тикер з .F, метрики за 24 год на графіку, внизу — простір і таймфрейм
+        assert.match(await page.textContent('#chGrid .ch-card[data-sym="ETHUSDT"] .ch-sym'), /^ETH\.F$/);
+        assert.match(await page.textContent('#chGrid .ch-card[data-sym="ETHUSDT"] [data-m="vol24"]'), /\$/);
+        assert.equal(await page.textContent('#chSpaceName'), 'Ріст');
+        assert.equal(await page.isVisible('#chDock'), true);
+        assert.equal(await page.isVisible('#mNav'), true);
+        assert.equal(await page.isVisible('.sc-nav'), false);
         // на полотні намальовано свічки (непрозорі пікселі)
         const painted = await page.$eval('#chGrid .ch-card canvas', cv => {
             const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
@@ -168,17 +185,27 @@ async function run(name, fn, browser) {
         assert.equal(await page.$eval('#chGrid .ch-card[data-sym="BTCUSDT"] [data-ctf="15m"]', b => b.classList.contains('ch-on')), true);
         // обране й фільтр «Лише обране» (у згорнутому блоці «Фільтри і вигляд»)
         await page.click('#chGrid .ch-card[data-sym="1000PEPEUSDT"] [data-fav]');
-        assert.equal(await page.isVisible('#chFavOnly'), false);
-        await page.click('#chMore summary');
-        await page.check('#chFavOnly');
+        await page.click('#chFavOnly');
+        assert.equal(await page.getAttribute('#chFavOnly', 'aria-pressed'), 'true');
         assert.deepEqual(await syms(), ['1000PEPEUSDT']);
-        await page.uncheck('#chFavOnly');
+        await page.click('#chFavOnly');
+        assert.equal((await syms()).length, 3);
+        // 🔔 без входу: підказка, сітка не порожня
+        await page.click('#chAlertsOnly');
+        await page.waitForTimeout(200);
+        assert.match(await page.textContent('#chFilterNote'), /входу/);
+        assert.equal((await syms()).length, 3);
+        await page.click('#chAlertsOnly');
+        assert.equal(await page.isVisible('#chFilterNote'), false);
         // новий простір — копія поточного, зберігається між перезавантаженнями
+        await openSpaces(page);
         await page.click('#chSpaces [data-space-add]');                          // відкривається майстер простору
         assert.equal(await page.isVisible('#chWiz'), true);
         await page.click('#wzSave');
         assert.equal(await page.locator('#chSpaces .ch-space:not(.ch-add)').count(), 4);
         assert.equal(await page.inputValue('#chSort'), 'vol24');
+        await openSpaces(page);
+        await page.click('#chMore summary');
         await page.fill('#chName', 'Мій набір'); await page.dispatchEvent('#chName', 'change');
         assert.match(await page.textContent('#chSpaces .ch-on'), /Мій набір/);
         const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('okavo_scope_charts_v1')));
@@ -189,6 +216,7 @@ async function run(name, fn, browser) {
         // на телефоні сторінка не прокручується вбік
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
         // назва монети відкриває великий графік у «Монетах»
+        await closeSpaces(page);
         await page.click('#chGrid .ch-card[data-sym="ETHUSDT"] [data-open]');
         assert.equal(await page.$eval('#view-coins', e => e.classList.contains('hidden')), false);
     }, browser);
@@ -252,6 +280,7 @@ async function run(name, fn, browser) {
         assert.equal(await cards(), 9);                                         // телефон: 9 карток за замовчуванням (з 17.12.2026)
         assert.match(await page.textContent('#chCount'), /9 з 12 монет · телефон/);
         assert.equal(await page.inputValue('#chLimit'), '9');
+        await openSpaces(page);
         await page.click('#chMore summary');
         await page.selectOption('#chLimit', '4');
         assert.equal(await cards(), 4);
@@ -300,7 +329,10 @@ async function run(name, fn, browser) {
         });
         assert.ok(painted > 200, 'canvas painted: ' + painted);
         // простір цілком на 4h
-        await page.click('#chTf [data-tf="4h"]');
+        // на телефоні таймфрейм простору — у панелі знизу; 4h і 1d — за кнопкою «⋯»
+        await page.click('#chDockTf [data-dock-more]');
+        await page.click('#chDockTf [data-tf="4h"]');
+        assert.equal(await page.$eval('#chDockTf [data-tf="4h"]', b => b.getAttribute('aria-pressed')), 'true');
         assert.equal(await page.$eval('#chTf [data-tf="4h"]', b => b.getAttribute('aria-pressed')), 'true');
     }, browser);
 
@@ -333,6 +365,7 @@ async function run(name, fn, browser) {
         assert.equal(end2, 0);
         assert.equal(bars2, Math.min(60, total));
         // кількість свічок на картці — налаштування простору
+        await openSpaces(page);
         await page.click('#chMore summary');
         await page.selectOption('#chBars', '100');
         assert.equal((await page.evaluate(() => JSON.parse(localStorage.getItem('okavo_scope_charts_v1')))).spaces[0].bars, 100);
@@ -350,6 +383,7 @@ async function run(name, fn, browser) {
         await page.evaluate(() => window.openTab('charts', document.getElementById('nav-charts')));
         await page.waitForTimeout(300);
         const syms = () => page.$$eval('#chGrid .ch-card', cs => cs.map(c => c.dataset.sym));
+        await openSpaces(page);
         await page.click('#chEdit');
         assert.equal(await page.isVisible('#chWiz'), true);
         // 1. назва й сітка 2×2
@@ -495,7 +529,7 @@ async function run(name, fn, browser) {
             status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
             body: status === 200 ? JSON.stringify(depthFixture(wallQty)) : '{}'
         }));
-        await page.click('#nav-dens');
+        await goTab(page, 'dens');
         for (let i = 0; i < 3; i++) await page.evaluate(() => window.densFeed.pollOnce());   // по колу: BTC, ETH, 1000PEPE
     }
 
@@ -579,13 +613,49 @@ async function run(name, fn, browser) {
         assert.ok(Number(await page.inputValue('#sa_price')) > 0);
     }, browser);
 
+    await run('screener like Digash: phone sheets and bottom menu, desktop «Ще» menu, header toggle, updates and docs pages', async page => {
+        await liveSetup(page);
+        await page.waitForTimeout(300);
+        // телефон: аркуш просторів відкривається кнопкою з назвою й закривається вибором простору
+        await page.click('#chSpaceBtn');
+        assert.equal(await page.isVisible('#chPanel'), true);
+        await page.click('#chSpaces [data-space="1"]');
+        assert.equal(await page.isVisible('#chPanel'), false);
+        assert.equal(await page.textContent('#chSpaceName'), 'Обсяг');
+        // «Ще» на телефоні: розділ і теми
+        await page.click('#mNav [data-more]');
+        assert.equal(await page.locator('#moreThemes [data-theme-id]').count(), 12);
+        await page.click('#moreSheet [data-tab="updates"]');
+        assert.equal(await page.isVisible('#view-updates'), true);
+        assert.equal(await page.isVisible('#moreSheet'), false);
+        assert.equal(await page.getAttribute('#mNav [data-more]', 'class'), 'is-on');
+        // компʼютер: верхнє меню з «Ще», без нижнього меню й панелі знизу
+        await page.setViewportSize({ width: 1280, height: 800 }); await page.waitForTimeout(200);
+        assert.equal(await page.isVisible('#mNav'), false);
+        await page.click('#navMore');
+        await page.click('#navMoreMenu [data-tab="docs"]');
+        assert.equal(await page.isVisible('#view-docs'), true);
+        assert.equal(await page.$eval('#navMore', b => b.classList.contains('gold-btn')), true);
+        await page.click('#nav-charts');
+        assert.equal(await page.isVisible('#chDock'), false);
+        assert.equal(await page.isVisible('#chSpaces'), true);
+        await page.click('#chHeads');
+        assert.equal(await page.$eval('#chGrid', g => g.classList.contains('ch-heads')), true);
+        await page.click('#chSync');
+        assert.equal((await page.evaluate(() => JSON.parse(localStorage.getItem('okavo_scope_charts_v1')))).sync, true);
+        await page.click('#chFold');
+        assert.equal(await page.isVisible('#chSpaces'), false);
+        await page.click('#chFold');
+        assert.equal(await page.isVisible('#chSpaces'), true);
+    }, browser);
+
     await run('themes: the profile menu switches the palette, keeps it after reload and recolours the browser bar', async page => {
         await page.route('**/api/v3/**', r => r.abort());
         await page.goto(PAGE); await page.waitForTimeout(300);
         const bg = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim());
         assert.equal(await bg(), '#0B0D12');
         await page.click('#pfBtn');
-        assert.equal(await page.locator('#pfThemes [data-theme-id]').count(), 8);
+        assert.equal(await page.locator('#pfThemes [data-theme-id]').count(), 12);
         await page.click('#pfThemes [data-theme-id="light"]');
         assert.equal(await page.getAttribute('html', 'data-theme'), 'light');
         assert.equal(await bg(), '#F5F7FB');
@@ -617,7 +687,7 @@ async function run(name, fn, browser) {
         });
         assert.ok(painted > 500, 'map painted: ' + painted);
         await page.reload(); await page.waitForTimeout(300);
-        await page.click('#nav-dens');
+        await goTab(page, 'dens');
         assert.equal(await page.isVisible('#dsMapWrap'), true);
         // у сітці «Графіків» плотності й рівні малюються без помилок (run() перевіряє pageerror)
         await page.evaluate(() => window.openTab('charts', document.getElementById('nav-charts')));
@@ -647,7 +717,7 @@ async function run(name, fn, browser) {
         await page.goto(PAGE + '#dens'); await page.waitForTimeout(500);
         assert.equal(await page.$eval('#view-dens', e => e.classList.contains('hidden')), false);
         assert.equal(await page.$eval('#view-charts', e => e.classList.contains('hidden')), true);
-        await page.click('#nav-alerts');
+        await goTab(page, 'alerts');
         assert.match(await page.evaluate(() => location.hash), /#alerts/);
         // старі посилання на прибрані вкладки ведуть на «Скринер»
         await page.goto(PAGE + '?old#terminal'); await page.waitForTimeout(300);
@@ -671,7 +741,7 @@ async function run(name, fn, browser) {
         const now = nowMin();
         await liveSetup(page, { kl: breakoutKlines(now) });
         await page.evaluate(() => window.formationsScan());
-        await page.click('#nav-form');
+        await goTab(page, 'form');
         await page.selectOption('#fmType', 'breakout');
         const row = await page.$eval('#fmBody tr[data-sym="BTCUSDT"]', tr => tr.textContent.replace(/\s+/g, ' '));
         assert.match(row, /Пробій рівня · 1m/);
@@ -697,7 +767,7 @@ async function run(name, fn, browser) {
             ws.onmessage({ data: b });                                                    // нова хвилина → попередня стала закритою
             window.formationsScan();
         }, [klineMsg(now, 101, 103.6, 100.9, 103.4, 900), klineMsg(now + 60000, 103.4, 103.5, 103.2, 103.3, 400)]);
-        await page.click('#nav-form');
+        await goTab(page, 'form');
         assert.match(await page.$eval('#fmBody tr[data-sym="BTCUSDT"]', tr => tr.textContent), /✅ \+2\.0R/);
         assert.match(await page.textContent('#fmStats'), /Пробій рівня\s*1\s*·\s*100%\s*·\s*\+2\.0R/);
         await page.reload(); await page.waitForTimeout(400);
@@ -718,7 +788,7 @@ async function run(name, fn, browser) {
         const now = nowMin();
         await liveSetup(page, { kl: breakoutKlines(now) });
         await page.evaluate(() => window.formationsScan());
-        await page.click('#nav-form');
+        await goTab(page, 'form');
         await page.selectOption('#fmType', 'surge');
         assert.equal((await page.$$('#fmBody tr[data-sym]')).length, 0);
         await page.selectOption('#fmType', 'breakout');
@@ -961,7 +1031,7 @@ async function run(name, fn, browser) {
         await page.fill('#psFrom', '00:00'); await page.fill('#psTo', '23:59');
         await page.click('#psSave');
         assert.match(await page.textContent('#psCount'), /2 з 10/);
-        await page.click('#nav-charts');
+        await goTab(page, 'charts');
         await page.evaluate(() => window.psychTick());
         await page.waitForFunction(() => !document.getElementById('psToast').hidden);
         assert.match(await page.textContent('#psToastText'), /Пауза після двох стопів|Стоп ставлю/);

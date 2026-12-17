@@ -17,7 +17,11 @@
         forest:   { name: 'Ліс',      tone: 'dark',  bg: '#08120C', sw: ['#0F1D14', '#4ADE80'] },
         graphite: { name: 'Графіт',   tone: 'dark',  bg: '#121212', sw: ['#1B1B1D', '#E5E7EB'] },
         sand:     { name: 'Пісок',    tone: 'light', bg: '#F7F3EA', sw: ['#FFFDF8', '#B45309'] },
-        amethyst: { name: 'Аметист',  tone: 'dark',  bg: '#100B1A', sw: ['#181127', '#C084FC'] }
+        amethyst: { name: 'Аметист',  tone: 'dark',  bg: '#100B1A', sw: ['#181127', '#C084FC'] },
+        sunset:   { name: 'Захід',    tone: 'dark',  bg: '#1A0E0A', sw: ['#241510', '#FB923C'] },
+        rose:     { name: 'Рожева',   tone: 'dark',  bg: '#1A0B13', sw: ['#24101B', '#F472B6'] },
+        paper:    { name: 'Папір',    tone: 'light', bg: '#FAFAF7', sw: ['#FFFFFF', '#374151'] },
+        matrix:   { name: 'Матриця',  tone: 'dark',  bg: '#020803', sw: ['#06120A', '#22C55E'] }
     };
     const DEFAULT_TAB = 'charts';   // з 16.12.2026 Scope відкривається сіткою графіків (як скрінери графіків); раніше — «Скринер»
 
