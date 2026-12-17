@@ -48,6 +48,17 @@ test('cleanBreadcrumb: відкидає консоль і введення, ре
         { category: 'xhr', data: { url: 'https://a/b' } });
 });
 
+test('initOptions: IP, cookie, заголовки, тіла запитів і параметри адрес не збираються', () => {
+    const o = S.initOptions('https://k@x.ingest.de.sentry.io/1');
+    assert.equal(o.dsn, 'https://k@x.ingest.de.sentry.io/1');
+    assert.equal(o.tracesSampleRate, 0);
+    assert.deepEqual(o.dataCollection, {
+        userInfo: false, cookies: false, httpHeaders: false, httpBodies: [], urlQueryParams: false, stackFrameVariables: false
+    });
+    assert.equal(o.beforeSend({ user: { email: 'a@b.com' } }).user, undefined);
+    assert.equal(o.beforeBreadcrumb({ category: 'console' }), null);
+});
+
 test('shouldStart: працює лише на опублікованому сайті', () => {
     assert.equal(S.shouldStart('koloss10.github.io'), true);
     assert.equal(S.shouldStart('localhost'), false);

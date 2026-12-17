@@ -66,7 +66,28 @@
         return hostname === HOST;
     }
 
-    const api = { scrubUrl, scrubText, cleanBreadcrumb, cleanEvent, shouldStart };
+    // Налаштування Sentry.init. У @sentry/browser 11 `sendDefaultPii` більше не діє, а `dataCollection`
+    // за замовчуванням збирає все, зокрема IP (infer_ip: auto). Тому кожну категорію вимикаємо явно.
+    function initOptions(dsn) {
+        return {
+            dsn,
+            environment: 'production',
+            tracesSampleRate: 0,
+            maxBreadcrumbs: 30,
+            dataCollection: {
+                userInfo: false,
+                cookies: false,
+                httpHeaders: false,
+                httpBodies: [],
+                urlQueryParams: false,
+                stackFrameVariables: false
+            },
+            beforeBreadcrumb: b => cleanBreadcrumb(b),
+            beforeSend: ev => cleanEvent(ev)
+        };
+    }
+
+    const api = { scrubUrl, scrubText, cleanBreadcrumb, cleanEvent, shouldStart, initOptions };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.SentryClean = api;
 })(typeof window !== 'undefined' ? window : globalThis);
