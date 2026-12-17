@@ -286,7 +286,7 @@
             const pre = state.hint ? `<p class="lv-note">Сигнал: <b>${esc(state.hint)}</b> — це лише підказка, ордер не надсилається автоматично.</p>` : '';
             html += `<div class="lv-row"><button type="button" class="lv-btn" data-act="check">Баланс і перевірка ключа</button><button type="button" class="lv-btn" data-act="positions">Позиції</button></div>`;
             if (state.balance) html += `<p class="lv-note">Гаманець: <b>${n2(state.balance.wallet)}</b> USDT · доступно: <b>${n2(state.balance.available)}</b> · нереалізований PnL: <b>${n2(state.balance.unrealized)}</b></p>`;
-            if (state.symbol === undefined) state.symbol = window.app ? window.app.sym : 'BTCUSDT';      // лише початкове значення
+            if (state.symbol === undefined) state.symbol = 'BTCUSDT';      // лише початкове значення
             html += `${pre}<div class="lv-filters"><label>Пара<input id="trSym" list="trSyms" value="${esc(state.symbol)}" autocomplete="off" spellcheck="false"></label>`
                 + `<datalist id="trSyms">${symbols.map(s => `<option value="${esc(s)}"></option>`).join('')}</datalist>`
                 + `<label>Сума, USDT (з плечем)<input id="trNotional" type="number" min="${TC.LIMITS.minNotional}" max="${TC.LIMITS.maxNotional}" step="10" inputmode="decimal" value="${esc(state.notional)}"></label>`

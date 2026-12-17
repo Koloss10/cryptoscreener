@@ -6,7 +6,8 @@
 
     const COLORS = ['pink', 'cyan', 'violet', 'green', 'amber', 'slate'];
     // Вкладки, які можна зробити стартовими (ідентифікатори view-*); підпис — для списку в меню
-    const START_TABS = { charts: 'Графіки', coins: 'Монети', live: 'Скринер', dens: 'Плотності', form: 'Формації', sig: 'Сигнали', cmp: 'Порівняння', terminal: 'Термінал' };
+    // З 17.12.2026 у Scope лише розділи, як у Digash; старі «Скринер»-таблиця, «Сигнали» й «Термінал» прибрані
+    const START_TABS = { charts: 'Скринер', coins: 'Монети', dens: 'Плотності', alerts: 'Алерти', listings: 'Лістинги', form: 'Формації', cons: 'Конструктор', cmp: 'Арбітраж', psych: 'Психологія', sim: 'Симулятор' };
     const DEFAULT_TAB = 'charts';   // з 16.12.2026 Scope відкривається сіткою графіків (як скрінери графіків); раніше — «Скринер»
 
     // v: 2 — профіль після зміни стартової вкладки за замовчуванням. У старих профілях (без v) «Скринер» стояв лише як
@@ -15,7 +16,6 @@
         const o = raw && typeof raw === 'object' ? raw : {};
         const name = String(o.name || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 32);
         let startTab = Object.prototype.hasOwnProperty.call(START_TABS, o.startTab) ? o.startTab : DEFAULT_TAB;
-        if (o.v !== 2 && startTab === 'live') startTab = DEFAULT_TAB;
         return {
             name,
             color: COLORS.includes(o.color) ? o.color : COLORS[0],

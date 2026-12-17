@@ -104,7 +104,7 @@
         return `<article class="ch-card" data-sym="${esc(r.symbol)}">
   <header class="ch-head">
     <span class="ch-rank">${i + 1}</span>
-    <button type="button" class="ch-sym" data-open title="Відкрити в терміналі">${esc(base)}<span class="lv-mu">/USDT</span></button>
+    <button type="button" class="ch-sym" data-open title="Відкрити на великому графіку">${esc(base)}<span class="lv-mu">/USDT</span></button>
     <span class="ch-tfs" role="group" aria-label="Таймфрейм картки">${Object.keys(C.TFS).map(t => `<button type="button" class="ch-mini${t === tf ? ' ch-on' : ''}" data-ctf="${t}">${t}</button>`).join('')}</span>
     <button type="button" class="ch-bot" data-assist title="Торговий помічник: сигнал і план угоди" aria-label="Торговий помічник">🤖</button>
     <span class="ch-badge" data-badge hidden></span>

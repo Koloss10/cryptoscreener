@@ -101,8 +101,7 @@
         $('pfMenu').addEventListener('click', e => {
             const b = e.target.closest('[data-go]'); if (!b) return;
             close();
-            const nav = $('nav-' + b.dataset.go);
-            if (nav && window.openTab) window.openTab(b.dataset.go, nav);
+            if (window.openTab) window.openTab(b.dataset.go);     // торгівля й бот — поза верхнім меню, лише з профілю
         });
         $('pfSignOut').addEventListener('click', async () => {
             if (!window.scopeAuth) return;

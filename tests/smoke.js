@@ -45,131 +45,6 @@ async function run(name, fn, browser) {
 (async () => {
     const browser = await chromium.launch();
 
-    await run('offline: demo badge shown, backtest renders', async page => {
-        await page.route('**/api/v3/**', r => r.abort());
-        await page.goto(PAGE); await page.waitForTimeout(1200);
-        assert.equal(await page.$eval('#demoBadge', e => e.classList.contains('hidden')), false);
-        assert.match(await page.textContent('#demoBadge'), /ДЕМО/);
-        await page.evaluate(() => window.openTab('backtest', document.getElementById('nav-backtest')));
-        await page.waitForTimeout(400);
-        assert.ok((await page.$$('#btLog > div')).length > 0);
-    }, browser);
-
-    await run('live: demo badge hidden, 1000 candles', async page => {
-        await mockBinance(page);
-        await page.goto(PAGE); await page.waitForTimeout(1200);
-        assert.equal(await page.$eval('#demoBadge', e => e.classList.contains('hidden')), true);
-        assert.equal(await page.evaluate(() => app.candles.length), 1000);
-    }, browser);
-
-    await run('race: stale response for old symbol is discarded', async page => {
-        await mockBinance(page, { slowBtc: true });
-        await page.goto(PAGE); await page.waitForTimeout(200);
-        await page.evaluate(() => window.changeSymbol('ETHUSDT'));
-        await page.waitForTimeout(1800);
-        assert.match(await page.textContent('#topPrice'), /2,9|3,0/);   // ~$3000, не $80000
-    }, browser);
-
-    await run('coin select lists all COINS and follows screener choice', async page => {
-        await mockBinance(page);
-        await page.goto(PAGE); await page.waitForTimeout(500);
-        assert.equal((await page.$$('#coinSelect option')).length, await page.evaluate(() => COINS.length));
-        await page.evaluate(() => window.changeSymbol('NEARUSDT'));
-        assert.equal(await page.inputValue('#coinSelect'), 'NEARUSDT');
-    }, browser);
-
-    await run('telegram: HTTP 401 is reported as failure', async page => {
-        await mockBinance(page);
-        await page.route('https://api.telegram.org/**', r => r.fulfill({ status: 401, contentType: 'application/json',
-            headers: { 'access-control-allow-origin': '*' }, body: '{"ok":false,"description":"Unauthorized"}' }));
-        await page.goto(PAGE);
-        await page.evaluate(() => window.openTab('alerts', document.getElementById('nav-alerts')));
-        await page.fill('#tgTok', 'x'); await page.fill('#tgCid', '1');
-        await page.evaluate(() => window.sendTgTest()); await page.waitForTimeout(400);
-        assert.match(await page.textContent('#tgStatus'), /Unauthorized/);
-    }, browser);
-
-    await run('refresh tick does not duplicate an in-flight request', async page => {
-        let klineCalls = 0;
-        // графік іде спершу у ф'ючерси: рахуємо перший запит ланцюжка (1h-свічки), решта хостів і потік скрінера — обрив
-        await page.route('**/fapi/v1/klines**', async route => {
-            if (new URL(route.request().url()).searchParams.get('interval') === '1h') klineCalls++;
-            await new Promise(r => setTimeout(r, 500));
-            await route.abort();
-        });
-        await page.route('**/api/v3/**', r => r.abort());
-        await page.route('**/fapi/v1/ticker/**', r => r.abort());
-        await page.goto(PAGE); await page.waitForTimeout(100);
-        assert.equal(klineCalls, 1);
-        await page.evaluate(() => { window.loadMainData(); window.loadMainData(); });
-        await page.waitForTimeout(100);
-        assert.equal(klineCalls, 1);   // обидва виклики пропущено: запит для цієї пари вже летить
-    }, browser);
-
-    await run('screener: real analysis from klines (breakout + RSI), no heuristic text', async page => {
-        await page.route('**/api/v3/**', async route => {
-            const u = new URL(route.request().url());
-            const sym = u.searchParams.get('symbol');
-            let body;
-            if (u.pathname.endsWith('/ticker/24hr') && !sym) body = [{ symbol: 'BTCUSDT', lastPrice: '110', priceChangePercent: '0.1', quoteVolume: '5e8' }];
-            else if (u.pathname.endsWith('/klines')) {
-                // 100 плоских свічок і різкий пробій вгору; остання (незакрита) свічка відкидається
-                body = Array.from({ length: 101 }, (_, i) => i < 99 ? [i, 100, 101, 99, 100, 1] : i === 99 ? [i, 102, 112, 102, 110, 1] : [i, 110, 111, 109, 110, 1]);
-            } else body = [];
-            await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
-        });
-        await page.goto(PAGE); await page.waitForTimeout(300);
-        await page.evaluate(() => window.openTab('screener', document.getElementById('nav-screener')));
-        await page.waitForTimeout(800);
-        const row = await page.$eval('#scrBody tr', tr => tr.textContent.replace(/\s+/g, ' '));
-        assert.match(row, /BTCUSDT/);
-        assert.match(row, /Пробій 20-св\. макс\./);
-        assert.match(row, /RSI \d+/);
-        assert.match(row, /Bull FVG/);
-    }, browser);
-
-
-    await run('screener rescans when timeframe changes and shows it in the header', async page => {
-        const intervals = [];
-        await page.route('**/api/v3/**', async route => {
-            const u = new URL(route.request().url());
-            const sym = u.searchParams.get('symbol');
-            if (u.pathname.endsWith('/klines') && sym === 'BTCUSDT') intervals.push(u.searchParams.get('interval'));
-            const body = u.pathname.endsWith('/klines') ? klines(sym, +u.searchParams.get('limit'))
-                : sym ? { priceChangePercent: '1', quoteVolume: '1e8' } : [{ symbol: 'BTCUSDT', lastPrice: '1', priceChangePercent: '1', quoteVolume: '1e8' }];
-            await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
-        });
-        await page.goto(PAGE); await page.waitForTimeout(300);
-        await page.evaluate(() => window.openTab('screener', document.getElementById('nav-screener')));
-        await page.waitForTimeout(600);
-        assert.match(await page.textContent('#scrTfBadge'), /1H/);
-        await page.evaluate(() => window.changeTF('4h', '240', document.querySelectorAll('.tf-b')[2]));
-        await page.waitForTimeout(800);
-        assert.match(await page.textContent('#scrTfBadge'), /4H/);
-        assert.ok(intervals.includes('4h'));
-    }, browser);
-
-    await run('screener offline: demo row and 20 analysed rows', async page => {
-        await page.route('**/api/v3/**', r => r.abort());
-        await page.goto(PAGE); await page.waitForTimeout(300);
-        await page.evaluate(() => window.openTab('screener', document.getElementById('nav-screener')));
-        await page.waitForTimeout(800);
-        assert.equal((await page.$$('#scrBody tr')).length, 21);   // 20 монет + рядок «ДЕМО»
-        assert.match(await page.textContent('#scrBody'), /ДЕМО-ДАНІ/);
-    }, browser);
-
-    await run('short but real kline history is not shown as demo data', async page => {
-        await page.route('**/api/v3/**', async route => {
-            const u = new URL(route.request().url());
-            const body = u.pathname.endsWith('/klines') ? klines('BTCUSDT', 12) : u.searchParams.get('symbol') ? { priceChangePercent: '1', quoteVolume: '1e8' } : [];
-            await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
-        });
-        await page.goto(PAGE); await page.waitForTimeout(1000);
-        assert.equal(await page.evaluate(() => app.dataState), 'live');
-        assert.equal(await page.evaluate(() => app.candles.length), 12);
-    }, browser);
-
-
     // --- меню профілю: імʼя й вигляд на цьому пристрої, власний акаунт Scope (окремий від Pilot) ---
     await run('profile menu: opens from the avatar, saves name, colour and start tab on this device, shows a guest account', async page => {
         await mockBinance(page);
@@ -264,11 +139,11 @@ async function run(name, fn, browser) {
             ws.onmessage({ data: JSON.stringify({ stream: '!markPrice@arr@1s', data: [] }) });
             window.liveFeed.tick();
         });
-        await page.evaluate(() => window.openTab('live', document.getElementById('nav-live')));   // за замовчуванням відкриті «Графіки»
+        await page.evaluate(() => window.openTab('charts', document.getElementById('nav-charts')));   // за замовчуванням відкриті «Графіки»
     }
 
     // --- вкладка «Графіки»: сітка міні-графіків з того самого потоку ---
-    await run('charts: grid of mini charts sorted by workspace rule, favourites, workspaces, open in terminal', async page => {
+    await run('charts: grid of mini charts sorted by workspace rule, favourites, workspaces, opens the big chart', async page => {
         await liveSetup(page);
         await page.evaluate(() => window.openTab('charts', document.getElementById('nav-charts')));
         await page.waitForTimeout(300);
@@ -313,9 +188,9 @@ async function run(name, fn, browser) {
         assert.equal(await page.isVisible('#chGrid .ch-card .ch-stats'), false);
         // на телефоні сторінка не прокручується вбік
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
-        // назва монети відкриває термінал
+        // назва монети відкриває великий графік у «Монетах»
         await page.click('#chGrid .ch-card[data-sym="ETHUSDT"] [data-open]');
-        assert.equal(await page.$eval('#view-terminal', e => e.classList.contains('hidden')), false);
+        assert.equal(await page.$eval('#view-coins', e => e.classList.contains('hidden')), false);
     }, browser);
 
     await run('charts assistant: signal and risk plan for a coin, fills the trade form without sending anything', async page => {
@@ -579,11 +454,8 @@ async function run(name, fn, browser) {
         await page.goto(PAGE); await page.waitForTimeout(900);
         assert.equal(await page.locator('#chGrid .ch-card').count(), 2);
         assert.match(await page.textContent('#chCount'), /Bybit/);
-        await page.evaluate(() => window.openTab('live', document.getElementById('nav-live')));
-        assert.match(await page.textContent('#lvTitle'), /Bybit/);
-        assert.match(await page.textContent('#lvDetail'), /Binance Futures не відповідає.*Bybit/);
-        assert.equal(await page.locator('#lvBody tr[data-sym]').count(), 2);
-        assert.match(await page.$eval('#lvBody tr[data-sym="BTCUSDT"]', tr => tr.textContent), /\+2\.00%/);
+        assert.equal(await page.textContent('#topPrice'), '$100.000');                    // ціна BTC у шапці — з Bybit
+        assert.equal(await page.textContent('#topChange'), '+2.00%');
     }, browser);
 
     // --- джерело OKX у скринері: знімок із гілки data (підроблений) ---
@@ -608,178 +480,6 @@ async function run(name, fn, browser) {
         return hits;
     }
 
-    await run('okx source: switching shows the OKX table with its own columns, filters and a note', async page => {
-        await okxSetup(page);
-        await page.click('#lvSource [data-src="okx"]'); await page.waitForTimeout(500);
-        assert.equal(await page.locator('#lvBody tr[data-sym]').count(), 3);
-        assert.match(await page.textContent('#lvHead'), /Відкр\. інтерес/);
-        assert.match(await page.textContent('#lvHead'), /Стіна/);
-        assert.doesNotMatch(await page.textContent('#lvHead'), /NATR/);
-        const btc = await page.$eval('#lvBody tr[data-sym="BTCUSDT"]', tr => tr.textContent.replace(/\s+/g, ' '));
-        assert.match(btc, /60,?000/); assert.match(btc, /-2\.50%/); assert.match(btc, /\$900/);       // найбільша стіна 900K
-        assert.equal(await page.textContent('#lvStatus'), 'Наживо');
-        assert.equal(await page.isDisabled('#lvMinNatr'), true);
-        assert.match(await page.textContent('#lvNote'), /збирач на GitHub Actions/);
-        await page.fill('#lvSearch', 'sol');
-        assert.equal(await page.locator('#lvBody tr[data-sym]').count(), 1);
-    }, browser);
-
-    await run('okx source: min volume filter uses the 24h volume; Binance feed keeps running in the background', async page => {
-        await okxSetup(page);
-        await page.click('#lvSource [data-src="okx"]'); await page.waitForTimeout(400);
-        await page.fill('#lvMinVol', '1500');                                   // 1500 млн $ → лишаються BTC і SOL
-        assert.equal(await page.locator('#lvBody tr[data-sym]').count(), 2);
-        assert.equal(await page.evaluate(() => typeof window.liveFeed.getRows), 'function');
-        assert.ok((await page.evaluate(() => window.liveFeed.getRows().length)) > 0);
-    }, browser);
-
-    await run('okx source: an old snapshot is flagged as stale, a missing one shows the error, neither is shown as live', async page => {
-        await okxSetup(page, { snap: okxSnap(40 * 60000) });
-        await page.click('#lvSource [data-src="okx"]'); await page.waitForTimeout(500);
-        assert.notEqual(await page.textContent('#lvStatus'), 'Наживо');
-        assert.match(await page.textContent('#lvDetail'), /застаріли на 40 хв/);
-    }, browser);
-
-    await run('okx source: HTTP error from the data branch is reported', async page => {
-        await okxSetup(page, { status: 404 });
-        await page.click('#lvSource [data-src="okx"]'); await page.waitForTimeout(500);
-        assert.match(await page.textContent('#lvDetail'), /HTTP 404/);
-        assert.equal(await page.locator('#lvBody tr[data-sym]').count(), 0);
-    }, browser);
-
-    await run('okx source: nothing is requested from GitHub until OKX is selected, and switching back restores the Binance table', async page => {
-        const hits = await okxSetup(page);
-        await page.waitForTimeout(400);
-        assert.equal(hits.n, 0);
-        await page.click('#lvSource [data-src="okx"]'); await page.waitForTimeout(400);
-        assert.equal(hits.n, 1);
-        await page.click('#lvSource [data-src="binance"]'); await page.waitForTimeout(300);
-        assert.match(await page.textContent('#lvHead'), /NATR/);
-        assert.equal(await page.isDisabled('#lvMinNatr'), false);
-        assert.equal(await page.locator('#lvBody tr[data-sym="ETHUSDT"]').count(), 1);
-    }, browser);
-
-    await run('charts grid is the start screen; terminal tools and secondary tabs are tucked away until needed', async page => {
-        await page.addInitScript(() => { window.WebSocket = class { constructor() {} close() {} }; });
-        await page.route('**/fapi/v1/**', r => r.abort());
-        await page.route('**/api/v3/**', r => r.abort());
-        await page.goto(PAGE); await page.waitForTimeout(400);
-        assert.equal(await page.$eval('#view-charts', e => e.classList.contains('hidden')), false);
-        assert.equal(await page.$eval('#view-live', e => e.classList.contains('hidden')), true);
-        assert.match(await page.$eval('#nav-charts', b => b.className), /gold-btn/);
-        assert.equal(await page.isVisible('#hdrTools'), false);                           // монета й таймфрейм терміналу — лише в терміналі
-        assert.equal(await page.locator('header').getByText('VELES').count(), 0);
-        assert.equal(await page.isVisible('#nav-dens'), false);                            // другорядні вкладки — у «Ще»
-        await page.click('#navMoreBtn');
-        assert.equal(await page.getAttribute('#navMoreBtn', 'aria-expanded'), 'true');
-        await page.click('#nav-dens');
-        assert.equal(await page.$eval('#view-dens', e => e.classList.contains('hidden')), false);
-        assert.equal(await page.isVisible('#navMore'), false);                             // меню згортається після вибору
-        assert.match(await page.textContent('#navMoreBtn'), /Плотності/);                  // а кнопка «Ще» показує, де ви
-        await page.click('#nav-terminal');
-        assert.equal(await page.isVisible('#hdrTools'), true);
-        assert.match(await page.textContent('#navMoreBtn'), /Ще/);
-        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
-    }, browser);
-
-    await run('live tab renders metrics from feed data', async page => {
-        await liveSetup(page);
-        assert.equal(await page.$eval('#view-live', e => e.classList.contains('hidden')), false);
-        assert.equal(await page.$eval('#view-terminal', e => e.classList.contains('hidden')), true);
-        assert.equal((await page.$$('#lvBody tr[data-sym]')).length, 3);                 // без SOLUSDT_250101 і без акції NVDA
-        assert.equal(await page.locator('#lvBody tr[data-sym="NVDAUSDT"]').count(), 0);
-        assert.ok(String(await page.evaluate(() => window.__sockets[0].url)).includes('/market/stream?streams='));
-        assert.equal(await page.textContent('#lvStatus'), 'Наживо');
-        const eth = await page.$eval('#lvBody tr[data-sym="ETHUSDT"]', tr => tr.textContent.replace(/\s+/g, ' '));
-        assert.match(eth, /×\d/);                                                       // сплеск обсягу порахований
-        assert.match(eth, /\+1\.50%/);                                                  // 24г зміна з тікера
-    }, browser);
-
-    await run('live tab: header click sorts, filters narrow the list, settings persist', async page => {
-        await liveSetup(page);
-        await page.click('#lvHead th[data-k="spike"]');
-        assert.equal(await page.$eval('#lvBody tr', tr => tr.dataset.sym), 'ETHUSDT');   // найбільший сплеск — зверху
-        await page.fill('#lvSearch', 'eth');
-        assert.equal((await page.$$('#lvBody tr[data-sym]')).length, 1);
-        await page.reload(); await page.waitForTimeout(300);
-        assert.equal(await page.inputValue('#lvSearch'), 'eth');                         // збереглося в localStorage
-    }, browser);
-
-    await run('live tab: clicking a row opens the terminal on that symbol (even futures-only)', async page => {
-        await liveSetup(page);
-        await page.click('#lvBody tr[data-sym="1000PEPEUSDT"]');
-        assert.equal(await page.evaluate(() => app.sym), '1000PEPEUSDT');
-        assert.equal(await page.inputValue('#coinSelect'), '1000PEPEUSDT');
-        assert.equal(await page.$eval('#view-terminal', e => e.classList.contains('hidden')), false);
-    }, browser);
-
-    await run('live tab: kline websocket message updates the row', async page => {
-        await liveSetup(page);
-        const before = await page.$eval('#lvBody tr[data-sym="BTCUSDT"] td:nth-child(2)', e => e.textContent);
-        await page.evaluate(() => {
-            const k = Math.floor(Date.now() / 60000) * 60000;
-            const data = { s: 'BTCUSDT', k: { t: k, o: '100', h: '260', l: '100', c: '250', v: '1', q: '5000' } };
-            window.__sockets[0].onmessage({ data: JSON.stringify({ stream: 'btcusdt@kline_1m', data }) });
-            window.liveFeed.tick();
-        });
-        const after = await page.$eval('#lvBody tr[data-sym="BTCUSDT"] td:nth-child(2)', e => e.textContent);
-        assert.notEqual(before, after);
-        assert.match(after, /250/);
-    }, browser);
-
-
-    await run('screener row opens a futures-first chart: source label, no invented order book', async page => {
-        await liveSetup(page);
-        await page.click('#lvBody tr[data-sym="1000PEPEUSDT"]');
-        await page.waitForTimeout(800);
-        assert.equal(await page.evaluate(() => app.dataSrc), 'Binance Futures');
-        assert.equal(await page.textContent('#srcBadge'), 'Binance Futures');
-        assert.match(await page.textContent('#asksList'), /стакан недоступний/);   // fapi-мок не віддає depth
-        assert.doesNotMatch(await page.textContent('#bidsList'), /\d/);
-        assert.doesNotMatch(await page.textContent('#bookLive'), /LIVE/);          // без стакана не пишемо LIVE
-    }, browser);
-
-    await run('futures depth uses a limit that the futures API accepts', async page => {
-        const limits = [];
-        await liveSetup(page);
-        await page.route('**/fapi/v1/depth**', route => { limits.push(new URL(route.request().url()).searchParams.get('limit')); return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"asks":[["101","1"]],"bids":[["99","1"]]}' }); });
-        await page.click('#lvBody tr[data-sym="BTCUSDT"]');
-        await page.waitForTimeout(800);
-        assert.deepEqual([...new Set(limits)], ['20']);                                // 5/10/20/50/100/500/1000 — валідні
-        assert.match(await page.textContent('#asksList'), /101/);
-    }, browser);
-
-    await run('live tab keeps showing why it cannot connect (HTTP 451)', async page => {
-        await page.addInitScript(() => { window.WebSocket = class { close() {} }; });
-        await page.route('**/fapi/v1/**', r => r.fulfill({ status: 451, body: '' }));
-        await page.route('**/api/v3/**', r => r.abort());
-        await page.goto(PAGE + '#live'); await page.waitForTimeout(800);
-        const msg = await page.textContent('#lvDetail');
-        assert.match(msg, /HTTP 451/);
-        assert.match(msg, /VPN/);
-        assert.equal(await page.$eval('#lvDetail', e => e.hidden), false);
-        assert.match(await page.textContent('#lvBody'), /HTTP 451/);
-    }, browser);
-
-
-    await run('live tab: «Лише крипто» toggle restarts the feed, shows TradFi and is remembered', async page => {
-        await liveSetup(page);
-        assert.equal(await page.isChecked('#lvCryptoOnly'), true);
-        await page.uncheck('#lvCryptoOnly');
-        await page.waitForTimeout(600);
-        await page.evaluate(() => {
-            const ws = window.__sockets[window.__sockets.length - 1];
-            ws.onopen();
-            ws.onmessage({ data: JSON.stringify({ stream: '!markPrice@arr@1s', data: [] }) });
-            window.liveFeed.tick();
-        });
-        assert.equal(await page.evaluate(() => window.__sockets.length), 2);                 // старий сокет закрито, відкрито новий
-        assert.ok((await page.locator('#lvBody tr[data-sym="NVDAUSDT"]').count()) > 0);
-        await page.reload(); await page.waitForTimeout(300);
-        assert.equal(await page.isChecked('#lvCryptoOnly'), false);
-    }, browser);
-
-
     // --- вкладка «Плотності»: книги ордерів з підробленого fapi /depth ---
     const depthFixture = (wallQty) => {
         const bids = [], asks = [];
@@ -793,7 +493,7 @@ async function run(name, fn, browser) {
             status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
             body: status === 200 ? JSON.stringify(depthFixture(wallQty)) : '{}'
         }));
-        await page.click('#navMoreBtn'); await page.click('#nav-dens');
+        await page.click('#nav-dens');
         for (let i = 0; i < 3; i++) await page.evaluate(() => window.densFeed.pollOnce());   // по колу: BTC, ETH, 1000PEPE
     }
 
@@ -823,13 +523,12 @@ async function run(name, fn, browser) {
         assert.equal(await page.inputValue('#dsMinUsd'), '100');
     }, browser);
 
-    await run('density wall is drawn on the chart layer and a row click opens that symbol', async page => {
+    await run('density: a row click opens that coin on the big chart in «Монети»', async page => {
         await densSetup(page);
         assert.ok(await page.evaluate(() => window.densFeed.forSymbol('BTCUSDT').length) > 0);
         await page.click('#dsBody tr[data-sym="1000PEPEUSDT"]');
-        assert.equal(await page.evaluate(() => app.sym), '1000PEPEUSDT');
-        assert.equal(await page.evaluate(() => window.app.layers.dens), true);
-        await page.evaluate(() => window.drawChart());       // шар не має кидати помилок (run() перевіряє pageerror)
+        assert.equal(await page.$eval('#view-coins', e => e.classList.contains('hidden')), false);
+        assert.equal(await page.evaluate(() => window.coinsSymbol()), '1000PEPEUSDT');
     }, browser);
 
     await run('density map: circles around the price instead of the table, remembered; walls and levels on the chart grid', async page => {
@@ -843,7 +542,7 @@ async function run(name, fn, browser) {
         });
         assert.ok(painted > 500, 'map painted: ' + painted);
         await page.reload(); await page.waitForTimeout(300);
-        await page.click('#navMoreBtn'); await page.click('#nav-dens');
+        await page.click('#nav-dens');
         assert.equal(await page.isVisible('#dsMapWrap'), true);
         // у сітці «Графіків» плотності й рівні малюються без помилок (run() перевіряє pageerror)
         await page.evaluate(() => window.openTab('charts', document.getElementById('nav-charts')));
@@ -862,21 +561,23 @@ async function run(name, fn, browser) {
         let depthCalls = 0;
         await liveSetup(page);
         await page.route('**/fapi/v1/depth**', route => { depthCalls++; return route.abort(); });
-        await page.evaluate(() => window.densFeed.pollOnce());   // відкрита вкладка «Скринер»
+        await page.evaluate(() => window.openTab('alerts'));      // на «Алертах» плотностей немає
+        await page.evaluate(() => window.densFeed.pollOnce());
         assert.equal(depthCalls, 0);
     }, browser);
-
 
     await run('tab is kept in the URL hash and a #dens link opens that tab', async page => {
         await page.route('**/api/v3/**', r => r.abort());
         await page.route('**/fapi/v1/**', r => r.abort());
         await page.goto(PAGE + '#dens'); await page.waitForTimeout(500);
         assert.equal(await page.$eval('#view-dens', e => e.classList.contains('hidden')), false);
-        assert.equal(await page.$eval('#view-live', e => e.classList.contains('hidden')), true);
-        await page.click('#nav-terminal');
-        assert.match(await page.evaluate(() => location.hash), /#terminal/);
+        assert.equal(await page.$eval('#view-charts', e => e.classList.contains('hidden')), true);
+        await page.click('#nav-alerts');
+        assert.match(await page.evaluate(() => location.hash), /#alerts/);
+        // старі посилання на прибрані вкладки ведуть на «Скринер»
+        await page.goto(PAGE + '?old#terminal'); await page.waitForTimeout(300);
+        assert.equal(await page.$eval('#view-charts', e => e.classList.contains('hidden')), false);
     }, browser);
-
 
     // --- вкладка «Формації»: пробій на останній закритій свічці BTC ---
     const nowMin = () => Math.floor(Date.now() / 60000) * 60000;
@@ -895,7 +596,7 @@ async function run(name, fn, browser) {
         const now = nowMin();
         await liveSetup(page, { kl: breakoutKlines(now) });
         await page.evaluate(() => window.formationsScan());
-        await page.click('#navMoreBtn'); await page.click('#nav-form');
+        await page.click('#nav-form');
         await page.selectOption('#fmType', 'breakout');
         const row = await page.$eval('#fmBody tr[data-sym="BTCUSDT"]', tr => tr.textContent.replace(/\s+/g, ' '));
         assert.match(row, /Пробій рівня · 1m/);
@@ -921,7 +622,7 @@ async function run(name, fn, browser) {
             ws.onmessage({ data: b });                                                    // нова хвилина → попередня стала закритою
             window.formationsScan();
         }, [klineMsg(now, 101, 103.6, 100.9, 103.4, 900), klineMsg(now + 60000, 103.4, 103.5, 103.2, 103.3, 400)]);
-        await page.click('#navMoreBtn'); await page.click('#nav-form');
+        await page.click('#nav-form');
         assert.match(await page.$eval('#fmBody tr[data-sym="BTCUSDT"]', tr => tr.textContent), /✅ \+2\.0R/);
         assert.match(await page.textContent('#fmStats'), /Пробій рівня\s*1\s*·\s*100%\s*·\s*\+2\.0R/);
         await page.reload(); await page.waitForTimeout(400);
@@ -942,7 +643,7 @@ async function run(name, fn, browser) {
         const now = nowMin();
         await liveSetup(page, { kl: breakoutKlines(now) });
         await page.evaluate(() => window.formationsScan());
-        await page.click('#navMoreBtn'); await page.click('#nav-form');
+        await page.click('#nav-form');
         await page.selectOption('#fmType', 'surge');
         assert.equal((await page.$$('#fmBody tr[data-sym]')).length, 0);
         await page.selectOption('#fmType', 'breakout');
@@ -952,7 +653,6 @@ async function run(name, fn, browser) {
         await page.click('#fmClear');
         assert.equal((await page.$$('#fmBody tr[data-sym]')).length, 0);
     }, browser);
-
 
     // --- вкладка «Торгівля»: УСІ запити до Supabase підроблено; реальних викликів біржі немає ---
     const SB_HOST = 'ozffbhmfyoerdiosbfqq.supabase.co';
@@ -1584,32 +1284,6 @@ async function run(name, fn, browser) {
         assert.equal(await page.locator('#trBuy').count(), 0);
     }, browser);
 
-    await run('exchange sources: each button reads only its own file, and switching stops polling the previous one', async page => {
-        const hits = await okxSetup(page);
-        for (const ex of ['bitget', 'gate', 'mexc']) {
-            await page.click(`#lvSource [data-src="${ex}"]`); await page.waitForTimeout(350);
-            assert.equal(hits.by[ex], 1, ex);
-            assert.equal(await page.locator('#lvBody tr[data-sym]').count(), 3, ex);
-            assert.match(await page.textContent('#lvTitle'), new RegExp(ex, 'i'));
-            assert.equal(await page.textContent('#lvStatus'), 'Наживо');
-            assert.equal(/UTC\+8/.test(await page.textContent('#lvNote')), ex === 'mexc', ex);      // попередження лише для MEXC
-        }
-        assert.equal(hits.by.okx, undefined);                                   // OKX не чіпали
-        await page.waitForTimeout(200);
-        assert.deepEqual(Object.keys(hits.by).sort(), ['bitget', 'gate', 'mexc']);
-        assert.equal(await page.getAttribute('#lvSource [data-src="mexc"]', 'aria-pressed'), 'true');
-        assert.equal(await page.getAttribute('#lvSource [data-src="gate"]', 'aria-pressed'), 'false');
-    }, browser);
-
-    await run('exchange sources: the chosen source is remembered after reload', async page => {
-        await okxSetup(page);
-        await page.click('#lvSource [data-src="gate"]'); await page.waitForTimeout(300);
-        await page.reload(); await page.waitForTimeout(600);
-        await page.evaluate(() => window.openTab('live', document.getElementById('nav-live')));
-        assert.match(await page.textContent('#lvTitle'), /Gate/);
-        assert.equal(await page.locator('#lvBody tr[data-sym]').count(), 3);
-    }, browser);
-
     // --- вкладка «Порівняння»: Binance наживо (підроблений потік) + знімки чотирьох бірж (підроблені) ---
     const cmpSnap = (ex, price, { ageMs = 60000, extra = [] } = {}) => ({
         ts: Date.now() - ageMs, ex,
@@ -1711,225 +1385,6 @@ async function run(name, fn, browser) {
         assert.equal(await page.evaluate(() => !document.querySelector('meta[http-equiv="Content-Security-Policy"]').content.match(/script-src[^;]*unsafe-inline/)), true);
     }, browser);
 
-    await run('actions: markup handlers work without inline scripts; injected inline handlers and non-whitelisted calls do nothing', async page => {
-        await page.route('**/api/v3/**', r => r.abort());
-        await page.goto(PAGE); await page.waitForTimeout(400);
-        await page.click('#navMoreBtn'); await page.click('#nav-cmp');                         // data-onclick="window.openTab('cmp',this)"
-        assert.equal(await page.$eval('#view-cmp', e => e.classList.contains('hidden')), false);
-        assert.deepEqual(await page.evaluate(() => window.Actions.ALLOWED.filter(n => typeof window[n] !== 'function')), []);   // кожна дозволена дія існує
-        page.removeAllListeners('console');                                                      // нижче порушення CSP очікувані
-        const res = await page.evaluate(() => new Promise(resolve => {
-            const violations = [];
-            document.addEventListener('securitypolicyviolation', e => violations.push(e.violatedDirective));
-            window.__pwn = 0; const origOpen = window.open; window.open = () => { window.__pwn++; };
-            const injected = document.createElement('div');
-            injected.innerHTML = '<button id="inj1" onclick="window.__pwn++">x</button><button id="inj2" data-onclick="window.open(\'https://evil.example\')">y</button><button id="inj3" data-onclick="window.eval(\'window.__pwn++\')">z</button>';
-            document.body.appendChild(injected);
-            document.getElementById('inj1').click(); document.getElementById('inj2').click(); document.getElementById('inj3').click();
-            setTimeout(() => { window.open = origOpen; resolve({ pwn: window.__pwn, violations }); }, 300);
-        }));
-        assert.equal(res.pwn, 0);
-        assert.ok(res.violations.some(v => /script-src/.test(v)));                                // inline onclick заблоковано політикою
-    }, browser);
-
-    // --- правила підсвітки колонок ---
-    const savedLive = page => page.evaluate(() => JSON.parse(localStorage.getItem('cs_live_v1') || 'null'));
-    const addRuleUi = async (page, col, op, val) => {
-        await page.selectOption('#lvRuleCol', col); await page.selectOption('#lvRuleOp', op);
-        await page.fill('#lvRuleVal', String(val)); await page.click('#lvRuleAdd');
-    };
-
-    await run('highlight rules: defaults are shown, a new rule highlights its column, converts units and is saved', async page => {
-        await liveSetup(page);
-        assert.equal(await page.locator('#lvRuleList [data-rm]').count(), 2);                        // NATR і сплеск за замовчуванням
-        assert.match(await page.textContent('#lvRuleList'), /NATR 5m ≥ 2 %/);
-        assert.equal(await page.locator('#lvBody tr[data-sym="BTCUSDT"] td:nth-child(3) .lv-hot').count(), 0);
-        await addRuleUi(page, 'chg24', '>=', 1);                                                     // у всіх монет 24г = +1.5%
-        assert.equal(await page.locator('#lvBody tr[data-sym="BTCUSDT"] td:nth-child(3) .lv-hot').count(), 1);
-        await addRuleUi(page, 'vol24', '>=', 5);                                                     // 5 млн $ → 5e6
-        await addRuleUi(page, 'funding', '<=', -0.05);                                               // −0.05% → −0.0005
-        const rules = (await savedLive(page)).rules;
-        assert.deepEqual(rules.slice(2), [{ key: 'chg24', op: '>=', value: 1 }, { key: 'vol24', op: '>=', value: 5e6 }, { key: 'funding', op: '<=', value: -0.0005 }]);
-        assert.match(await page.textContent('#lvRuleList'), /Фандинг ≤ -0\.05 %/);
-        await page.reload(); await page.waitForTimeout(600);
-        assert.equal(await page.locator('#lvRuleList [data-rm]').count(), 5);                        // правила пережили перезавантаження
-    }, browser);
-
-    await run('highlight rules: removing a rule removes the highlight; removing all leaves a message', async page => {
-        await liveSetup(page);
-        await addRuleUi(page, 'chg24', '>=', 1);
-        assert.equal(await page.locator('#lvBody .lv-hot').count() > 0, true);
-        for (let i = 0; i < 3; i++) await page.click('#lvRuleList [data-rm]');
-        assert.equal(await page.locator('#lvRuleList [data-rm]').count(), 0);
-        assert.equal(await page.locator('#lvBody .lv-hot').count(), 0);
-        assert.match(await page.textContent('#lvRuleList'), /Правил підсвітки немає/);
-        assert.deepEqual((await savedLive(page)).rules, []);
-    }, browser);
-
-    await run('highlight rules: empty input and duplicates add nothing', async page => {
-        await liveSetup(page);
-        await page.selectOption('#lvRuleCol', 'chg24'); await page.click('#lvRuleAdd');             // порожнє значення
-        assert.equal(await page.locator('#lvRuleList [data-rm]').count(), 2);
-        await addRuleUi(page, 'natr5', '>=', 2);                                                     // вже є за замовчуванням
-        assert.equal(await page.locator('#lvRuleList [data-rm]').count(), 2);
-    }, browser);
-
-    await run('highlight rules: the column list and the chips follow the source (no NATR for exchange snapshots)', async page => {
-        await okxSetup(page);
-        assert.ok(await page.locator('#lvRuleCol option[value="natr5"]').count() > 0);
-        await page.click('#lvSource [data-src="okx"]'); await page.waitForTimeout(400);
-        assert.equal(await page.locator('#lvRuleCol option[value="natr5"]').count(), 0);
-        assert.equal(await page.locator('#lvRuleCol option[value="oi"]').count(), 1);
-        assert.match(await page.textContent('#lvRuleList'), /Правил підсвітки немає/);               // правила NATR/сплеску тут не діють
-        await addRuleUi(page, 'oi', '>=', 1000);                                                     // ≥ 1000 млн $: BTC (1.8 млрд)
-        assert.equal(await page.locator('#lvBody tr[data-sym="BTCUSDT"] .lv-hot').count(), 1);
-        assert.equal(await page.locator('#lvBody tr[data-sym="SOLUSDT"] .lv-hot').count(), 0);
-        await page.click('#lvSource [data-src="binance"]'); await page.waitForTimeout(300);
-        assert.match(await page.textContent('#lvRuleList'), /NATR 5m/);                              // збережені правила повернулись
-    }, browser);
-
-    // --- гарячі клавіші терміналу ---
-    const termSetup = async page => {
-        await mockBinance(page);
-        await page.route('**/fapi/v1/**', r => r.abort());
-        await page.addInitScript(() => { window.WebSocket = class { close() {} }; });
-        await page.goto(PAGE + '#terminal'); await page.waitForTimeout(900);
-    };
-
-    await run('hotkeys: Space/ArrowDown and ArrowUp walk through the coin list, Alt+digit picks a timeframe, Shift+D toggles densities', async page => {
-        await termSetup(page);
-        await page.evaluate(() => document.activeElement && document.activeElement.blur());
-        const opts = await page.$$eval('#coinSelect option', o => o.map(x => x.value));
-        assert.ok(opts.length >= 3);
-        const cur = () => page.evaluate(() => app.sym);
-        const start = await cur();
-        const i0 = opts.indexOf(start);
-        await page.keyboard.press('Space');
-        assert.equal(await cur(), opts[(i0 + 1) % opts.length]);
-        assert.equal(await page.inputValue('#coinSelect'), opts[(i0 + 1) % opts.length]);
-        await page.keyboard.press('ArrowUp');
-        assert.equal(await cur(), start);
-        await page.keyboard.press('ArrowUp');
-        assert.equal(await cur(), opts[(i0 - 1 + opts.length) % opts.length]);                 // по колу
-        await page.keyboard.press('Alt+Digit3');
-        assert.equal(await page.evaluate(() => app.tf), '4h');
-        assert.match(await page.$eval('.tf-b:nth-of-type(3)', b => b.className), /gold-btn/);
-        await page.keyboard.press('Alt+Digit6');
-        assert.equal(await page.evaluate(() => app.tf), '1M');
-        const dens = await page.evaluate(() => app.layers.dens);
-        await page.keyboard.press('Shift+KeyD');
-        assert.equal(await page.evaluate(() => app.layers.dens), !dens);
-    }, browser);
-
-    await run('hotkeys: nothing happens outside the terminal, while typing, or with Ctrl; Space on a focused button just presses it', async page => {
-        await termSetup(page);
-        await page.evaluate(() => document.activeElement && document.activeElement.blur());
-        const sym0 = await page.evaluate(() => app.sym);
-        await page.keyboard.press('Control+ArrowDown');
-        assert.equal(await page.evaluate(() => app.sym), sym0);
-        await page.focus('.tf-b:nth-of-type(4)');                                               // 1D
-        await page.keyboard.press('Space');
-        assert.equal(await page.evaluate(() => app.tf), '1d');                                 // кнопка натиснулась…
-        assert.equal(await page.evaluate(() => app.sym), sym0);                                // …а монета не змінилась
-        await page.evaluate(() => window.openTab('live', document.getElementById('nav-live')));
-        await page.evaluate(() => document.activeElement && document.activeElement.blur());
-        await page.keyboard.press('ArrowDown'); await page.keyboard.press('Alt+Digit2');
-        assert.equal(await page.evaluate(() => [app.sym, app.tf].join()), sym0 + ',1d');         // термінал закритий — клавіші ігноруються
-    }, browser);
-
-    // --- вкладка «Сигнали»: рядки скринера підміняємо вручну, щоб керувати переходами умов ---
-    const sigSetup = async (page, { permission = 'granted' } = {}) => {
-        await page.addInitScript(perm => {
-            window.__notes = [];
-            window.Notification = class { constructor(title, o) { window.__notes.push([title, o && o.body]); } static get permission() { return perm; } static requestPermission() { return Promise.resolve(perm); } };
-        }, permission);
-        await liveSetup(page);
-        await page.evaluate(() => {
-            window.__rows = [];
-            window.liveFeed.getRows = () => window.__rows;
-            window.openTab('sig', document.getElementById('nav-sig'));
-        });
-    };
-    const setRows = (page, rows) => page.evaluate(r => { window.__rows = r; window.__signalsTick(); }, rows);
-    const sigAdd = async (page, { col = 'chg5', op = '>=', val, sym = '' }) => {
-        await page.selectOption('#sgCol', col); await page.selectOption('#sgOp', op);
-        await page.fill('#sgVal', String(val)); await page.fill('#sgSym', sym);
-        await page.click('#sgAdd');
-    };
-    const row = (symbol, chg5) => ({ symbol, chg5 });
-
-    await run('signals: a rule fires when its condition turns true (not before, not while it holds), logs and notifies once', async page => {
-        await sigSetup(page);
-        await sigAdd(page, { val: 1, sym: 'btc' });
-        assert.match(await page.textContent('#sgRules'), /BTC: 5хв ≥ 1 %/);
-        await page.check('#sgNotify');
-        await setRows(page, [row('BTCUSDT', 0.5), row('ETHUSDT', 9)]);                               // заряджання; ETH не підпадає (правило лише для BTC)
-        assert.match(await page.textContent('#sgLog'), /Сигналів ще не було/);
-        await setRows(page, [row('BTCUSDT', 1.5)]);
-        assert.match(await page.textContent('#sgLog'), /BTC/);
-        assert.match(await page.textContent('#sgLog'), /5хв 1\.5 %/);
-        assert.equal(await page.evaluate(() => window.__notes.length), 1);
-        assert.match(await page.evaluate(() => window.__notes[0][1]), /умова: ≥ 1/);
-        await setRows(page, [row('BTCUSDT', 2)]);                                                      // умова тримається — тиша
-        assert.equal(await page.evaluate(() => window.__notes.length), 1);
-        assert.equal(await page.locator('#sgLog tr').count(), 1);
-    }, browser);
-
-    await run('signals: adding a rule that is already true for the current coins gives no burst', async page => {
-        await sigSetup(page);
-        await page.evaluate(() => { window.__rows = [{ symbol: 'BTCUSDT', chg5: 5 }, { symbol: 'ETHUSDT', chg5: 6 }]; });
-        await sigAdd(page, { val: 1 });
-        await page.evaluate(() => { window.__signalsTick(); window.__signalsTick(); });
-        assert.match(await page.textContent('#sgLog'), /Сигналів ще не було/);
-    }, browser);
-
-    await run('signals: many events in one tick give three notifications plus one summary', async page => {
-        await sigSetup(page);
-        await sigAdd(page, { val: 1 });
-        await page.check('#sgNotify');
-        const syms = ['AAAUSDT', 'BBBUSDT', 'CCCUSDT', 'DDDUSDT', 'EEEUSDT'];
-        await setRows(page, syms.map(s => row(s, 0)));
-        await setRows(page, syms.map(s => row(s, 3)));
-        assert.equal(await page.locator('#sgLog tr').count(), 5);
-        const notes = await page.evaluate(() => window.__notes);
-        assert.equal(notes.length, 4);
-        assert.match(notes[3][1], /Ще 2 сигнали/);
-        assert.deepEqual(await page.evaluate(() => [1, 2, 4, 5, 11, 12, 14, 21, 22, 25].map(window.__signalsPlural)),
-            ['сигнал', 'сигнали', 'сигнали', 'сигналів', 'сигналів', 'сигналів', 'сигналів', 'сигнал', 'сигнали', 'сигналів']);
-    }, browser);
-
-    await run('signals: rules, log and switches survive a reload; removing a rule and clearing the log are saved', async page => {
-        await sigSetup(page);
-        await sigAdd(page, { col: 'spike', val: 3 });
-        await sigAdd(page, { col: 'funding', op: '<=', val: -0.05, sym: 'SOLUSDT' });
-        const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('cs_signals_v1')));
-        assert.deepEqual(saved.rules.map(r => [r.key, r.op, r.value, r.symbol]), [['spike', '>=', 3, ''], ['funding', '<=', -0.0005, 'SOLUSDT']]);
-        await page.uncheck('#sgSound');
-        await page.reload(); await page.waitForTimeout(500);
-        await page.evaluate(() => window.openTab('sig', document.getElementById('nav-sig')));
-        assert.equal(await page.locator('#sgRules [data-rm]').count(), 2);
-        assert.equal(await page.isChecked('#sgSound'), false);
-        await page.click('#sgRules [data-rm]');
-        assert.equal(await page.locator('#sgRules [data-rm]').count(), 1);
-        assert.equal((await page.evaluate(() => JSON.parse(localStorage.getItem('cs_signals_v1')))).rules.length, 1);
-    }, browser);
-
-    await run('signals: empty value, a duplicate and a broken coin add nothing; blocked notifications are explained', async page => {
-        await sigSetup(page, { permission: 'denied' });
-        await page.selectOption('#sgCol', 'chg5'); await page.click('#sgAdd');
-        assert.equal(await page.locator('#sgRules [data-rm]').count(), 0);
-        await sigAdd(page, { val: 1 });
-        await sigAdd(page, { val: 1 });
-        assert.equal(await page.locator('#sgRules [data-rm]').count(), 1);
-        assert.match(await page.textContent('#sgMsg'), /вже є/);
-        await sigAdd(page, { val: 2, sym: '!!' });
-        assert.equal(await page.locator('#sgRules [data-rm]').count(), 1);                        // не стає правилом «будь-яка монета»
-        assert.match(await page.textContent('#sgMsg'), /Невірна назва монети/);
-        await page.click('#sgNotify'); await page.waitForTimeout(100);
-        assert.equal(await page.isChecked('#sgNotify'), false);                                    // дозволу немає — перемикач сам повертається
-        assert.match(await page.textContent('#sgPerm'), /заблоковано/);
-    }, browser);
-
     // --- пряме читання OKX / Bitget / Gate з браузера (відповіді підроблено) ---
     const okxLive = { tickers: { code: '0', data: [
         { instId: 'BTC-USDT-SWAP', last: '60000', open24h: '57000', volCcy24h: '1000' },
@@ -1947,43 +1402,6 @@ async function run(name, fn, browser) {
         return hits;
     }
 
-    await run('live exchange: OKX is read directly (no snapshot request), shown as live with its own note', async page => {
-        const hits = await liveExSetup(page);
-        await page.click('#lvSource [data-src="okx"]'); await page.waitForTimeout(600);
-        assert.equal(await page.locator('#lvBody tr[data-sym]').count(), 2);
-        assert.match(await page.$eval('#lvBody tr[data-sym="BTCUSDT"]', tr => tr.textContent.replace(/\s+/g, ' ')), /60,?000.*\+5\.26%/);
-        assert.equal(await page.textContent('#lvStatus'), 'Наживо');
-        assert.match(await page.textContent('#lvNote'), /напряму з публічного API біржі/);
-        assert.equal(hits.live.okx, 1);
-        assert.equal(hits.by.okx, undefined);                                              // файл збирача не запитували
-        assert.equal(await page.isDisabled('#lvMinNatr'), true);
-    }, browser);
-
-    await run('live exchange: Bitget and Gate are read directly too; MEXC never gets a direct request (no CORS)', async page => {
-        const hits = await liveExSetup(page);
-        await page.click('#lvSource [data-src="bitget"]'); await page.waitForTimeout(500);
-        assert.match(await page.$eval('#lvBody tr[data-sym="BTCUSDT"]', tr => tr.textContent.replace(/\s+/g, ' ')), /61,?000/);
-        await page.click('#lvSource [data-src="gate"]'); await page.waitForTimeout(500);
-        assert.match(await page.$eval('#lvBody tr[data-sym="BTCUSDT"]', tr => tr.textContent.replace(/\s+/g, ' ')), /60,?500/);
-        await page.click('#lvSource [data-src="mexc"]'); await page.waitForTimeout(500);
-        assert.equal(hits.live.mexc, 0);
-        assert.equal(hits.by.mexc, 1);                                                      // лише знімок
-        assert.match(await page.textContent('#lvNote'), /зі знімка/);
-        assert.equal(hits.by.bitget, undefined); assert.equal(hits.by.gate, undefined);
-    }, browser);
-
-    await run('live exchange: when the direct read fails the snapshot is shown and the reason is named', async page => {
-        await okxSetup(page, { snap: okxSnap(5 * 3600000) });                              // знімок старий, 5 год
-        await page.route('**/www.okx.com/**', r => r.fulfill({ status: 403, body: 'blocked' }));
-        await page.click('#lvSource [data-src="okx"]'); await page.waitForTimeout(600);
-        assert.notEqual(await page.textContent('#lvStatus'), 'Наживо');
-        const detail = await page.textContent('#lvDetail');
-        assert.match(detail, /застаріли на 5 год/);
-        assert.match(detail, /Пряме читання API біржі не вдалось \(HTTP 403\)/);
-        assert.equal(await page.locator('#lvBody tr[data-sym]').count(), 3);                // рядки зі знімка все одно показано
-        assert.match(await page.textContent('#lvNote'), /зі знімка/);
-    }, browser);
-
     await run('live exchange: the comparison tab shows live rows as «наживо» and MEXC from the snapshot with its age', async page => {
         await liveExSetup(page);
         await page.evaluate(() => window.openTab('cmp', document.getElementById('nav-cmp')));
@@ -1993,18 +1411,6 @@ async function run(name, fn, browser) {
         assert.match(await cmpRow(page, 'gate'), /наживо/);
         assert.doesNotMatch(await cmpRow(page, 'mexc'), /наживо/);
         assert.match(await cmpRow(page, 'mexc'), /хв/);
-    }, browser);
-
-    await run('TradingView script is not loaded with the page, only on demand', async page => {
-        const asked = [];
-        page.on('request', r => { if (r.url().includes('tradingview.com')) asked.push(r.url()); });
-        await page.route('**/s3.tradingview.com/**', r => r.abort());
-        await page.route('**/api/v3/**', r => r.abort());
-        await page.route('**/fapi/v1/**', r => r.abort());
-        await page.goto(PAGE); await page.waitForTimeout(600);
-        assert.equal(asked.length, 0);
-        await page.evaluate(() => window.switchChartEngine('tv')); await page.waitForTimeout(300);
-        assert.ok(asked.length >= 1);
     }, browser);
 
     // «Скачати .html» -> автономний файл має відкриватись без помилок (потрібен http, не file://)
@@ -2029,26 +1435,6 @@ async function run(name, fn, browser) {
         assert.equal(res.title, 'Okavo Scope — скринер криптовалют');
     }, browser);
 
-    await run('download bundles a working standalone html', async page => {
-        await page.route('**/api/v3/**', r => r.abort());
-        await page.goto('http://127.0.0.1:' + port + '/'); await page.waitForTimeout(500);
-        const [dl] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => window.downloadAppFile())]);
-        const out = path.join(require('node:os').tmpdir(), 'cs_bundle_test.html');
-        await dl.saveAs(out);
-        assert.equal(fs.readFileSync(out, 'utf8').split('<script')[0].includes('Content-Security-Policy'), false);     // data:-скрипт бібліотеки несумісний із політикою
-        const bundle = await browser.newPage();
-        const errs = [];
-        bundle.on('pageerror', e => errs.push(e.message));
-        await bundle.route('**/api/v3/**', r => r.abort());
-        await bundle.goto('file://' + out); await bundle.waitForTimeout(1200);
-        assert.deepEqual(errs, []);
-        assert.ok(await bundle.evaluate(() => app.candles.length) > 0);
-        const srcs = await bundle.evaluate(() => [...document.querySelectorAll('script[src]')].map(s => s.src.slice(0, 5)));
-        assert.deepEqual(srcs, ['data:']);                                   // лише вбудована бібліотека входу; зовнішніх скриптів немає
-        assert.equal(await bundle.evaluate(() => typeof window.supabase.createClient), 'function');
-        await bundle.close();
-        fs.unlinkSync(out);
-    }, browser);
     server.close();
 
     await browser.close();
