@@ -198,6 +198,25 @@
         fillForm(null);
     }
 
+    // Інструмент «🔔 Алерт» на графіку: заповнює форму «ціна перетне» для монети і рівня, який обрав користувач.
+    // Нічого не зберігає: правило з'явиться лише після натискання «Додати алерт».
+    window.prefillServerAlert = function (o) {
+        if (!$('saForm') || !o || !o.symbol || !Number.isFinite(+o.price)) return;
+        const sym = String(o.symbol).toUpperCase(), price = Number((+o.price).toPrecision(6));
+        state.edit = null;
+        fillForm(null);
+        $('saType').value = 'price_cross';
+        syncFields();
+        $('sa_price').value = price;
+        $('sa_dir').value = 'any';
+        $('saSyms').value = coin(sym);
+        $('saName').value = coin(sym) + ' ' + price;
+        state.msg = `Перевірте рівень ${price} для ${coin(sym)} і натисніть «Додати алерт».`;
+        if (window.openTab) window.openTab('alerts', $('nav-alerts'));
+        const f = $('saForm');
+        if (f && f.scrollIntoView) f.scrollIntoView({ block: 'start' });
+    };
+
     window.renderServerAlerts = load;
     window.addEventListener('DOMContentLoaded', () => { if ($('saPanel') && R) bind(); });
 })();

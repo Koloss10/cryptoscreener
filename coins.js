@@ -9,6 +9,7 @@
     const STORE_KEY = 'okavo_scope_coins_v1';
     const OI_TTL = 60e3;
     let st = load();
+    let tool = '';            // інструмент малювання на великому графіку: hline / trend / alert (до першого натискання)
     let rows = [];
     let listed = [];                 // монети в поточному порядку списку
     const oi = new Map();            // «джерело|монета|tf» → { at, points, pending, failed }
@@ -46,9 +47,9 @@
     // ---------- графіки ----------
     const OPTS = JSON.stringify({ showVol: true, dayRange: true, ema: [], levels: true, trends: true, walls: true, minTouches: 3 });
     function cardHtml(tf, big) {
-        return `<article class="ch-card co-card" data-sym="${esc(st.sym)}" data-tf="${tf}" data-vk="coins|${tf}${big ? '' : '|q'}" data-bars="${big ? 200 : 120}" data-opts='${OPTS}'>
+        return `<article class="ch-card co-card" data-sym="${esc(st.sym)}" data-tf="${tf}" data-vk="coins|${tf}${big ? '' : '|q'}" data-bars="${big ? 200 : 120}" data-opts='${OPTS}' data-draw="1"${big && tool ? ` data-tool="${tool}"` : ''}>
   ${big ? '' : `<header class="ch-head"><span class="lv-mu">${tf}</span></header>`}
-  <canvas class="ch-canvas${big ? ' co-big' : ''}" role="img" aria-label="Графік ${esc(st.sym.replace(/USDT$/, ''))} ${tf}: колесо або щипок — масштаб, перетягування — прокрутка, подвійний клік — до останніх свічок"></canvas>
+  <canvas class="ch-canvas${big ? ' co-big' : ''}${big && hasPanes() ? ' co-has-panes' : ''}" role="img" aria-label="Графік ${esc(st.sym.replace(/USDT$/, ''))} ${tf}: колесо або щипок — масштаб, перетягування — прокрутка, подвійний клік — до останніх свічок"></canvas>
 </article>`;
     }
     function renderCharts() {
@@ -156,7 +157,73 @@
 
     function render() {
         if (!visible()) return;
-        renderHead(); renderList(); renderCharts(); drawOi();
+        renderHead(); renderList(); renderCharts(); drawOi(); renderDrawBar();
+    }
+
+    // ---------- інструменти графіка: лінія, трендова, алерт з графіка, скасувати, очистити, автошкала ----------
+    const TOOLS = { hline: '─ Лінія', trend: '╱ Тренд', alert: '🔔 Алерт' };
+    const HINTS = { hline: 'Торкніться графіка на потрібній ціні.', trend: 'Торкніться двох точок: початку й напрямку лінії.', alert: 'Торкніться ціни, на яку поставити алерт.' };
+    function bigCard() { return st.quad ? null : $('coCharts').querySelector('.ch-card'); }
+    function setTool(t) {
+        tool = t;
+        const card = bigCard();
+        if (card) { if (tool) card.dataset.tool = tool; else { delete card.dataset.tool; delete card._pending; } if (window.ScopeCharts) window.ScopeCharts.draw(card); }
+        renderDrawBar();
+    }
+    function renderDrawBar() {
+        const bar = $('coDraw'); if (!bar) return;
+        const n = window.ScopeCharts ? window.ScopeCharts.drawings.get(st.sym).length : 0;
+        bar.hidden = st.quad;
+        bar.innerHTML = Object.entries(TOOLS).map(([k, v]) => `<button type="button" class="ch-chip${tool === k ? ' ch-on' : ''}" data-tool="${k}" aria-pressed="${tool === k}">${v}</button>`).join('')
+            + `<button type="button" class="ch-chip" data-act="undo"${n ? '' : ' disabled'} title="Прибрати останню лінію">↶</button>`
+            + `<button type="button" class="ch-chip" data-act="clear"${n ? '' : ' disabled'} title="Прибрати всі лінії цієї монети">🗑</button>`
+            + `<button type="button" class="ch-chip" data-act="auto" title="Автомасштаб шкали ціни">A</button>`
+            + `<button type="button" class="ch-chip${indOpen ? ' ch-on' : ''}" data-act="ind" aria-expanded="${indOpen}" aria-controls="coInd">ƒ Індикатори${indCount() ? ' · ' + indCount() : ''}</button>`
+            + (tool ? `<span class="lv-mu co-hint">${HINTS[tool]}</span>` : '');
+        renderIndPanel();
+    }
+
+    // ---------- індикатори графіка монети: ввімкнути й задати періоди (рахує indicators-core.js, малює charts.js) ----------
+    let indOpen = false;
+    const PARAM_LBL = { period: 'період', mult: 'σ', fast: 'швидка', slow: 'повільна', signal: 'сигнал' };
+    function indCount() {
+        const S = window.ScopeCharts, I = window.IndicatorsCore;
+        if (!S || !S.indicators || !I) return 0;
+        const s = S.indicators.get();
+        return I.ORDER.filter(id => s[id].on).length;
+    }
+    function renderIndPanel() {
+        const box = $('coInd'), S = window.ScopeCharts, I = window.IndicatorsCore;
+        if (!box) return;
+        box.hidden = !indOpen || st.quad || !S || !S.indicators || !I;
+        if (box.hidden) return;
+        const s = S.indicators.get(), panes = I.activePanes(s).length;
+        const row = id => {
+            const d = I.DEFS[id], it = s[id];
+            const full = d.kind === 'pane' && !it.on && panes >= I.MAX_PANES;
+            const inputs = Object.entries(d.params).map(([k, [, min, max]]) =>
+                `<label class="co-ind-p">${PARAM_LBL[k] || k}<input type="number" inputmode="decimal" data-ind="${id}" data-k="${k}" min="${min}" max="${max}" step="${k === 'mult' ? 0.1 : 1}" value="${it[k]}"></label>`).join('');
+            return `<div class="co-ind-row"><label class="co-ind-on"><input type="checkbox" data-ind="${id}" data-k="on"${it.on ? ' checked' : ''}${full ? ' disabled' : ''}> ${d.name}</label>${inputs}</div>`;
+        };
+        box.innerHTML = `<p class="co-ind-cap">На графіку</p>${I.ORDER.filter(id => I.DEFS[id].kind === 'overlay').map(row).join('')}
+<p class="co-ind-cap">Панелі під графіком <span class="lv-mu">(до ${I.MAX_PANES})</span></p>${I.ORDER.filter(id => I.DEFS[id].kind === 'pane').map(row).join('')}`;
+    }
+    function onIndChange(e) {
+        const el = e.target, S = window.ScopeCharts;
+        if (!el.dataset || !el.dataset.ind || !S) return;
+        const s = JSON.parse(JSON.stringify(S.indicators.get()));
+        s[el.dataset.ind][el.dataset.k] = el.dataset.k === 'on' ? el.checked : Number(el.value);
+        S.indicators.set(s);
+        const card = bigCard();
+        if (card) S.draw(card);
+        // розкладка панелей могла змінитися (галочки «до 2 панелей»); поле, у якому вводять число, не перемальовуємо
+        if (el.dataset.k === 'on' || e.type === 'change') renderDrawBar();
+        const cv = card && card.querySelector('canvas');
+        if (cv && cv.classList.contains('co-has-panes') !== hasPanes()) { cv.classList.toggle('co-has-panes', hasPanes()); S.draw(card); }
+    }
+    function hasPanes() {
+        const S = window.ScopeCharts, I = window.IndicatorsCore;
+        return !!(S && S.indicators && I && I.activePanes(S.indicators.get()).length);
     }
 
     function select(sym) {
@@ -207,6 +274,20 @@
             select(K.nextSym(listed.map(symbol => ({ symbol })), st.sym, a.kind === 'next' ? 1 : -1));
         });
         if (window.ScopeCharts) window.ScopeCharts.bindGestures($('coCharts'));
+        $('coDraw').addEventListener('click', e => {
+            const b = e.target.closest('button'); if (!b) return;
+            if (b.dataset.tool) { setTool(tool === b.dataset.tool ? '' : b.dataset.tool); return; }
+            const card = bigCard(), S = window.ScopeCharts;
+            if (!S) return;
+            if (b.dataset.act === 'undo') S.drawings.undo(st.sym);
+            if (b.dataset.act === 'clear' && confirm(`Прибрати всі лінії ${st.sym.replace(/USDT$/, '')}?`)) S.drawings.clear(st.sym);
+            if (b.dataset.act === 'auto' && card) S.autoScale(card);
+            if (b.dataset.act === 'ind') indOpen = !indOpen;
+            if (card) S.draw(card);
+            renderDrawBar();
+        });
+        $('coInd').addEventListener('change', onIndChange);
+        $('coCharts').addEventListener('scope:tool-done', () => { tool = ''; const c = bigCard(); if (c) delete c.dataset.tool; renderDrawBar(); });
         window.addEventListener('scope:rows', e => { rows = Array.isArray(e.detail) ? e.detail : []; render(); });
         let rt = null;
         window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (visible()) { renderCharts(); drawOi(); } }, 150); });
