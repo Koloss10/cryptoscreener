@@ -1,0 +1,9 @@
+// Налаштування Cloudflare Workers Builds для копій сайту на *.workers.dev (див. cf-worker.js).
+// Імʼя збирання Cloudflare підставляє сам за назвою Worker у панелі (WRANGLER_CI_OVERRIDE_NAME).
+{
+  "name": "cryptoscreener",
+  "main": "cf-worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "assets": { "directory": ".", "binding": "ASSETS" }
+}

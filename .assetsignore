@@ -1,0 +1,13 @@
+# Що НЕ публікувати як статичні файли на Cloudflare (сайт працює й без цього)
+.git
+.github
+node_modules
+supabase
+tests
+collector
+docs
+cf-probe
+cf-worker.js
+wrangler.jsonc
+package.json
+package-lock.json
