@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://www.okx.com https://api.bitget.com https://api.gateio.ws https://fapi.binance.com wss://fstream.binance.com https://api.binance.com https://data-api.binance.vision https://api.bybit.com https://ozffbhmfyoerdiosbfqq.supabase.co https://raw.githubusercontent.com https://api.telegram.org; object-src 'none'; base-uri 'none'; form-action 'self'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://www.okx.com https://api.bitget.com https://api.gateio.ws https://fapi.binance.com wss://fstream.binance.com https://api.binance.com https://data-api.binance.vision https://api.bybit.com https://ozffbhmfyoerdiosbfqq.supabase.co https://raw.githubusercontent.com https://api.telegram.org https://o4512438054551552.ingest.de.sentry.io; object-src 'none'; base-uri 'none'; form-action 'self'">
     <title>Okavo Scope — скринер криптовалют</title>
     <meta name="description" content="Скринер графіків ф'ючерсів, плотності в стакані, алерти 24/7, лістинги, формації, торгівля на Demo/Testnet і бот.">
     <meta name="theme-color" content="#0B0D12">
@@ -565,6 +565,9 @@
         <p class="pf-cap">Вигляд</p>
         <div id="moreThemes" class="pf-themes" role="group" aria-label="Тема оформлення"></div>
     </div>
+    <script src="vendor/sentry.min.js" defer></script>
+    <script src="js/shell/sentry-core.js" defer></script>
+    <script src="js/shell/sentry-init.js" defer></script>
     <script src="js/shell/shell.js" defer></script>
     <script src="js/shell/metrics.js" defer></script>
     <script src="js/shell/row-extras.js" defer></script>
