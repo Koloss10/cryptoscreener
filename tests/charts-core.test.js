@@ -251,3 +251,25 @@ test('EMA line and chart options of a workspace', () => {
     assert.equal(ws({}).dayRange, true); assert.equal(ws({ showVol: false }).showVol, false);
     assert.equal(ws({ cols: 6, limit: 24 }).limit, 24);
 });
+
+test('price scale: a manual range overrides autoscale; scale and pan keep the span sensible', () => {
+    const cs = [{ time: 0, open: 10, high: 12, low: 9, close: 11 }, { time: 60000, open: 11, high: 13, low: 10, close: 12 }];
+    const auto = C.layout(cs, 100, 100, 0, 0);
+    assert.equal(auto.min, 9); assert.equal(auto.max, 13);
+    const man = C.layout(cs, 100, 100, 0, 0, { min: 0, max: 20 });
+    assert.equal(man.min, 0); assert.equal(man.max, 20);
+    assert.equal(C.layout(cs, 100, 100, 0, 0, { min: 5, max: 5 }).min, 9);          // зіпсована шкала — автомасштаб
+    assert.deepEqual(C.scaleRange({ min: 10, max: 20 }, 2), { min: 5, max: 25 });
+    assert.deepEqual(C.scaleRange({ min: 10, max: 20 }, 0.5), { min: 12.5, max: 17.5 });
+    assert.deepEqual(C.panRange({ min: 10, max: 20 }, 50, 100), { min: 15, max: 25 });
+});
+
+test('drawings: time maps to x and back; broken drawings are dropped and the list is capped', () => {
+    const cs = Array.from({ length: 10 }, (_, i) => ({ time: i * 60000, open: 1, high: 1, low: 1, close: 1 }));
+    assert.equal(C.xAtTime(cs, 0, 10), 5);
+    assert.equal(C.xAtTime(cs, 90000, 10), 20);
+    assert.equal(C.timeAtX(cs, 20, 10), 90000);
+    const ok = C.normalizeDrawings([{ type: 'h', price: 5 }, { type: 't', t1: 1, p1: 2, t2: 3, p2: 4 }, { type: 'h', price: -1 }, { type: 't', t1: 1, p1: 2, t2: 1, p2: 4 }, null, { type: 'x' }]);
+    assert.deepEqual(ok, [{ type: 'h', price: 5 }, { type: 't', t1: 1, p1: 2, t2: 3, p2: 4 }]);
+    assert.equal(C.normalizeDrawings(Array.from({ length: 50 }, (_, i) => ({ type: 'h', price: i + 1 }))).length, C.MAX_DRAWINGS);
+});

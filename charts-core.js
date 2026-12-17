@@ -227,12 +227,14 @@
     // Розкладка свічок у прямокутнику w×h (пікселі, y вниз). Повертає тіла й тіні свічок і межі цін.
     // volH > 0 — нижня смуга такої висоти під стовпчики обсягу (vy, vh у кожної свічки), ціни — над нею.
     // Порожній масив або нульовий діапазон цін — без ділення на нуль (лінія посередині).
-    function layout(candles, w, h, pad = 4, volH = 0) {
+    // range — ручна шкала ціни { min, max } (перетягування шкали, як у TradingView); без неї — автомасштаб за видимими свічками
+    function layout(candles, w, h, pad = 4, volH = 0, range = null) {
         const list = (candles || []).filter(c => c && [c.open, c.high, c.low, c.close].every(v => num(v) !== null));
         if (!list.length || w <= 0 || h <= 0) return { items: [], min: null, max: null };
         let min = Infinity, max = -Infinity, maxVol = 0;
         const volOf = c => num(c.quote) || num(c.vol) || 0;
         for (const c of list) { if (c.low < min) min = c.low; if (c.high > max) max = c.high; maxVol = Math.max(maxVol, volOf(c)); }
+        if (range && num(range.min) !== null && num(range.max) !== null && range.max > range.min) { min = range.min; max = range.max; }
         const span = max - min;
         const vH = Math.max(0, Math.min(h / 2, volH));
         const innerH = Math.max(1, h - vH - 2 * pad);
@@ -261,6 +263,47 @@
     function indexAtX(L, x) {
         if (!L || !L.items || !L.items.length) return -1;
         return Math.max(0, Math.min(L.items.length - 1, Math.floor(x / L.step)));
+    }
+
+    // ---------- шкала ціни й малювання (як у TradingView, мінімальний набір) ----------
+    // Розтягнути або стиснути шкалу ціни навколо середини: factor > 1 — ширший діапазон (свічки менші)
+    function scaleRange(r, factor) {
+        if (!r || !(r.max > r.min)) return r;
+        const f = Math.max(0.05, Math.min(20, num(factor) || 1));
+        const mid = (r.max + r.min) / 2, half = (r.max - r.min) / 2 * f;
+        return { min: mid - half, max: mid + half };
+    }
+    // Зсунути шкалу на dy пікселів (вниз — додатне) при висоті області innerH
+    function panRange(r, dy, innerH) {
+        if (!r || !(r.max > r.min) || !(innerH > 0)) return r;
+        const d = (num(dy) || 0) / innerH * (r.max - r.min);
+        return { min: r.min + d, max: r.max + d };
+    }
+    // x точки з часом t у видимих свічках (крок step): між свічками — пропорційно, поза ними — продовжено
+    function xAtTime(candles, t, step) {
+        const list = candles || [];
+        if (!list.length || !(step > 0) || num(t) === null) return null;
+        const t0 = list[0].time;
+        const dt = list.length > 1 ? (list[list.length - 1].time - t0) / (list.length - 1) : 60000;
+        if (!(dt > 0)) return null;
+        return ((t - t0) / dt + 0.5) * step;
+    }
+    function timeAtX(candles, x, step) {
+        const list = candles || [];
+        if (!list.length || !(step > 0)) return null;
+        const t0 = list[0].time;
+        const dt = list.length > 1 ? (list[list.length - 1].time - t0) / (list.length - 1) : 60000;
+        return Math.round(t0 + (x / step - 0.5) * dt);
+    }
+    // Малюнки на графіку монети: горизонтальна лінія { type: 'h', price } і трендова { type: 't', t1, p1, t2, p2 }.
+    // Зберігаються по монеті; зіпсовані відкидаються, не більше MAX_DRAWINGS на монету.
+    const MAX_DRAWINGS = 30;
+    function normalizeDrawings(list) {
+        const pos = v => num(v) !== null && +v > 0;
+        return (Array.isArray(list) ? list : []).filter(d => d && (
+            (d.type === 'h' && pos(d.price)) ||
+            (d.type === 't' && pos(d.p1) && pos(d.p2) && num(d.t1) !== null && num(d.t2) !== null && d.t1 !== d.t2)
+        )).slice(-MAX_DRAWINGS).map(d => d.type === 'h' ? { type: 'h', price: +d.price } : { type: 't', t1: +d.t1, p1: +d.p1, t2: +d.t2, p2: +d.p2 });
     }
 
     // Робочий простір: назва + налаштування сітки. Невідомі або зіпсовані значення замінюються типовими.
@@ -336,7 +379,7 @@
     const api = {
         SORTS, MAX_SORTS, RESORTS, FILTERS, MAX_FILTERS, FORMATIONS, EMAS, GRIDS, rankRows, keepOrder, passFilter, formationMarks, emaLine,
         TFS, HTF, isHtf, klineUrl, parseKlines, mergeCandles, MAX_HISTORY, COLS, LIMITS, BARS, MAX_SPACES, MIN_BARS,
-        pickRows, candlesFor, layout, priceAtY, indexAtX, clampView, zoomView, panView, sliceView, atOldest,
+        pickRows, candlesFor, layout, priceAtY, indexAtX, scaleRange, panRange, xAtTime, timeAtX, normalizeDrawings, MAX_DRAWINGS, clampView, zoomView, panView, sliceView, atOldest,
         normalizeSpace, normalizeState, defaultSpaces, addSpace, removeSpace, toggleFav
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

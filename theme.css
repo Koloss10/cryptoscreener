@@ -235,6 +235,19 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 .co-tfs { margin: 6px 0; flex-wrap: wrap; }
 .co-stats { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 8px; }
 .co-charts { display: grid; gap: 8px; }
+.co-draw { margin: 0 0 6px; flex-wrap: wrap; align-items: center; }
+.co-draw .co-hint { font-size: 12px; margin-left: 4px; }
+.co-draw [disabled] { opacity: .4; cursor: default; }
+.co-ind { padding: 8px 10px; margin: 0 0 8px; display: grid; gap: 4px; }
+.co-ind-cap { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--mu); margin: 4px 0 0; }
+.co-ind-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; }
+.co-ind-on { min-width: 120px; display: inline-flex; align-items: center; gap: 6px; }
+.co-ind-on input:disabled + * , .co-ind-on:has(input:disabled) { opacity: .5; }
+.co-ind-p { display: inline-flex; align-items: center; gap: 4px; color: var(--mu); font-size: 12px; }
+.co-ind-p input { width: 64px; background: var(--pan2); border: 1px solid var(--ln); border-radius: 8px; color: var(--tx); padding: 2px 6px; }
+.co-big.co-has-panes { height: 560px; }
+@media (max-width: 900px) { .co-big.co-has-panes { height: 440px; } }
+.ch-card[data-tool] canvas { cursor: crosshair; }
 .co-charts.co-quad { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .co-big { height: 440px; }
 .co-quad .ch-canvas { height: 230px; }
@@ -315,3 +328,49 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 .sm-chart { margin: 6px 0 10px; }
 .sm-long { color: var(--up); border-color: var(--up); }
 .sm-short { color: var(--dn); border-color: var(--dn); }
+
+/* --- теми оформлення (profile-core.js THEMES; вибір у меню профілю). Палітри власні; за замовчуванням — «Темна» в :root --- */
+:root[data-theme="light"] {
+    --bg: #F5F7FB; --pan: #FFFFFF; --pan2: #EEF1F6; --ln: #D9DEE8; --tx: #141821; --mu: #5B6475;
+    --ac: #0891B2; --ac2: #7C3AED; --up: #059669; --dn: #E11D48; --warn: #B45309; --actx: #FFFFFF;
+    --glow1: rgba(8, 145, 178, .06); --glow2: rgba(124, 58, 237, .05); color-scheme: light;
+}
+:root[data-theme="midnight"] {
+    --bg: #05070D; --pan: #0B1020; --pan2: #080C18; --ln: #1B2340; --tx: #E4E8F5; --mu: #7D87A6;
+    --ac: #6366F1; --ac2: #A855F7; --up: #22C55E; --dn: #F43F5E; --warn: #F59E0B; --actx: #F5F7FF;
+    --glow1: rgba(99, 102, 241, .10); --glow2: rgba(168, 85, 247, .08);
+}
+:root[data-theme="ocean"] {
+    --bg: #061420; --pan: #0B1E2E; --pan2: #081826; --ln: #17324A; --tx: #E2EEF7; --mu: #7F9AB0;
+    --ac: #38BDF8; --ac2: #2DD4BF; --up: #2DD4BF; --dn: #F87171; --warn: #FACC15; --actx: #04131D;
+    --glow1: rgba(56, 189, 248, .10); --glow2: rgba(45, 212, 191, .08);
+}
+:root[data-theme="forest"] {
+    --bg: #08120C; --pan: #0F1D14; --pan2: #0B1710; --ln: #1E3326; --tx: #E3EFE6; --mu: #82998A;
+    --ac: #4ADE80; --ac2: #A3E635; --up: #4ADE80; --dn: #F87171; --warn: #FBBF24; --actx: #06130A;
+    --glow1: rgba(74, 222, 128, .08); --glow2: rgba(163, 230, 53, .06);
+}
+:root[data-theme="graphite"] {
+    --bg: #121212; --pan: #1B1B1D; --pan2: #161618; --ln: #2C2C30; --tx: #ECECEE; --mu: #9A9AA2;
+    --ac: #E5E7EB; --ac2: #9CA3AF; --up: #4ADE80; --dn: #F87171; --warn: #FBBF24; --actx: #111113;
+    --glow1: transparent; --glow2: transparent;
+}
+:root[data-theme="sand"] {
+    --bg: #F7F3EA; --pan: #FFFDF8; --pan2: #F0EADC; --ln: #E1D8C4; --tx: #2A2418; --mu: #6E6552;
+    --ac: #B45309; --ac2: #9A3412; --up: #15803D; --dn: #B91C1C; --warn: #A16207; --actx: #FFFFFF;
+    --glow1: rgba(180, 83, 9, .05); --glow2: rgba(154, 52, 18, .04); color-scheme: light;
+}
+:root[data-theme="amethyst"] {
+    --bg: #100B1A; --pan: #181127; --pan2: #140E21; --ln: #2C2142; --tx: #EEE8F8; --mu: #9A8DB3;
+    --ac: #C084FC; --ac2: #F472B6; --up: #34D399; --dn: #FB7185; --warn: #FBBF24; --actx: #1A0F2B;
+    --glow1: rgba(192, 132, 252, .10); --glow2: rgba(244, 114, 182, .08);
+}
+/* жорстко білий текст і сірі класи Tailwind-знімка — до кольорів теми (у темних темах виглядає так само) */
+.text-white { color: var(--tx); }
+.text-slate-400, .text-gray-400 { color: var(--mu); }
+:root[data-tone="light"] .panel, :root[data-tone="light"] .card { box-shadow: 0 1px 0 rgba(255, 255, 255, .6) inset, 0 8px 24px -18px rgba(20, 24, 33, .35); }
+:root[data-tone="light"] .lv-btn { background: var(--pan); }
+.pf-themes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.pf-theme { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--ln); background: var(--pan2); color: var(--tx); font: 500 13px Inter, sans-serif; cursor: pointer; text-align: left; }
+.pf-theme[aria-pressed="true"] { border-color: var(--ac); box-shadow: 0 0 0 1px var(--ac) inset; }
+.pf-theme-sw { flex: 0 0 auto; width: 18px; height: 18px; border-radius: 999px; border: 1px solid var(--ln); background: linear-gradient(135deg, var(--sw1) 50%, var(--sw2) 50%); }

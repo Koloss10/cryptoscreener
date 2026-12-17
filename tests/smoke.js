@@ -228,7 +228,7 @@ async function run(name, fn, browser) {
         assert.deepEqual(sent, []);                                                   // на сервер торгівлі нічого не пішло
     }, browser);
 
-    await run('charts on a phone: 4 cards by default, own limit for the phone, off-screen cards are not redrawn', async page => {
+    await run('charts on a phone: 9 cards by default, own limit for the phone, off-screen cards are not redrawn', async page => {
         await page.addInitScript(() => {
             window.__sockets = [];
             window.WebSocket = class { constructor(url) { this.url = url; window.__sockets.push(this); setTimeout(() => this.onopen && this.onopen(), 0); } close() {} };
@@ -249,13 +249,15 @@ async function run(name, fn, browser) {
         await page.evaluate(() => { const ws = window.__sockets[0]; ws.onopen(); ws.onmessage({ data: JSON.stringify({ stream: '!markPrice@arr@1s', data: [] }) }); window.liveFeed.tick(); });
         await page.waitForTimeout(300);
         const cards = () => page.locator('#chGrid .ch-card').count();
-        assert.equal(await cards(), 4);                                         // телефон: 4 картки, хоча простір має 9
-        assert.match(await page.textContent('#chCount'), /4 з 12 монет · телефон/);
-        assert.equal(await page.inputValue('#chLimit'), '4');
+        assert.equal(await cards(), 9);                                         // телефон: 9 карток за замовчуванням (з 17.12.2026)
+        assert.match(await page.textContent('#chCount'), /9 з 12 монет · телефон/);
+        assert.equal(await page.inputValue('#chLimit'), '9');
         await page.click('#chMore summary');
+        await page.selectOption('#chLimit', '4');
+        assert.equal(await cards(), 4);
+        assert.equal(await page.evaluate(() => localStorage.getItem('okavo_scope_charts_phone_limit')), '4');
         await page.selectOption('#chLimit', '9');
         assert.equal(await cards(), 9);
-        assert.equal(await page.evaluate(() => localStorage.getItem('okavo_scope_charts_phone_limit')), '9');
         assert.equal(await page.evaluate(() => localStorage.getItem('okavo_scope_charts_v1')), null);   // простір не чіпаємо
         // картка далеко внизу не перемальовується, поки її не прокрутять в екран
         await page.waitForTimeout(300);
@@ -521,6 +523,78 @@ async function run(name, fn, browser) {
         assert.equal((await page.$$('#dsBody tr[data-sym]')).length, 3);
         await page.reload(); await page.waitForTimeout(300);
         assert.equal(await page.inputValue('#dsMinUsd'), '100');
+    }, browser);
+
+    await run('coins: chart tools like TradingView (lines, price scale, alert from the chart) and indicators', async page => {
+        await page.route('**/futures/data/openInterestHist**', r => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '[]' }));
+        await liveSetup(page);
+        await page.evaluate(() => window.openCoin('ETHUSDT'));
+        await page.waitForTimeout(400);
+        const card = page.locator('#coCharts .ch-card').first();
+        const cv = card.locator('canvas');
+        const box = await cv.boundingBox();
+        // горизонтальна лінія: інструмент, клік на графіку — лінія збережена для ETH і інструмент вимкнувся
+        await page.click('#coDraw [data-tool="hline"]');
+        assert.equal(await card.getAttribute('data-tool'), 'hline');
+        await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.4);
+        const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('okavo_scope_drawings_v1')));
+        assert.equal(saved.ETHUSDT.length, 1); assert.equal(saved.ETHUSDT[0].type, 'h');
+        assert.equal(await card.getAttribute('data-tool'), null);
+        // тренд: два кліки
+        await page.click('#coDraw [data-tool="trend"]');
+        await page.mouse.click(box.x + box.width * 0.2, box.y + box.height * 0.6);
+        await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.3);
+        assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('okavo_scope_drawings_v1')).ETHUSDT.length), 2);
+        await page.click('#coDraw [data-act="undo"]');
+        assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('okavo_scope_drawings_v1')).ETHUSDT.length), 1);
+        // шкала ціни: колесо над нею вмикає ручний масштаб, «A» повертає авто
+        await page.mouse.move(box.x + box.width - 20, box.y + box.height * 0.5);
+        await page.mouse.wheel(0, -200); await page.waitForTimeout(100);
+        const manualRange = await page.evaluate(() => { const c = document.querySelector('#coCharts .ch-card canvas')._layout.L; return [c.min, c.max]; });
+        await page.click('#coDraw [data-act="auto"]'); await page.waitForTimeout(100);
+        const autoRange = await page.evaluate(() => { const c = document.querySelector('#coCharts .ch-card canvas')._layout.L; return [c.min, c.max]; });
+        assert.ok(manualRange[1] - manualRange[0] < autoRange[1] - autoRange[0], JSON.stringify({ manualRange, autoRange }));
+        // індикатори: RSI і MACD — дві панелі, третя (ATR) недоступна; налаштування збережено
+        await page.click('#coDraw [data-act="ind"]');
+        assert.equal(await page.isVisible('#coInd'), true);
+        await page.check('#coInd input[data-ind="sma"][data-k="on"]');
+        await page.check('#coInd input[data-ind="rsi"][data-k="on"]');
+        await page.check('#coInd input[data-ind="macd"][data-k="on"]');
+        assert.equal(await page.isDisabled('#coInd input[data-ind="atr"][data-k="on"]'), true);
+        await page.fill('#coInd input[data-ind="sma"][data-k="period"]', '7');
+        await page.dispatchEvent('#coInd input[data-ind="sma"][data-k="period"]', 'change');
+        const ind = await page.evaluate(() => JSON.parse(localStorage.getItem('okavo_scope_indicators_v1')));
+        assert.equal(ind.sma.on, true); assert.equal(ind.sma.period, 7); assert.equal(ind.rsi.on, true); assert.equal(ind.atr.on, false);
+        assert.match(await page.textContent('#coDraw [data-act="ind"]'), /3/);
+        const lay = await page.evaluate(() => { const c = document.querySelector('#coCharts .ch-card canvas'); return { mainH: c._layout.mainH, h: c.clientHeight, big: c.classList.contains('co-has-panes') }; });
+        assert.ok(lay.big && lay.mainH < lay.h - 90, JSON.stringify(lay));
+        // алерт з графіка: заповнює серверну форму «ціна перетне» для ETH і відкриває «Алерти», нічого не зберігає
+        await page.click('#coDraw [data-tool="alert"]');
+        const box2 = await cv.boundingBox();                 // панель індикаторів зсунула й збільшила графік
+        await page.mouse.click(box2.x + box2.width * 0.4, box2.y + 30);
+        assert.equal(await page.$eval('#view-alerts', e => e.classList.contains('hidden')), false);
+        assert.equal(await page.inputValue('#saType'), 'price_cross');
+        assert.equal(await page.inputValue('#saSyms'), 'ETH');
+        assert.ok(Number(await page.inputValue('#sa_price')) > 0);
+    }, browser);
+
+    await run('themes: the profile menu switches the palette, keeps it after reload and recolours the browser bar', async page => {
+        await page.route('**/api/v3/**', r => r.abort());
+        await page.goto(PAGE); await page.waitForTimeout(300);
+        const bg = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim());
+        assert.equal(await bg(), '#0B0D12');
+        await page.click('#pfBtn');
+        assert.equal(await page.locator('#pfThemes [data-theme-id]').count(), 8);
+        await page.click('#pfThemes [data-theme-id="light"]');
+        assert.equal(await page.getAttribute('html', 'data-theme'), 'light');
+        assert.equal(await bg(), '#F5F7FB');
+        assert.equal(await page.getAttribute('meta[name="theme-color"]', 'content'), '#F5F7FB');
+        await page.reload(); await page.waitForTimeout(300);
+        assert.equal(await page.getAttribute('html', 'data-theme'), 'light');
+        await page.click('#pfBtn');
+        await page.click('#pfThemes [data-theme-id="dark"]');
+        assert.equal(await page.getAttribute('html', 'data-theme'), null);
+        assert.equal(await bg(), '#0B0D12');
     }, browser);
 
     await run('density: a row click opens that coin on the big chart in «Монети»', async page => {

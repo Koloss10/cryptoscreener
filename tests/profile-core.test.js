@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const P = require('../profile-core.js');
 
 test('normalizeProfile repairs broken storage and strips markup from the name', () => {
-    assert.deepEqual(P.normalizeProfile(null), { name: '', color: 'pink', startTab: 'charts', v: 2 });
+    assert.deepEqual(P.normalizeProfile(null), { name: '', color: 'pink', startTab: 'charts', theme: 'dark', v: 2 });
     const p = P.normalizeProfile({ name: '  <b>Андрій</b>  ', color: 'nope', startTab: 'trade' });
     assert.equal(p.name, 'bАндрій/b');
     assert.equal(p.color, 'pink');
@@ -49,4 +49,22 @@ test('old profiles: the former default «Скринер» moves to «Графі�
     assert.equal(P.normalizeProfile({ startTab: 'sig', v: 2 }).startTab, 'charts');
     assert.equal(P.normalizeProfile({ startTab: 'dens' }).startTab, 'dens');
     assert.equal(P.normalizeProfile({ startTab: 'sim', v: 2 }).startTab, 'sim');
+});
+
+test('themes: known theme kept, unknown falls back to dark; every theme has a name, tone and colours', () => {
+    assert.equal(P.normalizeProfile({ theme: 'ocean' }).theme, 'ocean');
+    assert.equal(P.normalizeProfile({ theme: 'light' }).theme, 'light');
+    assert.equal(P.normalizeProfile({ theme: '<x>' }).theme, 'dark');
+    assert.equal(P.normalizeProfile({ theme: 'toString' }).theme, 'dark');
+    assert.ok(Object.keys(P.THEMES).length >= 8);
+    for (const t of Object.values(P.THEMES)) {
+        assert.ok(t.name && ['dark', 'light'].includes(t.tone));
+        assert.match(t.bg, /^#[0-9A-F]{6}$/i);
+        t.sw.forEach(c => assert.match(c, /^#[0-9A-F]{6}$/i));
+    }
+});
+
+test('every theme except the default has its palette in theme.css', () => {
+    const css = require('fs').readFileSync(require('path').join(__dirname, '..', 'theme.css'), 'utf8');
+    for (const k of Object.keys(P.THEMES)) if (k !== 'dark') assert.ok(css.includes(`:root[data-theme="${k}"]`), k);
 });

@@ -51,6 +51,7 @@
                         <label class="pf-field">Імʼя<input id="pfName" type="text" maxlength="32" autocomplete="nickname" placeholder="Як вас називати"></label>
                         <div class="pf-field">Колір аватара<div id="pfColors" class="pf-colors" role="group" aria-label="Колір аватара"></div></div>
                         <label class="pf-field">Стартова вкладка<select id="pfStart"></select></label>
+                        <div class="pf-field">Тема оформлення<div id="pfThemes" class="pf-themes" role="group" aria-label="Тема оформлення"></div></div>
                     </div>
                     <div class="pf-sec" id="pfFavRow">
                         <button type="button" id="pfGoFavs" class="pf-row"><span>⭐ Обране</span><span id="pfFavs" class="lv-mu"></span></button>
@@ -98,12 +99,14 @@
                 </div>
                 <div class="ch-group co-tfs" id="coTf" role="group" aria-label="Таймфрейм"></div>
                 <dl class="ch-stats co-stats" id="coStats"></dl>
+                <div id="coDraw" class="ch-group co-draw" role="toolbar" aria-label="Інструменти графіка"></div>
+                <div id="coInd" class="co-ind panel" role="group" aria-label="Індикатори графіка" hidden></div>
                 <div id="coCharts" class="co-charts"></div>
                 <div id="coOiWrap" class="co-oi">
                     <div class="co-oi-head"><span class="lv-mu">Відкритий інтерес</span><span id="coOiInfo" class="lv-mu"></span></div>
                     <canvas id="coOi" class="co-oi-canvas" role="img" aria-label="Відкритий інтерес"></canvas>
                 </div>
-                <p class="lv-note">Пробіл або ↓ — наступна монета, ↑ — попередня, Alt+1…6 — таймфрейм. Колесо або щипок — масштаб, перетягування — прокрутка. Це аналітика, а не рекомендація.</p>
+                <p class="lv-note">Пробіл або ↓ — наступна монета, ↑ — попередня, Alt+1…6 — таймфрейм. Колесо або щипок — масштаб, перетягування — прокрутка. Шкалу ціни праворуч можна тягнути вгору й униз або крутити колесом над нею; подвійний клік по шкалі або «A» — автомасштаб. Лінії зберігаються для кожної монети в цьому браузері. «🔔 Алерт» відкриває форму алерту з ціною, на яку ви торкнулися. Це аналітика, а не рекомендація.</p>
             </div>
             <aside class="co-side" aria-label="Монети">
                 <div class="co-tools">
@@ -492,6 +495,7 @@
     <script src="coins-core.js" defer></script>
     <script src="levels-core.js" defer></script>
     <script src="densmap-core.js" defer></script>
+    <script src="indicators-core.js" defer></script>
     <script src="charts-core.js" defer></script>
     <script src="assist-core.js" defer></script>
     <script src="feed.js" defer></script>

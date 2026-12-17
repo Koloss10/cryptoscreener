@@ -11,7 +11,7 @@
     const C = window.ChartsCore;
     const STORE_KEY = 'okavo_scope_charts_v1';
     const PHONE_KEY = 'okavo_scope_charts_phone_limit';   // скільки карток показувати на телефоні (окремо від простору)
-    const PHONE_DEFAULT = 4;
+    const PHONE_DEFAULT = 9;      // з 17.12.2026: картки поза екраном не малюються, тож 9 телефон тягне легко
     let st = load();
     let phoneLimit = loadPhoneLimit();
     let rows = [];
@@ -196,7 +196,7 @@
     function viewOf(card) {
         const key = vkOf(card), tf = tfOf(card);
         const v = views[key];
-        return v && v.tf === tf ? v : (views[key] = { tf, bars: barsOf(card), end: 0, want: 0 });
+        return v && v.tf === tf ? v : (views[key] = { tf, bars: barsOf(card), end: 0, want: 0, y: null });
     }
     // Усі свічки картки: для 1h/4h/1d — з біржі; для 1m–15m — потік, а коли потрібно більше — ще й історія з біржі.
     // Повертає { candles, loading }.
@@ -249,19 +249,25 @@
         card.dataset.view = `${v.bars},${v.end},${all.length}`;
         const candles = C.sliceView(all, v);
         const dpr = window.devicePixelRatio || 1;
-        const w = Math.max(10, cv.clientWidth), h = Math.max(10, cv.clientHeight);
-        if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+        const w = Math.max(10, cv.clientWidth), fullH = Math.max(10, cv.clientHeight);
+        // індикатори — лише на графіку монети (картки з data-draw); кожна панель (RSI, MACD, ATR) забирає смугу знизу
+        const ind = card.dataset.draw && window.IndicatorsCore ? indicators.get() : null;
+        const nPanes = ind ? window.IndicatorsCore.activePanes(ind).length : 0;
+        const paneH = nPanes ? Math.max(48, Math.round(fullH * 0.18)) : 0;
+        const h = Math.max(40, fullH - paneH * nPanes);
+        if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(fullH * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(fullH * dpr); }
         const ctx = cv.getContext && cv.getContext('2d');
         if (!ctx) return;
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.clearRect(0, 0, w, h);
+        ctx.clearRect(0, 0, w, fullH);
         const css = getComputedStyle(document.documentElement);
         const upC = css.getPropertyValue('--up').trim() || '#34D399', dnC = css.getPropertyValue('--dn').trim() || '#FB7185';
         const muC = css.getPropertyValue('--mu').trim() || '#8A93A6', acC = css.getPropertyValue('--ac').trim() || '#22D3EE';
         const plotW = w - LABEL_W;
         const volH = opts.showVol ? Math.round(h * 0.2) : 0;
-        const L = C.layout(candles, plotW, h, 6, volH);
-        cv._layout = { L, plotW, count: candles.length };
+        const L = C.layout(candles, plotW, h, 6, volH, v0.y);
+        cv._layout = { L, plotW, count: candles.length, mainH: h };
+        cv._candles = candles;
         if (!L.items.length) {
             ctx.fillStyle = muC; ctx.font = '12px Inter, sans-serif'; ctx.textAlign = 'center';
             ctx.fillText(loading ? `Завантажую свічки ${tf}…` : C.isHtf(tf) ? `Свічки ${tf} недоступні` : 'Чекаю свічки…', w / 2, h / 2);
@@ -291,6 +297,20 @@
                 if (on) ctx.lineTo(x, y); else { ctx.moveTo(x, y); on = true; }
             });
             ctx.stroke(); ctx.lineWidth = 1;
+        }
+        // індикатори на графіку (SMA, EMA, Боллінджер, VWAP) і підписи ввімкнених угорі ліворуч
+        const indRes = ind ? indicatorsFor(card, all, tf, ind) : null;
+        if (indRes) {
+            ctx.save(); ctx.beginPath(); ctx.rect(0, 0, plotW, h); ctx.clip();
+            for (const ov of indRes.overlays) for (const ln of ov.lines) {
+                ctx.strokeStyle = IND_C[ln.key] || muC; ctx.lineWidth = ln.key === 'bbM' ? 1 : 1.3; ctx.globalAlpha = ov.id === 'bb' ? 0.8 : 1;
+                ctx.setLineDash(ln.key === 'bbM' ? [3, 3] : []);
+                strokeSeries(ctx, ln.values, first, L.items, yOf);
+            }
+            ctx.restore(); ctx.setLineDash([]); ctx.globalAlpha = 1; ctx.lineWidth = 1;
+            ctx.font = '9px Inter, sans-serif'; ctx.textAlign = 'left';
+            let lx = 4;
+            for (const ov of indRes.overlays) { ctx.fillStyle = IND_C[ov.lines[0].key] || muC; ctx.fillText(ov.label, lx, 11); lx += ctx.measureText(ov.label).width + 8; }
         }
         // автоматичні рівні: опір — колір падіння, підтримка — росту; підпис — кількість дотиків
         const { levels, lines } = levelsFor(card, all, tf, opts);
@@ -337,6 +357,8 @@
             }
             ctx.setLineDash([]);
         }
+        // свої малюнки (лише графіки з data-draw: «Монети») і точка трендової лінії, що малюється зараз
+        if (card.dataset.draw) paintDrawings(ctx, card, sym, candles, L, plotW, yOf);
         // лінія й мітка останньої видимої ціни, межі діапазону; якщо вид зсунутий в історію — мітка приглушена
         const lastC = v.end ? muC : acC;
         ctx.setLineDash([3, 3]); ctx.strokeStyle = lastC;
@@ -348,27 +370,167 @@
         ctx.fillStyle = lastC;
         ctx.fillText(price(candles[candles.length - 1].close), plotW + 4, Math.min(h - 16, Math.max(24, L.lastY + 3)));
         if (v.end) { ctx.fillStyle = muC; ctx.textAlign = 'right'; ctx.fillText('↻ двічі клікніть — до останніх', plotW - 4, h - 4); }
+        if (v0.y) { ctx.fillStyle = muC; ctx.textAlign = 'right'; ctx.fillText('A', w - 4, 12); }      // шкала ціни вручну
+        // панелі індикаторів під графіком: RSI 0–100 з рівнями 30/70, MACD з гістограмою, ATR
+        if (indRes) indRes.panes.forEach((pn, k) => paintPane(ctx, pn, { top: h + k * paneH, height: paneH, plotW, w, first, items: L.items, count: candles.length, muC, upC, dnC, lnC: css.getPropertyValue('--ln').trim() || '#222838' }));
         // хрестик під курсором: лінії, ціна праворуч, час свічки внизу
         const hv = hover[vkOf(card)];
-        if (hv && hv.x >= 0 && hv.x <= plotW && hv.y >= 0 && hv.y <= h) {
+        if (hv && hv.x >= 0 && hv.x <= plotW && hv.y >= 0 && hv.y <= fullH) {
             const i = C.indexAtX(L, hv.x), it = L.items[i], c = candles[i];
             ctx.strokeStyle = muC; ctx.setLineDash([2, 3]);
-            ctx.beginPath(); ctx.moveTo(Math.round(it.cx) + 0.5, 0); ctx.lineTo(Math.round(it.cx) + 0.5, h);
+            ctx.beginPath(); ctx.moveTo(Math.round(it.cx) + 0.5, 0); ctx.lineTo(Math.round(it.cx) + 0.5, fullH);
             ctx.moveTo(0, Math.round(hv.y) + 0.5); ctx.lineTo(plotW, Math.round(hv.y) + 0.5); ctx.stroke(); ctx.setLineDash([]);
-            const p = C.priceAtY(L, hv.y);
+            const p = hv.y <= h ? C.priceAtY(L, hv.y) : null;
             const boxY = Math.max(2, Math.min(h - 16, hv.y - 7));
-            ctx.fillStyle = acC; ctx.fillRect(plotW + 1, boxY, LABEL_W - 2, 14);
-            ctx.fillStyle = '#0B0F17'; ctx.textAlign = 'left';
+            if (p !== null) { ctx.fillStyle = acC; ctx.fillRect(plotW + 1, boxY, LABEL_W - 2, 14); }
+            ctx.fillStyle = css.getPropertyValue('--actx').trim() || '#0B0F17'; ctx.textAlign = 'left';
             if (p !== null) ctx.fillText(price(p), plotW + 4, boxY + 10);
             if (c && Number.isFinite(c.time)) {
                 const t = timeLabel(c.time, tf);
                 const tw = ctx.measureText(t).width + 8;
                 const tx = Math.max(0, Math.min(plotW - tw, it.cx - tw / 2));
-                ctx.fillStyle = acC; ctx.fillRect(tx, h - 15, tw, 14);
-                ctx.fillStyle = '#0B0F17'; ctx.fillText(t, tx + 4, h - 5);
+                ctx.fillStyle = acC; ctx.fillRect(tx, fullH - 15, tw, 14);
+                ctx.fillStyle = css.getPropertyValue('--actx').trim() || '#0B0F17'; ctx.fillText(t, tx + 4, fullH - 5);
             }
         }
     }
+
+    // ---------- індикатори графіка монети (indicators-core.js): одні налаштування для всіх монет, у цьому браузері ----------
+    const IND_KEY = 'okavo_scope_indicators_v1';
+    const IND_C = { sma: '#F59E0B', ema: '#8B5CF6', bbU: '#06B6D4', bbM: '#06B6D4', bbL: '#06B6D4', vwap: '#EC4899',
+        rsi: '#8B5CF6', macd: '#06B6D4', macdS: '#F59E0B', atr: '#EC4899' };
+    const indicators = (() => {
+        const I = () => window.IndicatorsCore;
+        let cur = null;
+        const get = () => {
+            if (!cur) { let raw = null; try { raw = JSON.parse(localStorage.getItem(IND_KEY) || 'null'); } catch (e) { /* пошкоджено */ } cur = I().normalize(raw); }
+            return cur;
+        };
+        const set = next => { cur = I().normalize(next); try { localStorage.setItem(IND_KEY, JSON.stringify(cur)); } catch (e) { /* приватний режим */ } indCache.clear(); return cur; };
+        return { get, set };
+    })();
+    const indCache = new Map();   // ключ виду → { key, res }; перераховується лише з новою свічкою чи новими налаштуваннями
+    function indicatorsFor(card, all, tf, s) {
+        if (!all.length) return null;
+        const key = `${tf}|${all.length}|${all[all.length - 1].time}|${all[all.length - 1].close}|${JSON.stringify(s)}`;
+        const c = indCache.get(vkOf(card));
+        if (c && c.key === key) return c.res;
+        const res = window.IndicatorsCore.compute(all, s);
+        indCache.set(vkOf(card), { key, res });
+        return res;
+    }
+    // Лінія ряду values (уся історія) у видимій частині: індекс first — перша видима свічка
+    function strokeSeries(ctx, values, first, items, yOf) {
+        ctx.beginPath();
+        let on = false;
+        for (let i = 0; i < items.length; i++) {
+            const v = values[first + i];
+            if (v === null || v === undefined) { on = false; continue; }
+            const x = items[i].cx, y = yOf(v);
+            if (on) ctx.lineTo(x, y); else { ctx.moveTo(x, y); on = true; }
+        }
+        ctx.stroke();
+    }
+    function paintPane(ctx, pn, o) {
+        const rg = window.IndicatorsCore.paneRange(pn, o.first, o.first + o.count);
+        ctx.strokeStyle = o.lnC; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(0, o.top + 0.5); ctx.lineTo(o.w, o.top + 0.5); ctx.stroke();
+        ctx.font = '9px Inter, sans-serif'; ctx.textAlign = 'left'; ctx.fillStyle = o.muC;
+        ctx.fillText(pn.label, 4, o.top + 11);
+        if (!rg) return;
+        const top = o.top + 4, hh = o.height - 8;
+        const yOf = v => top + (rg.max - v) / (rg.max - rg.min) * hh;
+        ctx.save(); ctx.beginPath(); ctx.rect(0, o.top, o.plotW, o.height); ctx.clip();
+        ctx.setLineDash([2, 3]); ctx.strokeStyle = o.muC; ctx.globalAlpha = 0.6;
+        for (const g of pn.guides || []) { const y = Math.round(yOf(g)) + 0.5; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(o.plotW, y); ctx.stroke(); }
+        ctx.setLineDash([]); ctx.globalAlpha = 1;
+        if (pn.hist) {
+            const y0 = yOf(0);
+            for (let i = 0; i < o.items.length; i++) {
+                const v = pn.hist[o.first + i];
+                if (v === null || v === undefined) continue;
+                const it = o.items[i], y = yOf(v);
+                ctx.fillStyle = v >= 0 ? o.upC : o.dnC; ctx.globalAlpha = 0.5;
+                ctx.fillRect(it.x, Math.min(y, y0), Math.max(1, it.w), Math.max(1, Math.abs(y0 - y)));
+            }
+            ctx.globalAlpha = 1;
+        }
+        for (const ln of pn.lines) { ctx.strokeStyle = IND_C[ln.key] || o.muC; ctx.lineWidth = 1.2; strokeSeries(ctx, ln.values, o.first, o.items, yOf); }
+        ctx.restore(); ctx.lineWidth = 1;
+        // остання видима величина праворуч
+        const lastLine = pn.lines[0].values;
+        let last = null;
+        for (let i = o.first + o.count - 1; i >= o.first; i--) if (lastLine[i] !== null && lastLine[i] !== undefined) { last = lastLine[i]; break; }
+        ctx.font = '9px "JetBrains Mono", monospace'; ctx.fillStyle = IND_C[pn.lines[0].key] || o.muC;
+        if (last !== null) ctx.fillText(Math.abs(last) >= 100 ? last.toFixed(1) : Math.abs(last) >= 1 ? last.toFixed(2) : last.toPrecision(3), o.plotW + 4, Math.min(o.top + o.height - 4, Math.max(o.top + 12, yOf(last) + 3)));
+    }
+
+    // ---------- малюнки на графіку монети (горизонтальні й трендові лінії), по монеті в цьому браузері ----------
+    const DRAW_KEY = 'okavo_scope_drawings_v1';
+    const drawings = (() => {
+        let all = {};
+        try { const o = JSON.parse(localStorage.getItem(DRAW_KEY) || 'null'); if (o && typeof o === 'object') all = o; } catch (e) { /* пошкоджено — з нуля */ }
+        const save = () => { try { localStorage.setItem(DRAW_KEY, JSON.stringify(all)); } catch (e) { /* приватний режим */ } };
+        const get = sym => C.normalizeDrawings(all[sym]);
+        return {
+            get,
+            add: (sym, d) => { all[sym] = C.normalizeDrawings([...get(sym), d]); save(); },
+            undo: sym => { const l = get(sym); l.pop(); all[sym] = l; if (!l.length) delete all[sym]; save(); },
+            clear: sym => { delete all[sym]; save(); }
+        };
+    })();
+    function paintDrawings(ctx, card, sym, candles, L, plotW, yOf) {
+        const css = getComputedStyle(document.documentElement);
+        const hC = css.getPropertyValue('--warn').trim() || '#FBBF24', tC = css.getPropertyValue('--ac2').trim() || '#8B5CF6';
+        ctx.save();
+        ctx.beginPath(); ctx.rect(0, 0, plotW, ctx.canvas.height); ctx.clip();
+        ctx.lineWidth = 1.5; ctx.font = '10px "JetBrains Mono", monospace';
+        for (const d of drawings.get(sym)) {
+            if (d.type === 'h') {
+                const y = Math.round(yOf(d.price)) + 0.5;
+                ctx.strokeStyle = hC; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(plotW, y); ctx.stroke();
+                ctx.fillStyle = hC; ctx.textAlign = 'left'; ctx.fillText(price(d.price), 4, y - 3);
+            } else {
+                const x1 = C.xAtTime(candles, d.t1, L.step), x2 = C.xAtTime(candles, d.t2, L.step);
+                if (x1 === null || x2 === null) continue;
+                // промінь: від першої точки через другу до правого краю
+                const slope = (yOf(d.p2) - yOf(d.p1)) / (x2 - x1);
+                const xr = Math.max(x1, x2) < plotW ? plotW : Math.max(x1, x2);
+                ctx.strokeStyle = tC; ctx.beginPath(); ctx.moveTo(x1, yOf(d.p1)); ctx.lineTo(xr, yOf(d.p1) + slope * (xr - x1)); ctx.stroke();
+            }
+        }
+        const pend = card._pending;
+        if (pend && pend.sym === sym) {
+            const x = C.xAtTime(candles, pend.t, L.step);
+            if (x !== null) { ctx.fillStyle = tC; ctx.beginPath(); ctx.arc(x, yOf(pend.p), 4, 0, Math.PI * 2); ctx.fill(); }
+        }
+        ctx.restore();
+    }
+    // Натискання на графік з вибраним інструментом: лінія, трендова (дві точки) або алерт на ціну
+    function useTool(card, pos) {
+        const cv = card.querySelector('canvas'), lay = cv._layout, sym = card.dataset.sym, tool = card.dataset.tool;
+        if (!lay || !lay.L || !lay.L.items.length || pos.x > lay.plotW || pos.y > (lay.mainH || Infinity)) return;
+        const p = C.priceAtY(lay.L, pos.y);
+        if (!(p > 0)) return;
+        const done = () => { delete card._pending; card.dispatchEvent(new CustomEvent('scope:tool-done', { bubbles: true })); draw(card); };
+        if (tool === 'hline') { drawings.add(sym, { type: 'h', price: p }); done(); return; }
+        if (tool === 'alert') { done(); if (window.prefillServerAlert) window.prefillServerAlert({ symbol: sym, price: p }); return; }
+        if (tool === 'trend') {
+            const t = C.timeAtX(cv._candles, pos.x, lay.L.step);
+            if (t === null) return;
+            const pend = card._pending;
+            if (!pend || pend.sym !== sym) { card._pending = { sym, t, p }; draw(card); return; }
+            if (t !== pend.t) drawings.add(sym, { type: 't', t1: pend.t, p1: pend.p, t2: t, p2: p });
+            done();
+        }
+    }
+    // Поточна шкала ціни картки: ручна або та, що зараз намальована автомасштабом
+    function rangeOf(card) {
+        const v = viewOf(card), lay = card.querySelector('canvas')._layout;
+        if (v.y) return v.y;
+        return lay && lay.L && lay.L.min !== null ? { min: lay.L.min, max: lay.L.max } : null;
+    }
+    const onAxis = (card, pos) => { const lay = card.querySelector('canvas')._layout; return !!lay && pos.x > lay.plotW; };
 
     // ---------- масштаб, прокрутка, хрестик ----------
     function cardOf(el) { const card = el && el.closest && el.closest('.ch-card'); return card && card.querySelector('canvas') === el ? card : null; }
@@ -402,18 +564,26 @@
         grid.addEventListener('wheel', e => {
             const card = cardOf(e.target); if (!card) return;
             e.preventDefault();
-            const { x } = plotPos(e.target, e);
+            const pos = plotPos(e.target, e), { x } = pos;
+            if (onAxis(card, pos)) {                                                   // колесо над шкалою ціни — масштаб по вертикалі
+                const r = rangeOf(card); if (!r) return;
+                viewOf(card).y = C.scaleRange(r, Math.exp(Math.max(-1, Math.min(1, e.deltaY * 0.002))));
+                draw(card); return;
+            }
             if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) panBy(card, -e.deltaX);     // горизонтальна прокрутка тачпада
             else zoomAt(card, Math.exp(Math.max(-1, Math.min(1, e.deltaY * 0.002))), x);
         }, { passive: false });
         grid.addEventListener('pointerdown', e => {
             const card = cardOf(e.target); if (!card || (e.pointerType === 'mouse' && e.button !== 0)) return;
+            const pos0 = plotPos(e.target, e);
+            if (card.dataset.tool && !pts.size) { useTool(card, pos0); return; }      // інструмент малювання: натискання ставить точку
             try { e.target.setPointerCapture(e.pointerId); } catch (err) { /* старі браузери — без захоплення */ }
-            pts.set(e.pointerId, plotPos(e.target, e));
+            pts.set(e.pointerId, pos0);
             if (pts.size === 2) {
                 const [a, b] = [...pts.values()];
                 drag = { card, pinch: { dist: Math.hypot(a.x - b.x, a.y - b.y) || 1 } };
-            } else drag = { card, lastX: e.clientX };
+            } else if (onAxis(card, pos0)) drag = { card, axis: { y0: e.clientY, r0: rangeOf(card) } };   // тягнути шкалу ціни
+            else drag = { card, lastX: e.clientX, lastY: e.clientY };
             if (e.pointerType !== 'mouse') { hover[vkOf(card)] = plotPos(e.target, e); draw(card); }
             card.classList.add('ch-grab');
         });
@@ -428,10 +598,17 @@
                 drag.pinch.dist = dist;
                 return;
             }
+            if (drag && drag.card === card && pts.has(e.pointerId) && drag.axis) {
+                if (drag.axis.r0) { viewOf(card).y = C.scaleRange(drag.axis.r0, Math.exp((e.clientY - drag.axis.y0) * 0.01)); draw(card); }
+                return;
+            }
             if (drag && drag.card === card && pts.has(e.pointerId) && drag.lastX !== undefined) {
-                const dx = e.clientX - drag.lastX;
-                drag.lastX = e.clientX;
+                const dx = e.clientX - drag.lastX, dy = e.clientY - (drag.lastY === undefined ? e.clientY : drag.lastY);
+                drag.lastX = e.clientX; drag.lastY = e.clientY;
+                const v = viewOf(card), lay = card.querySelector('canvas')._layout;
+                if (dy && v.y && lay && lay.L) v.y = C.panRange(v.y, dy, lay.L.innerH);   // ручна шкала: тягнути й по вертикалі
                 if (dx) { delete hover[vkOf(card)]; panBy(card, dx); }
+                else if (dy && v.y) draw(card);
                 return;
             }
             if (e.pointerType === 'mouse') { hover[vkOf(card)] = pos; draw(card); }
@@ -440,7 +617,7 @@
             pts.delete(e.pointerId);
             if (!drag) return;
             const card = drag.card;
-            if (pts.size === 1) { drag = { card, lastX: undefined }; return; }     // з двох пальців лишився один — без стрибка
+            if (pts.size === 1) { drag = { card, lastX: undefined, lastY: undefined }; return; }     // з двох пальців лишився один — без стрибка
             if (!pts.size) { card.classList.remove('ch-grab'); if (e.pointerType !== 'mouse') delete hover[vkOf(card)]; drag = null; draw(card); }
         };
         grid.addEventListener('pointerup', up);
@@ -452,7 +629,8 @@
         grid.addEventListener('dblclick', e => {
             const card = cardOf(e.target); if (!card) return;
             const v = viewOf(card);
-            v.bars = barsOf(card); v.end = 0; v.want = 0;
+            if (onAxis(card, plotPos(e.target, e))) { v.y = null; draw(card); return; }    // подвійний клік по шкалі — автомасштаб ціни
+            v.bars = barsOf(card); v.end = 0; v.want = 0; v.y = null;
             draw(card);
         });
     }
@@ -611,7 +789,12 @@
         bind();
         renderSpaces(); renderControls();
         // Ті самі інтерактивні графіки для інших вкладок («Монети»): картка .ch-card з data-sym і полотном
-        window.ScopeCharts = { draw, bindGestures: bindChartGestures, row: sym => rowBy.get(sym), provide: (name, fn) => providers.set(name, fn) };
+        window.ScopeCharts = {
+            draw, bindGestures: bindChartGestures, row: sym => rowBy.get(sym), provide: (name, fn) => providers.set(name, fn),
+            drawings: { get: drawings.get, undo: drawings.undo, clear: drawings.clear },
+            autoScale: card => { viewOf(card).y = null; draw(card); },
+            indicators: { get: () => indicators.get(), set: next => indicators.set(next) }
+        };
         // перемалювати відкриті графіки без перебудови сітки (нові плотності тощо)
         window.redrawCharts = () => {
             if (visible()) $('chGrid').querySelectorAll('.ch-card').forEach(drawIfSeen);

@@ -8,6 +8,17 @@
     // Вкладки, які можна зробити стартовими (ідентифікатори view-*); підпис — для списку в меню
     // З 17.12.2026 у Scope лише розділи, як у Digash; старі «Скринер»-таблиця, «Сигнали» й «Термінал» прибрані
     const START_TABS = { charts: 'Скринер', coins: 'Монети', dens: 'Плотності', alerts: 'Алерти', listings: 'Лістинги', form: 'Формації', cons: 'Конструктор', cmp: 'Арбітраж', psych: 'Психологія', sim: 'Симулятор' };
+    // Теми оформлення (палітри — у theme.css, :root[data-theme=…]); tone — світла чи темна, bg — колір рядка браузера
+    const THEMES = {
+        dark:     { name: 'Темна',    tone: 'dark',  bg: '#0B0D12', sw: ['#12151D', '#22D3EE'] },
+        light:    { name: 'Світла',   tone: 'light', bg: '#F5F7FB', sw: ['#FFFFFF', '#0891B2'] },
+        midnight: { name: 'Північ',   tone: 'dark',  bg: '#05070D', sw: ['#0B1020', '#6366F1'] },
+        ocean:    { name: 'Океан',    tone: 'dark',  bg: '#061420', sw: ['#0B1E2E', '#38BDF8'] },
+        forest:   { name: 'Ліс',      tone: 'dark',  bg: '#08120C', sw: ['#0F1D14', '#4ADE80'] },
+        graphite: { name: 'Графіт',   tone: 'dark',  bg: '#121212', sw: ['#1B1B1D', '#E5E7EB'] },
+        sand:     { name: 'Пісок',    tone: 'light', bg: '#F7F3EA', sw: ['#FFFDF8', '#B45309'] },
+        amethyst: { name: 'Аметист',  tone: 'dark',  bg: '#100B1A', sw: ['#181127', '#C084FC'] }
+    };
     const DEFAULT_TAB = 'charts';   // з 16.12.2026 Scope відкривається сіткою графіків (як скрінери графіків); раніше — «Скринер»
 
     // v: 2 — профіль після зміни стартової вкладки за замовчуванням. У старих профілях (без v) «Скринер» стояв лише як
@@ -20,6 +31,7 @@
             name,
             color: COLORS.includes(o.color) ? o.color : COLORS[0],
             startTab,
+            theme: Object.prototype.hasOwnProperty.call(THEMES, o.theme) ? o.theme : 'dark',
             v: 2
         };
     }
@@ -57,7 +69,7 @@
             : { text: `Увійшли: ${who} · потрібна 2FA`, tone: 'warn', action: '🔐 Підтвердити 2FA' };
     }
 
-    const api = { COLORS, START_TABS, DEFAULT_TAB, normalizeProfile, initials, displayName, startTabFor, maskEmail, accountLine };
+    const api = { COLORS, THEMES, START_TABS, DEFAULT_TAB, normalizeProfile, initials, displayName, startTabFor, maskEmail, accountLine };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.ProfileCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
