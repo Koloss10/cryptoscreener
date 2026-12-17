@@ -1,7 +1,7 @@
 // Пробний Cloudflare Worker для збирача Okavo Scope: чи відповідають біржі на запити з мережі Cloudflare.
 // Лише публічні GET-запити до бірж, без ключів, без даних користувача, нічого не зберігає.
-// Як запустити: dash.cloudflare.com → Workers & Pages → Create → «Hello World» → Deploy → Edit code →
-// вставити цей файл замість коду → Deploy → відкрити адресу *.workers.dev. Видалити Worker після перевірки.
+// Як запустити: Worker «scope-probe» → Settings → Builds → Connect → Koloss10/cryptoscreener, гілка main, Root directory: cf-probe
+// (або вставити цей файл у редактор коду Worker). Потім відкрити адресу *.workers.dev. Видалити Worker після перевірки.
 // Відповідь — JSON: звідки пішли запити (colo, країна) і для кожної адреси статус, час, розмір відповіді.
 // Процесорний час (ліміт 10 мс на безкоштовному плані) видно в панелі: Worker → Metrics → CPU time.
 
