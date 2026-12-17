@@ -1,8 +1,8 @@
-// Пробний Cloudflare Worker «scope-probe» (див. index.js). Cloudflare розгортає його з цієї теки:
-// Worker scope-probe → Settings → Builds → Connect → репозиторій Koloss10/cryptoscreener, гілка main, Root directory: cf-probe.
+// Пробний Cloudflare Worker «cf-probe» (див. index.js). Cloudflare розгортає його з цієї теки:
+// Create → Import a repository → Koloss10/cryptoscreener, Project name: cf-probe, Root directory: cf-probe.
 // Імʼя має збігатися з назвою Worker у панелі, інакше збирання впаде.
 {
-  "name": "scope-probe",
+  "name": "cf-probe",
   "main": "index.js",
   "compatibility_date": "2026-12-01",
   "workers_dev": true
