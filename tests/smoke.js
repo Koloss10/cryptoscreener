@@ -555,6 +555,7 @@ async function run(name, fn, browser) {
         const autoRange = await page.evaluate(() => { const c = document.querySelector('#coCharts .ch-card canvas')._layout.L; return [c.min, c.max]; });
         assert.ok(manualRange[1] - manualRange[0] < autoRange[1] - autoRange[0], JSON.stringify({ manualRange, autoRange }));
         // індикатори: RSI і MACD — дві панелі, третя (ATR) недоступна; налаштування збережено
+        assert.equal(await page.isVisible('#coInd'), false);      // закрита панель не займає місця
         await page.click('#coDraw [data-act="ind"]');
         assert.equal(await page.isVisible('#coInd'), true);
         await page.check('#coInd input[data-ind="sma"][data-k="on"]');

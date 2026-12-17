@@ -239,6 +239,7 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 .co-draw .co-hint { font-size: 12px; margin-left: 4px; }
 .co-draw [disabled] { opacity: .4; cursor: default; }
 .co-ind { padding: 8px 10px; margin: 0 0 8px; display: grid; gap: 4px; }
+.co-ind[hidden] { display: none; }
 .co-ind-cap { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--mu); margin: 4px 0 0; }
 .co-ind-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; }
 .co-ind-on { min-width: 120px; display: inline-flex; align-items: center; gap: 6px; }
