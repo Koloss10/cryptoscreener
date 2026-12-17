@@ -353,6 +353,52 @@ async function run(name, fn, browser) {
         assert.deepEqual(sent, []);                                                   // на сервер торгівлі нічого не пішло
     }, browser);
 
+    await run('charts on a phone: 4 cards by default, own limit for the phone, off-screen cards are not redrawn', async page => {
+        await page.addInitScript(() => {
+            window.__sockets = [];
+            window.WebSocket = class { constructor(url) { this.url = url; window.__sockets.push(this); setTimeout(() => this.onopen && this.onopen(), 0); } close() {} };
+        });
+        const now = Math.floor(Date.now() / 60000) * 60000;
+        const syms = Array.from({ length: 12 }, (_, i) => i === 0 ? 'BTCUSDT' : `C${i}USDT`);
+        await page.route('**/fapi/v1/**', route => {
+            const u = new URL(route.request().url());
+            const body = u.pathname.endsWith('/ticker/24hr')
+                ? syms.map((symbol, i) => ({ symbol, lastPrice: '100', priceChangePercent: '1', quoteVolume: String(1e10 / (i + 1)) }))
+                : u.pathname.endsWith('/klines') ? Array.from({ length: 130 }, (_, i) => { const t = now - (129 - i) * 60000, c = 100 + Math.sin(i / 5); return [t, c, c + 0.4, c - 0.4, c, 10, t + 59999, 1000]; })
+                : [];
+            return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
+        });
+        await page.route('**/api/v3/**', r => r.abort());
+        await page.route(/\/\/(www\.okx\.com|api\.bitget\.com|api\.gateio\.ws|contract\.mexc\.com)\//, r => r.abort());
+        await page.goto(PAGE); await page.waitForTimeout(500);
+        await page.evaluate(() => { const ws = window.__sockets[0]; ws.onopen(); ws.onmessage({ data: JSON.stringify({ stream: '!markPrice@arr@1s', data: [] }) }); window.liveFeed.tick(); });
+        await page.waitForTimeout(300);
+        const cards = () => page.locator('#chGrid .ch-card').count();
+        assert.equal(await cards(), 4);                                         // телефон: 4 картки, хоча простір має 9
+        assert.match(await page.textContent('#chCount'), /4 з 12 монет · телефон/);
+        assert.equal(await page.inputValue('#chLimit'), '4');
+        await page.click('#chMore summary');
+        await page.selectOption('#chLimit', '9');
+        assert.equal(await cards(), 9);
+        assert.equal(await page.evaluate(() => localStorage.getItem('okavo_scope_charts_phone_limit')), '9');
+        assert.equal(await page.evaluate(() => localStorage.getItem('okavo_scope_charts_v1')), null);   // простір не чіпаємо
+        // картка далеко внизу не перемальовується, поки її не прокрутять в екран
+        await page.waitForTimeout(300);
+        const last = page.locator('#chGrid .ch-card').last();
+        assert.equal(await last.getAttribute('data-stale'), '1');                // поза екраном — не малювали
+        await last.scrollIntoViewIfNeeded(); await page.waitForTimeout(300);
+        assert.equal(await last.getAttribute('data-stale'), null);               // прокрутили — намальовано
+        await page.evaluate(() => window.redrawCharts());
+        assert.equal(await last.getAttribute('data-stale'), null);
+        assert.equal(await page.locator('#chGrid .ch-card').first().getAttribute('data-stale'), '1');   // перша тепер поза екраном
+        const painted = await last.locator('canvas').evaluate(cv => { const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n; });
+        assert.ok(painted > 200, 'canvas painted: ' + painted);
+        // широкий екран: знову ліміт простору
+        await page.setViewportSize({ width: 1280, height: 800 }); await page.waitForTimeout(300);
+        assert.equal(await cards(), 9);
+        assert.doesNotMatch(await page.textContent('#chCount'), /телефон/);
+    }, browser);
+
     await run('charts: before the feed delivers rows the grid waits instead of erroring', async page => {
         await page.addInitScript(() => { window.WebSocket = class { constructor() {} close() {} }; });
         await page.route('**/fapi/v1/**', r => r.abort());

@@ -30,6 +30,8 @@
         let wentLive = false;
         let socket = null;
         let dirty = false;
+        let version = 0;             // росте з кожною зміною свічок, тікерів чи фандингу
+        let rowsCache = null;        // { version, rows } — рядки рахуються раз на зміну даних, а не на кожен виклик getRows
         let lastMsgAt = null;
         let timer = null;
         let retryTimer = null;
@@ -74,6 +76,7 @@
             const crypto = o.includeTradfi ? null : await loadCryptoSet();
             if (gen !== generation) return false;
             symbols = pickUniverse(all, crypto);
+            version++;
             all.forEach(t => tickers.set(t.symbol, { lastPrice: t.lastPrice, priceChangePercent: t.priceChangePercent, quoteVolume: t.quoteVolume, highPrice: t.highPrice, lowPrice: t.lowPrice }));
             const queue = symbols.slice();
             const worker = async () => {
@@ -82,10 +85,11 @@
                     try {
                         const k = await fetchJson(`/klines?symbol=${sym}&interval=1m&limit=${o.historyCap}`);
                         if (gen !== generation) return;
+                        version++;
                         candles.set(sym, k.map(x => ({ time: x[0], open: +x[1], high: +x[2], low: +x[3], close: +x[4], vol: +x[5], quote: +x[7], trades: x[8] === undefined ? undefined : +x[8] })));
                     } catch (e) {
                         // одна монета без історії не зупиняє скрінер: вона з'явиться з порожніми метриками
-                        if (!candles.has(sym)) candles.set(sym, []);
+                        if (!candles.has(sym)) { candles.set(sym, []); version++; }
                     }
                 }
             };
@@ -108,17 +112,17 @@
                 const kc = Metrics.parseKline(data);
                 if (data.k && data.k.n !== undefined) kc.trades = +data.k.n;          // кількість угод у свічці (для «Угоди 1г»)
                 candles.set(sym, Metrics.applyKline(candles.get(sym), kc, o.historyCap));
-                dirty = true;
+                dirty = true; version++;
             } else if (stream === '!miniTicker@arr') {
                 for (const t of data) {
                     if (!candles.has(t.s)) continue;
                     const open = +t.o;
                     tickers.set(t.s, { lastPrice: t.c, priceChangePercent: open > 0 ? ((+t.c - open) / open) * 100 : null, quoteVolume: t.q, highPrice: t.h, lowPrice: t.l });
                 }
-                dirty = true;
+                dirty = true; version++;
             } else if (stream.startsWith('!markPrice@arr')) {
                 for (const t of data) if (candles.has(t.s) && t.r !== undefined) funding.set(t.s, +t.r);
-                dirty = true;
+                dirty = true; version++;
             }
         }
 
@@ -151,7 +155,7 @@
             try {
                 if (!(await loadHistory(gen))) return;
                 openSocket(gen);
-                dirty = true;
+                dirty = true; version++;
             } catch (e) {
                 if (gen === generation && running) { setStatus('error', e.message); scheduleReconnect(e.message); }
             }
@@ -164,12 +168,17 @@
             o.onRows(getRows());
         }
 
+        // Рядки читають багато вкладок (графіки, плотності, алерти, формації, конструктор), часом по разу на кожну
+        // плотність. Перерахунок метрик 40 монет дорогий, тож рахуємо раз на зміну даних і віддаємо копію масиву.
         function getRows() {
-            const rows = symbols
+            if (rowsCache && rowsCache.version === version) return rowsCache.rows.slice();
+            const base = symbols
                 .filter(s => candles.has(s))
                 .map(s => Metrics.buildRow(s, candles.get(s), tickers.get(s), funding.has(s) ? funding.get(s) : null));
             const Extras = o.RowExtras || root.RowExtras;     // додаткові метрики (row-extras.js): угоди, кореляція з BTC тощо
-            return Extras ? Extras.extendRows(rows, s => candles.get(s), s => tickers.get(s), Metrics.aggregate) : rows;
+            const rows = Extras ? Extras.extendRows(base, s => candles.get(s), s => tickers.get(s), Metrics.aggregate) : base;
+            rowsCache = { version, rows };
+            return rows.slice();
         }
 
         function start() {

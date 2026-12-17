@@ -193,3 +193,30 @@ test('a socket that opens but never delivers data is never reported as live', as
     assert.ok(!statuses.includes('live'));
     assert.equal(statuses.at(-1), 'reconnecting');
 });
+
+test('getRows computes metrics once per data change and returns a fresh array each call', async () => {
+    let builds = 0;
+    const Counting = { ...Metrics, buildRow: (...a) => { builds++; return Metrics.buildRow(...a); } };
+    FakeWS.all = [];
+    const fetchImpl = async (url) => url.includes('/ticker/24hr')
+        ? { ok: true, json: async () => [T('AAAUSDT', 300), T('BBBUSDT', 200)] }
+        : { ok: true, json: async () => klines(130) };
+    const feed = createFeed({ Metrics: Counting, fetchImpl, WebSocketImpl: FakeWS, topN: 2, refreshMs: 1e9, now: () => 0 });
+    feeds.push(feed);
+    feed.start(); await flush(); await flush(); await flush();
+    const first = feed.getRows();
+    const after1 = builds;
+    assert.equal(after1, 2);
+    const again = feed.getRows();
+    assert.equal(builds, after1);                            // ті самі дані — без перерахунку
+    assert.notEqual(again, first);                           // але новий масив: сортування на місці не зіпсує кеш
+    assert.deepEqual(again, first);
+    again.sort((a, b) => a.symbol < b.symbol ? 1 : -1);
+    assert.deepEqual(feed.getRows().map(r => r.symbol), first.map(r => r.symbol));
+    const ws = FakeWS.all[0]; ws.open();
+    ws.emit('aaausdt@kline_1m', { s: 'AAAUSDT', k: { t: 129 * 60000, o: '10', h: '30', l: '9', c: '25', v: '1', q: '500' } });
+    const fresh = feed.getRows();
+    assert.equal(builds, after1 + 2);                        // нова свічка — перерахунок
+    assert.equal(fresh.find(r => r.symbol === 'AAAUSDT').price, 25);
+    feed.stop();
+});

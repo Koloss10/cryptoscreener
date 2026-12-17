@@ -10,7 +10,10 @@
 
     const C = window.ChartsCore;
     const STORE_KEY = 'okavo_scope_charts_v1';
+    const PHONE_KEY = 'okavo_scope_charts_phone_limit';   // скільки карток показувати на телефоні (окремо від простору)
+    const PHONE_DEFAULT = 4;
     let st = load();
+    let phoneLimit = loadPhoneLimit();
     let rows = [];
     let shown = [];          // символи, що зараз у сітці (порядок)
     const rowBy = new Map(); // монета → останній рядок метрик (для денних максимуму й мінімуму на графіку)
@@ -27,6 +30,14 @@
         catch (e) { return C.normalizeState(null); }
     }
     function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(st)); } catch (e) { /* приватний режим — без збереження */ } }
+    function loadPhoneLimit() {
+        try { const n = +localStorage.getItem(PHONE_KEY); return C.LIMITS.includes(n) ? n : PHONE_DEFAULT; }
+        catch (e) { return PHONE_DEFAULT; }
+    }
+    // Телефон: вузький екран, сітка в одну колонку. Там менше карток за замовчуванням, бо кожна — це полотно й свої свічки
+    const phoneMq = typeof window.matchMedia === 'function' ? window.matchMedia('(max-width: 639px)') : null;
+    const isPhone = () => !!(phoneMq && phoneMq.matches);
+    const limitNow = () => (isPhone() ? phoneLimit : (C.LIMITS.includes(space().limit) ? space().limit : 9));
     const space = () => st.spaces[st.active];
     const $ = id => document.getElementById(id);
     const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -53,7 +64,9 @@
         $('chSort').innerHTML = Object.entries(C.SORTS).map(([k, v]) => `<option value="${k}"${k === s.sort ? ' selected' : ''}>${esc(v.label)}</option>`).join('');
         $('chTf').innerHTML = Object.keys(C.TFS).map(t => `<button type="button" class="ch-chip${t === s.tf ? ' ch-on' : ''}" data-tf="${t}" aria-pressed="${t === s.tf}">${t}</button>`).join('');
         $('chCols').innerHTML = C.COLS.map(n => `<button type="button" class="ch-chip${n === s.cols ? ' ch-on' : ''}" data-cols="${n}" aria-pressed="${n === s.cols}">${n}</button>`).join('');
-        $('chLimit').innerHTML = C.LIMITS.map(n => `<option value="${n}"${n === s.limit ? ' selected' : ''}>${n}</option>`).join('');
+        const lim = limitNow();
+        $('chLimit').innerHTML = C.LIMITS.map(n => `<option value="${n}"${n === lim ? ' selected' : ''}>${n}</option>`).join('');
+        $('chLimit').title = isPhone() ? 'На цьому телефоні (окреме налаштування, простір на комп\'ютері не змінюється)' : '';
         $('chBars').innerHTML = C.BARS.map(n => `<option value="${n}"${n === s.bars ? ' selected' : ''}>${n}</option>`).join('');
         $('chName').value = s.name;
         $('chSearch').value = s.search;
@@ -454,10 +467,10 @@
         const due = s.resort === 0 || !oc || (s.resort > 0 && now - oc.at >= s.resort * 1000);
         const ranked = C.keepOrder(C.rankRows(rows, s, st.favs), due ? null : oc.syms);
         if (due) orderCache[st.active] = { at: now, syms: ranked.map(r => r.symbol) };
-        const picked = ranked.slice(0, C.LIMITS.includes(s.limit) ? s.limit : 9);
+        const picked = ranked.slice(0, limitNow());
         $('chResort').hidden = s.resort === 0;
         const syms = picked.map(r => r.symbol);
-        $('chCount').textContent = rows.length ? `${picked.length} з ${rows.length} монет${feedSource() === 'bybit' ? ' · Bybit' : ''}` : '';
+        $('chCount').textContent = rows.length ? `${picked.length} з ${rows.length} монет${feedSource() === 'bybit' ? ' · Bybit' : ''}${isPhone() ? ' · телефон' : ''}` : '';
         if (!rows.length) {
             grid.innerHTML = '<p class="lv-empty">Чекаю дані з біржі… Сітка з\'явиться, щойно прийдуть перші свічки (Binance Futures, а якщо він не відповідає — Bybit).</p>';
             shown = [];
@@ -471,6 +484,7 @@
         if (syms.join() !== shown.join()) {
             grid.innerHTML = picked.map(cardHtml).join('');
             shown = syms;
+            watchCards(grid);
         }
         const bySym = new Map(picked.map(r => [r.symbol, r]));
         const marks = C.formationMarks(window.formationSignals ? window.formationSignals() : [], s.formation, now);
@@ -480,8 +494,37 @@
             const m = marks.get(card.dataset.sym), badge = card.querySelector('[data-badge]');
             card.classList.toggle('ch-form', !!m);
             if (badge) { badge.hidden = !m; badge.textContent = m ? `${C.FORMATIONS[m.type]}${m.side === 'long' ? ' ↑' : m.side === 'short' ? ' ↓' : ''}` : ''; }
-            draw(card);
+            drawIfSeen(card);
         });
+    }
+
+    // ---------- малюємо лише картки на екрані ----------
+    // Картка поза екраном не перемальовується щосекунди й не тягне свічки з біржі; щойно її прокрутили в екран —
+    // малюється з актуальними даними. Без IntersectionObserver (старі браузери) малюємо все, як раніше.
+    const seen = new WeakMap();      // картка → true (на екрані) / false (поза ним)
+    let io = null;
+    function watchCards(grid) {
+        if (typeof IntersectionObserver !== 'function') return;
+        if (!io) io = new IntersectionObserver(entries => {
+            for (const e of entries) {
+                const was = seen.get(e.target);
+                seen.set(e.target, e.isIntersecting);
+                if (e.isIntersecting && (was === false || e.target.dataset.stale)) { delete e.target.dataset.stale; draw(e.target); }
+            }
+        }, { rootMargin: '200px 0px' });
+        io.disconnect();
+        grid.querySelectorAll('.ch-card').forEach(card => io.observe(card));
+    }
+    function onScreen(card) {
+        const v = seen.get(card);
+        if (v !== undefined) return v;
+        // ще без відповіді спостерігача: оцінюємо за положенням (із запасом 200 px, як у спостерігача)
+        const r = card.getBoundingClientRect(), vh = window.innerHeight || document.documentElement.clientHeight;
+        return r.bottom >= -200 && r.top <= vh + 200;
+    }
+    function drawIfSeen(card) {
+        if (onScreen(card)) draw(card);
+        else card.dataset.stale = '1';
     }
 
     function rebuild() { shown = []; renderSpaces(); renderControls(); render(); }
@@ -516,7 +559,16 @@
             if (window.openSpaceWizard) window.openSpaceWizard(space(), { title: `Простір «${space().name}»` }).then(next => applySpace(next, false));
         });
         $('chResort').addEventListener('click', () => { delete orderCache[st.active]; render(); });
-        $('chLimit').addEventListener('change', e => { setSpace({ limit: +e.target.value }); render(); });
+        $('chLimit').addEventListener('change', e => {
+            const n = +e.target.value;
+            if (isPhone()) { phoneLimit = n; try { localStorage.setItem(PHONE_KEY, String(n)); } catch (err) { /* без збереження */ } }
+            else setSpace({ limit: n });
+            render();
+        });
+        if (phoneMq) {
+            const onMq = () => { renderControls(); render(); };     // перейшли між телефоном і широким екраном (поворот, вікно)
+            if (phoneMq.addEventListener) phoneMq.addEventListener('change', onMq); else if (phoneMq.addListener) phoneMq.addListener(onMq);
+        }
         $('chBars').addEventListener('change', e => { setSpace({ bars: +e.target.value }); for (const k of Object.keys(views)) delete views[k]; render(); });
         $('chTf').addEventListener('click', e => {
             const b = e.target.closest('[data-tf]'); if (!b) return;
@@ -549,7 +601,7 @@
         bindChartGestures($('chGrid'));
         window.addEventListener('scope:rows', e => { rows = Array.isArray(e.detail) ? e.detail : []; for (const r of rows) rowBy.set(r.symbol, r); render(); });
         let rt = null;
-        window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (visible()) $('chGrid').querySelectorAll('.ch-card').forEach(draw); }, 150); });
+        window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (visible()) $('chGrid').querySelectorAll('.ch-card').forEach(drawIfSeen); }, 150); });
     }
 
     function start() {
@@ -562,7 +614,7 @@
         window.ScopeCharts = { draw, bindGestures: bindChartGestures, row: sym => rowBy.get(sym), provide: (name, fn) => providers.set(name, fn) };
         // перемалювати відкриті графіки без перебудови сітки (нові плотності тощо)
         window.redrawCharts = () => {
-            if (visible()) $('chGrid').querySelectorAll('.ch-card').forEach(draw);
+            if (visible()) $('chGrid').querySelectorAll('.ch-card').forEach(drawIfSeen);
             const co = $('coCharts');
             if (co && !co.closest('.hidden')) co.querySelectorAll('.ch-card').forEach(draw);
         };
