@@ -119,3 +119,24 @@ test('walls of symbols that left the universe are pruned', async () => {
     await feed.pollOnce();
     assert.deepEqual([...new Set(feed.getAll().map(w => w.symbol))], ['AAAUSDT']);
 });
+
+test('getAll and forSymbol read the symbol list once per call, not once per wall', async () => {
+    let reads = 0;
+    const syms = [{ symbol: 'AAAUSDT', vol1h: 6e6 }, { symbol: 'BBBUSDT', vol1h: 6e6 }, { symbol: 'CCCUSDT', vol1h: 6e6 }];
+    const feed = createDensityFeed({
+        Density, fetchImpl: async () => ({ ok: true, status: 200, json: async () => depthBody(100, 900) }), now: () => 1000, intervalMs: 1e9,
+        getSymbols: () => { reads++; return syms; }, getPriority: () => [], isActive: () => true,
+        opts: { minUsd: 10000, minRatio: 8, maxDistPct: 5, perSide: 3 }
+    });
+    for (let i = 0; i < 3; i++) await feed.pollOnce();
+    const all = (reads = 0, feed.getAll());
+    assert.ok(all.length >= 3, 'walls: ' + all.length);
+    assert.equal(reads, 1);
+    reads = 0;
+    const mine = feed.forSymbol('BBBUSDT');
+    assert.ok(mine.length > 0 && mine.every(w => w.symbol === 'BBBUSDT' && w.eatMin !== undefined));
+    assert.equal(reads, 1);
+    reads = 0;
+    assert.deepEqual(feed.forSymbol('NOPEUSDT'), []);
+    assert.equal(reads, 0);                                  // монета без плотностей — без читання списку
+});

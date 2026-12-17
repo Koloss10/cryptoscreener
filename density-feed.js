@@ -94,14 +94,21 @@
             }
         }
 
-        function enrich(w) {
-            const meta = ((o.getSymbols && o.getSymbols()) || []).find(s => s.symbol === w.symbol) || {};
+        // Метадані монет (обсяг) беремо один раз на весь список плотностей, а не окремим запитом на кожну плотність
+        const symbolMeta = () => new Map(((o.getSymbols && o.getSymbols()) || []).map(s => [s.symbol, s]));
+        function enrich(w, metaBy) {
+            const meta = metaBy.get(w.symbol) || {};
             const perMin = meta.vol1h > 0 ? meta.vol1h / 60 : (meta.vol24 > 0 ? meta.vol24 / 1440 : 0);
             return { ...w, ageMs: o.now() - w.firstSeen, eatMin: Density.eatMinutes(w.usd, perMin), coverage: coverage.get(w.symbol) || null, updatedAt: updatedAt.get(w.symbol) || null };
         }
 
-        const getAll = () => [...walls.values()].map(enrich);
-        const forSymbol = sym => getAll().filter(w => w.symbol === sym);
+        const getAll = () => { const m = symbolMeta(); return [...walls.values()].map(w => enrich(w, m)); };
+        const forSymbol = sym => {
+            const mine = [...walls.values()].filter(w => w.symbol === sym);
+            if (!mine.length) return [];
+            const m = symbolMeta();
+            return mine.map(w => enrich(w, m));
+        };
 
         function start() {
             if (timer) return;

@@ -42,6 +42,7 @@
         const Metrics = o.Metrics;
         const candles = new Map(), tickers = new Map(), funding = new Map();
         let symbols = [], running = false, timer = null, generation = 0, busy = false;
+        let version = 0;             // росте з кожним циклом опитування, що змінив дані
         const setStatus = (s, d) => o.onStatus && o.onStatus(s, d);
 
         async function get(path) {
@@ -62,6 +63,7 @@
             const picked = pickTickers(res.list, o.topN);
             if (!picked.length) throw new Error('порожній список тікерів');
             symbols = picked.map(p => p.symbol);
+            version++;
             for (const p of picked) { tickers.set(p.symbol, p.ticker); if (p.funding !== null) funding.set(p.symbol, p.funding); }
             const queue = symbols.slice();
             const worker = async () => {
@@ -76,7 +78,8 @@
                         if (next.length) for (const c of k) next = Metrics.applyKline(next, c, o.historyCap);
                         else next = k.slice(-o.historyCap);
                         candles.set(sym, next);
-                    } catch (e) { if (!candles.has(sym)) candles.set(sym, []); }
+                        version++;
+                    } catch (e) { if (!candles.has(sym)) { candles.set(sym, []); version++; } }
                 }
             };
             await Promise.all(Array.from({ length: o.concurrency }, worker));
@@ -95,11 +98,16 @@
             finally { busy = false; }
         }
 
+        // Як у feed.js: метрики рахуємо раз на оновлення даних (цикл опитування), а не на кожен виклик getRows
+        let rowsCache = null;
         function getRows() {
-            const rows = symbols.filter(s => candles.has(s))
+            if (rowsCache && rowsCache.version === version) return rowsCache.rows.slice();
+            const base = symbols.filter(s => candles.has(s))
                 .map(s => Metrics.buildRow(s, candles.get(s), tickers.get(s), funding.has(s) ? funding.get(s) : null));
             const Extras = o.RowExtras || root.RowExtras;     // додаткові метрики (row-extras.js): кореляція з BTC тощо
-            return Extras ? Extras.extendRows(rows, s => candles.get(s), s => tickers.get(s), Metrics.aggregate) : rows;
+            const rows = Extras ? Extras.extendRows(base, s => candles.get(s), s => tickers.get(s), Metrics.aggregate) : base;
+            rowsCache = { version, rows };
+            return rows.slice();
         }
 
         function start() {
