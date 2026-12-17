@@ -273,3 +273,14 @@ test('drawings: time maps to x and back; broken drawings are dropped and the lis
     assert.deepEqual(ok, [{ type: 'h', price: 5 }, { type: 't', t1: 1, p1: 2, t2: 3, p2: 4 }]);
     assert.equal(C.normalizeDrawings(Array.from({ length: 50 }, (_, i) => ({ type: 'h', price: i + 1 }))).length, C.MAX_DRAWINGS);
 });
+
+test('screener view flags default to off and only take booleans; vola24 is the 24h range in % of the low', () => {
+    const d = C.normalizeState(null);
+    assert.deepEqual([d.heads, d.sync, d.alertsOnly, d.folded], [false, false, false, false]);
+    const s = C.normalizeState({ heads: 1, sync: 'yes', alertsOnly: true, folded: 0 });
+    assert.deepEqual([s.heads, s.sync, s.alertsOnly, s.folded], [true, true, true, false]);
+    assert.equal(C.vola24({ high24: 110, low24: 100 }), 10);
+    assert.equal(C.vola24({ high24: 110 }), null);
+    assert.equal(C.vola24({ high24: 90, low24: 100 }), null);
+    assert.equal(C.vola24(null), null);
+});

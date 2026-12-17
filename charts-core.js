@@ -192,6 +192,12 @@
     }
 
     // Свіжі формації для підсвітки: монета → тип найсвіжішої формації вибраного типу за останні maxAgeMs
+    // Волатильність за 24 год: розмах (макс − мін) у % від мінімуму; без даних — null
+    function vola24(row) {
+        const hi = row && row.high24, lo = row && row.low24;
+        return typeof hi === 'number' && typeof lo === 'number' && lo > 0 && hi >= lo ? (hi - lo) / lo * 100 : null;
+    }
+
     function formationMarks(signals, kind, now, maxAgeMs = 30 * 60000) {
         const out = new Map();
         if (!kind || kind === 'none' || !Array.isArray(signals)) return out;
@@ -354,7 +360,9 @@
         const spaces = Array.isArray(o.spaces) && o.spaces.length ? o.spaces.slice(0, MAX_SPACES).map(normalizeSpace) : defaultSpaces();
         const active = Number.isInteger(o.active) && o.active >= 0 && o.active < spaces.length ? o.active : 0;
         const favs = Array.isArray(o.favs) ? [...new Set(o.favs.filter(x => typeof x === 'string' && /^[A-Z0-9]{2,20}$/.test(x)))].slice(0, 100) : [];
-        return { spaces, active, favs, compact: !!o.compact };
+        // heads — шапки карток завжди видно (інакше на компʼютері — при наведенні), sync — спільний хрестик на всіх графіках,
+        // alertsOnly — лише монети з серверних алертів, folded — панель над сіткою згорнута (з 17.12.2026, як у Digash)
+        return { spaces, active, favs, compact: !!o.compact, heads: !!o.heads, sync: !!o.sync, alertsOnly: !!o.alertsOnly, folded: !!o.folded };
     }
 
     function addSpace(state, name) {
@@ -377,7 +385,7 @@
     }
 
     const api = {
-        SORTS, MAX_SORTS, RESORTS, FILTERS, MAX_FILTERS, FORMATIONS, EMAS, GRIDS, rankRows, keepOrder, passFilter, formationMarks, emaLine,
+        SORTS, MAX_SORTS, RESORTS, FILTERS, MAX_FILTERS, FORMATIONS, EMAS, GRIDS, rankRows, keepOrder, passFilter, formationMarks, emaLine, vola24,
         TFS, HTF, isHtf, klineUrl, parseKlines, mergeCandles, MAX_HISTORY, COLS, LIMITS, BARS, MAX_SPACES, MIN_BARS,
         pickRows, candlesFor, layout, priceAtY, indexAtX, scaleRange, panRange, xAtTime, timeAtX, normalizeDrawings, MAX_DRAWINGS, clampView, zoomView, panView, sliceView, atOldest,
         normalizeSpace, normalizeState, defaultSpaces, addSpace, removeSpace, toggleFav

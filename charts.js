@@ -24,6 +24,16 @@
     const LTF_TTL = 300e3;   // історія 1m–15m потрібна лише для давньої частини графіка: свіже дає потік
     const views = {};        // монета → { tf, bars, end, want } — масштаб і прокрутка картки, лише до перезавантаження
     const hover = {};        // монета → { x, y } — хрестик під курсором
+    let syncT = null;        // спільний хрестик (⌖): { t — час свічки під курсором, src — картка під курсором }
+    let syncRaf = 0;
+    function syncHover(card, pos) {
+        if (!st.sync || !card.closest('#chGrid')) return;
+        const cv = card.querySelector('canvas'), lay = cv && cv._layout;
+        const t = pos && lay && lay.L && lay.L.items.length ? C.timeAtX(cv._candles, pos.x, lay.L.step) : null;
+        syncT = t === null ? null : { t, src: card };
+        if (syncRaf) return;
+        syncRaf = requestAnimationFrame(() => { syncRaf = 0; $('chGrid').querySelectorAll('.ch-card').forEach(c => { if (c !== card && onScreen(c)) draw(c); }); });
+    }
 
     function load() {
         try { return C.normalizeState(JSON.parse(localStorage.getItem(STORE_KEY) || 'null')); }
@@ -53,16 +63,40 @@
     const price = v => v === null || v === undefined ? '—' : (window.fmt ? window.fmt(v) : String(v));
 
     // ---------- панель: простори, сортування, таймфрейм, колонки, фільтри ----------
+    // Простори як вкладки (на телефоні — список в аркуші): назва, правило й таймфрейм; у вибраного — змінити, копія, видалити
+    const sortLabel = sp => (C.SORTS[sp.sort] ? C.SORTS[sp.sort].label : sp.sort);
     function renderSpaces() {
-        $('chSpaces').innerHTML = st.spaces.map((s, i) =>
-            `<button type="button" class="ch-space${i === st.active ? ' ch-on' : ''}" data-space="${i}" aria-pressed="${i === st.active}">${esc(s.name)}</button>`).join('')
-            + (st.spaces.length < C.MAX_SPACES ? '<button type="button" class="ch-space ch-add" data-space-add title="Новий робочий простір (копія поточного)" aria-label="Новий робочий простір">+</button>' : '');
+        const one = st.spaces.length <= 1, full = st.spaces.length >= C.MAX_SPACES;
+        $('chSpaces').innerHTML = st.spaces.map((sp, i) => {
+            const on = i === st.active;
+            return `<span class="ch-sp-item${on ? ' is-on' : ''}"><button type="button" class="ch-space${on ? ' ch-on' : ''}" data-space="${i}" aria-pressed="${on}">${esc(sp.name)}<small class="ch-sp-sub">${esc(sortLabel(sp))} · ${sp.tf}</small></button>`
+                + (on ? `<span class="ch-sp-acts"><button type="button" class="ch-sp-act" data-sp-edit="${i}" title="Змінити простір" aria-label="Змінити простір «${esc(sp.name)}»">✎</button>`
+                    + (full ? '' : `<button type="button" class="ch-sp-act" data-sp-copy="${i}" title="Копія простору" aria-label="Копія простору «${esc(sp.name)}»">⧉</button>`)
+                    + (one ? '' : `<button type="button" class="ch-sp-act" data-sp-del="${i}" title="Видалити простір" aria-label="Видалити простір «${esc(sp.name)}»">🗑</button>`) + '</span>' : '')
+                + '</span>';
+        }).join('')
+            + (full ? '' : '<button type="button" class="ch-space ch-add" data-space-add title="Новий робочий простір (копія поточного)" aria-label="Новий робочий простір">+<span class="ch-sheet-only"> Створити</span></button>');
     }
 
+    let dockAll = false;
     function renderControls() {
         const s = space();
         $('chSort').innerHTML = Object.entries(C.SORTS).map(([k, v]) => `<option value="${k}"${k === s.sort ? ' selected' : ''}>${esc(v.label)}</option>`).join('');
-        $('chTf').innerHTML = Object.keys(C.TFS).map(t => `<button type="button" class="ch-chip${t === s.tf ? ' ch-on' : ''}" data-tf="${t}" aria-pressed="${t === s.tf}">${t}</button>`).join('');
+        const tfs = Object.keys(C.TFS).map(t => `<button type="button" class="ch-chip${t === s.tf ? ' ch-on' : ''}" data-tf="${t}" aria-pressed="${t === s.tf}">${t}</button>`).join('');
+        $('chTf').innerHTML = tfs;
+        // на телефоні внизу чотири таймфрейми, решта — кнопкою «⋯» (як «усі таймфрейми» у Digash)
+        const chip = t => `<button type="button" class="ch-chip${t === s.tf ? ' ch-on' : ''}" data-tf="${t}" aria-pressed="${t === s.tf}">${t}</button>`;
+        const dockList = dockAll ? Object.keys(C.TFS) : Object.keys(C.TFS).filter(t => ['1m', '5m', '15m', '1h'].includes(t) || t === s.tf);
+        $('chDockTf').innerHTML = dockList.map(chip).join('')
+            + `<button type="button" class="ch-chip" data-dock-more aria-expanded="${dockAll}" aria-label="${dockAll ? 'Менше таймфреймів' : 'Усі таймфрейми'}">${dockAll ? '‹' : '⋯'}</button>`;
+        $('chSpaceName').textContent = s.name;
+        $('chSpaceSub').textContent = sortLabel(s);
+        const press = (id, on) => { const b = $(id); b.setAttribute('aria-pressed', String(!!on)); b.classList.toggle('ch-on', !!on); };
+        press('chFavOnly', s.favOnly); press('chAlertsOnly', st.alertsOnly); press('chHeads', st.heads); press('chSync', st.sync); press('chFold', st.folded);
+        $('chGrid').classList.toggle('ch-heads', st.heads);
+        $('view-charts').classList.toggle('ch-folded', st.folded);
+        $('chFold').textContent = st.folded ? '›' : '‹';
+        $('chFold').title = st.folded ? 'Показати панель просторів' : 'Сховати панель просторів';
         $('chCols').innerHTML = C.COLS.map(n => `<button type="button" class="ch-chip${n === s.cols ? ' ch-on' : ''}" data-cols="${n}" aria-pressed="${n === s.cols}">${n}</button>`).join('');
         const lim = limitNow();
         $('chLimit').innerHTML = C.LIMITS.map(n => `<option value="${n}"${n === lim ? ' selected' : ''}>${n}</option>`).join('');
@@ -72,7 +106,6 @@
         $('chSearch').value = s.search;
         $('chMinVol').value = s.minVol1h ? s.minVol1h / 1e6 : '';
         $('chMinNatr').value = s.minNatr || '';
-        $('chFavOnly').checked = s.favOnly;
         $('chCompact').checked = st.compact;
         $('chDel').disabled = st.spaces.length <= 1;
     }
@@ -97,45 +130,53 @@
     }
 
     // ---------- сітка ----------
-    function cardHtml(r, i) {
+    // Шапка картки в один рядок, як у Digash: знак монети, тикер з .F (ф'ючерс; відкриває повний графік), таймфрейми,
+    // помічник, закладка (обране) і «на весь екран». Метрики за 24 год накладені на графік угорі ліворуч.
+    const CARD_TFS = ['1m', '5m', '15m', '1h'];
+    const hue = sym => { let h = 0; for (const ch of sym) h = (h * 31 + ch.charCodeAt(0)) % 360; return h; };
+    function cardHtml(r) {
         const tf = cardTf[r.symbol] || space().tf;
         const fav = st.favs.includes(r.symbol);
         const base = r.symbol.replace(/USDT$/, '');
         return `<article class="ch-card" data-sym="${esc(r.symbol)}">
   <header class="ch-head">
-    <span class="ch-rank">${i + 1}</span>
-    <button type="button" class="ch-sym" data-open title="Відкрити на великому графіку">${esc(base)}<span class="lv-mu">/USDT</span></button>
-    <span class="ch-tfs" role="group" aria-label="Таймфрейм картки">${Object.keys(C.TFS).map(t => `<button type="button" class="ch-mini${t === tf ? ' ch-on' : ''}" data-ctf="${t}">${t}</button>`).join('')}</span>
-    <button type="button" class="ch-bot" data-assist title="Торговий помічник: сигнал і план угоди" aria-label="Торговий помічник">🤖</button>
+    <span class="ch-logo" style="--h:${hue(base)}" aria-hidden="true">${esc(base.replace(/^1000+/, '').slice(0, 1))}</span>
+    <button type="button" class="ch-sym" data-open title="Відкрити повний графік">${esc(base)}<span class="ch-f">.F</span></button>
+    <span class="ch-tfs" role="group" aria-label="Таймфрейм картки">${CARD_TFS.map(t => `<button type="button" class="ch-mini${t === tf ? ' ch-on' : ''}" data-ctf="${t}">${t}</button>`).join('')}</span>
     <span class="ch-badge" data-badge hidden></span>
-    <button type="button" class="ch-fav${fav ? ' ch-on' : ''}" data-fav aria-pressed="${fav}" title="${fav ? 'Прибрати з обраного' : 'В обране'}" aria-label="Обране">${fav ? '★' : '☆'}</button>
-    <button type="button" class="ch-full" data-coin title="Відкрити на великому графіку (вкладка «Монети»)" aria-label="Великий графік">⤢</button>
+    <span class="ch-acts">
+      <button type="button" class="ch-bot" data-assist title="Торговий помічник: сигнал і план угоди" aria-label="Торговий помічник">🤖</button>
+      <button type="button" class="ch-fav${fav ? ' ch-on' : ''}" data-fav aria-pressed="${fav}" title="${fav ? 'Прибрати з обраного' : 'В обране'}" aria-label="Обране">🔖</button>
+      <button type="button" class="ch-full" data-coin title="Відкрити на великому графіку (вкладка «Монети»)" aria-label="Великий графік">⤢</button>
+    </span>
   </header>
-  <dl class="ch-stats"${st.compact ? ' hidden' : ''}>
-    <div><dt>Ціна</dt><dd data-m="price"></dd></div>
-    <div><dt>24г</dt><dd data-m="chg24"></dd></div>
-    <div><dt>1г</dt><dd data-m="chg60"></dd></div>
-    <div><dt>Обсяг 24г</dt><dd data-m="vol24"></dd></div>
-    <div><dt>NATR 5m</dt><dd data-m="natr5"></dd></div>
-    <div><dt>Сплеск</dt><dd data-m="spike"></dd></div>
-    <div><dt>Угоди 1г</dt><dd data-m="trades1h"></dd></div>
-    <div><dt>Кор BTC</dt><dd data-m="corrBtc"></dd></div>
-  </dl>
-  <canvas class="ch-canvas" aria-label="Графік ${esc(base)}: колесо або щипок — масштаб, перетягування — прокрутка, подвійний клік — до останніх свічок" role="img"></canvas>
+  <div class="ch-body">
+    <dl class="ch-stats"${st.compact ? ' hidden' : ''}>
+      <div><dt>Об 24г</dt><dd data-m="vol24"></dd></div>
+      <div><dt>Зм 24г</dt><dd data-m="chg24"></dd></div>
+      <div><dt>Вол 24г</dt><dd data-m="vola24"></dd></div>
+      <div><dt>Уг 1г</dt><dd data-m="trades1h"></dd></div>
+      <div><dt>Кор</dt><dd data-m="corrBtc"></dd></div>
+    </dl>
+    <canvas class="ch-canvas" aria-label="Графік ${esc(base)}: колесо або щипок — масштаб, перетягування — прокрутка, подвійний клік — до останніх свічок" role="img"></canvas>
+    <p class="ch-lite" aria-hidden="true"><b>${esc(base)}</b> <span data-lite-price></span> <span data-lite-chg></span></p>
+  </div>
 </article>`;
     }
 
     function fillStats(card, r) {
         const set = (k, text, cls) => { const el = card.querySelector(`[data-m="${k}"]`); if (el) { el.textContent = text; el.className = cls || ''; } };
-        set('price', price(r.price));
-        set('chg24', pct(r.chg24), tone(r.chg24));
-        set('chg60', pct(r.chg60), tone(r.chg60));
         set('vol24', usd(r.vol24));
-        set('natr5', r.natr5 === null ? '—' : r.natr5.toFixed(2) + '%');
-        set('spike', r.spike === null ? '—' : '×' + r.spike.toFixed(1), r.spike !== null && r.spike >= 3 ? 'lv-hot' : '');
+        set('chg24', pct(r.chg24), tone(r.chg24));
+        const vo = C.vola24(r);
+        set('vola24', vo === null ? '—' : vo.toFixed(2) + '%');
         const tr = r.trades1h;
         set('trades1h', tr === null || tr === undefined ? '—' : tr >= 1e6 ? (tr / 1e6).toFixed(1) + 'M' : tr >= 1e3 ? (tr / 1e3).toFixed(1) + 'K' : String(tr));
-        set('corrBtc', r.corrBtc === null || r.corrBtc === undefined ? '—' : Math.round(r.corrBtc) + '%');
+        set('corrBtc', r.corrBtc === null || r.corrBtc === undefined ? '—' : Math.round(r.corrBtc) + '%', tone(r.corrBtc));
+        // легкий вигляд картки поза екраном (поки графік не намальовано): монета, ціна, зміна
+        const lp = card.querySelector('[data-lite-price]'), lc = card.querySelector('[data-lite-chg]');
+        if (lp) lp.textContent = price(r.price);
+        if (lc) { lc.textContent = pct(r.chg24); lc.className = tone(r.chg24); }
     }
 
     // ---------- свічки з біржі (REST): 1h / 4h / 1d і давня історія 1m–15m ----------
@@ -260,6 +301,12 @@
         if (!ctx) return;
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, w, fullH);
+        // бліда назва монети й таймфрейм посередині, як водяний знак
+        ctx.save();
+        ctx.globalAlpha = 0.07; ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--tx').trim() || '#E6E9F0';
+        ctx.font = `700 ${Math.max(16, Math.min(44, Math.round(w / 9)))}px Inter, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(`${String(sym || '').replace(/USDT$/, '')} ${tf}`, (w - LABEL_W) / 2, h / 2);
+        ctx.restore();
         const css = getComputedStyle(document.documentElement);
         const upC = css.getPropertyValue('--up').trim() || '#34D399', dnC = css.getPropertyValue('--dn').trim() || '#FB7185';
         const muC = css.getPropertyValue('--mu').trim() || '#8A93A6', acC = css.getPropertyValue('--ac').trim() || '#22D3EE';
@@ -373,6 +420,14 @@
         if (v0.y) { ctx.fillStyle = muC; ctx.textAlign = 'right'; ctx.fillText('A', w - 4, 12); }      // шкала ціни вручну
         // панелі індикаторів під графіком: RSI 0–100 з рівнями 30/70, MACD з гістограмою, ATR
         if (indRes) indRes.panes.forEach((pn, k) => paintPane(ctx, pn, { top: h + k * paneH, height: paneH, plotW, w, first, items: L.items, count: candles.length, muC, upC, dnC, lnC: css.getPropertyValue('--ln').trim() || '#222838' }));
+        // спільний хрестик: час свічки під курсором на іншій картці сітки
+        if (st.sync && syncT && syncT.src !== card && card.closest('#chGrid')) {
+            const sx = C.xAtTime(candles, syncT.t, L.step);
+            if (sx !== null && sx >= 0 && sx <= plotW) {
+                ctx.strokeStyle = muC; ctx.setLineDash([2, 3]);
+                ctx.beginPath(); ctx.moveTo(Math.round(sx) + 0.5, 0); ctx.lineTo(Math.round(sx) + 0.5, fullH); ctx.stroke(); ctx.setLineDash([]);
+            }
+        }
         // хрестик під курсором: лінії, ціна праворуч, час свічки внизу
         const hv = hover[vkOf(card)];
         if (hv && hv.x >= 0 && hv.x <= plotW && hv.y >= 0 && hv.y <= fullH) {
@@ -611,7 +666,7 @@
                 else if (dy && v.y) draw(card);
                 return;
             }
-            if (e.pointerType === 'mouse') { hover[vkOf(card)] = pos; draw(card); }
+            if (e.pointerType === 'mouse') { hover[vkOf(card)] = pos; draw(card); syncHover(card, pos); }
         });
         const up = e => {
             pts.delete(e.pointerId);
@@ -624,7 +679,7 @@
         grid.addEventListener('pointercancel', up);
         grid.addEventListener('pointerout', e => {
             const card = cardOf(e.target); if (!card || pts.size || e.pointerType !== 'mouse') return;
-            delete hover[vkOf(card)]; draw(card);
+            delete hover[vkOf(card)]; draw(card); syncHover(card, null);
         });
         grid.addEventListener('dblclick', e => {
             const card = cardOf(e.target); if (!card) return;
@@ -634,6 +689,19 @@
             draw(card);
         });
     }
+
+    // Монети з серверних алертів (server-alerts.js): Set, 'all' або null (не ввійшли); кеш на хвилину
+    const alertSyms = { value: undefined, at: 0, pending: false };
+    function refreshAlertSyms(force) {
+        if (alertSyms.pending || (!force && Date.now() - alertSyms.at < 60e3 && alertSyms.value !== undefined)) return;
+        if (typeof window.alertSymbols !== 'function') { alertSyms.value = null; alertSyms.at = Date.now(); return; }
+        alertSyms.pending = true;
+        window.alertSymbols().then(v => { alertSyms.value = v; }, () => { alertSyms.value = null; })
+            .then(() => { alertSyms.pending = false; alertSyms.at = Date.now(); shown = []; render(); });
+    }
+    // Аркуш просторів на телефоні (на компʼютері панель просто стоїть над сіткою)
+    function openPanel() { $('view-charts').classList.add('ch-sheet-open'); $('chBg').hidden = false; $('chSpaceBtn').setAttribute('aria-expanded', 'true'); }
+    function closePanel() { $('view-charts').classList.remove('ch-sheet-open'); $('chBg').hidden = true; $('chSpaceBtn').setAttribute('aria-expanded', 'false'); }
 
     function render() {
         if (!visible()) return;
@@ -645,8 +713,17 @@
         const due = s.resort === 0 || !oc || (s.resort > 0 && now - oc.at >= s.resort * 1000);
         const ranked = C.keepOrder(C.rankRows(rows, s, st.favs), due ? null : oc.syms);
         if (due) orderCache[st.active] = { at: now, syms: ranked.map(r => r.symbol) };
-        const picked = ranked.slice(0, limitNow());
-        $('chResort').hidden = s.resort === 0;
+        // 🔔 — лише монети з ваших серверних алертів (список монет правил; правило «усі монети» нічого не відсікає)
+        let pool = ranked, note = '';
+        if (st.alertsOnly) {
+            const al = alertSyms.value;
+            if (al === undefined) { note = 'Читаю ваші алерти…'; refreshAlertSyms(); }
+            else if (al === null) note = 'Монети з алертів видно після входу в акаунт Scope (меню профілю). Поки показую всі.';
+            else if (al !== 'all') { pool = ranked.filter(r => al.has(r.symbol)); if (!pool.length) note = 'У ваших алертах ще немає монет із цього списку. Алерт можна створити у «Алерти» або з графіка монети.'; }
+        }
+        $('chFilterNote').hidden = !note;
+        $('chFilterNote').textContent = note;
+        const picked = pool.slice(0, limitNow());
         const syms = picked.map(r => r.symbol);
         $('chCount').textContent = rows.length ? `${picked.length} з ${rows.length} монет${feedSource() === 'bybit' ? ' · Bybit' : ''}${isPhone() ? ' · телефон' : ''}` : '';
         if (!rows.length) {
@@ -655,7 +732,7 @@
             return;
         }
         if (!picked.length) {
-            grid.innerHTML = `<p class="lv-empty">${s.favOnly ? 'В обраному немає монет із потоку. Додайте зірочкою на картці.' : 'Жодна монета не проходить фільтри цього простору.'}</p>`;
+            grid.innerHTML = st.alertsOnly && pool !== ranked ? '' : `<p class="lv-empty">${s.favOnly ? 'В обраному немає монет із потоку. Додайте зірочкою на картці.' : 'Жодна монета не проходить фільтри цього простору.'}</p>`;
             shown = [];
             return;
         }
@@ -711,16 +788,41 @@
         $('chSpaces').addEventListener('click', e => {
             const b = e.target.closest('button');
             if (!b) return;
+            if (b.dataset.spEdit !== undefined) {
+                closePanel();
+                if (window.openSpaceWizard) window.openSpaceWizard(space(), { title: `Простір «${space().name}»` }).then(next => applySpace(next, false));
+                return;
+            }
+            if (b.dataset.spCopy !== undefined) {
+                st = C.addSpace(st, (space().name + ' (копія)').slice(0, 24));
+                save(); rebuild(); return;
+            }
+            if (b.dataset.spDel !== undefined) {
+                if (st.spaces.length <= 1 || !confirm(`Видалити робочий простір «${space().name}»?`)) return;
+                st = C.removeSpace(st, st.active);
+                for (const k of Object.keys(orderCache)) delete orderCache[k];
+                save(); rebuild(); return;
+            }
             if (b.hasAttribute('data-space-add')) {
+                closePanel();
                 // новий простір — через майстер, з налаштувань поточного як основи
                 if (window.openSpaceWizard) {
                     window.openSpaceWizard({ ...space(), name: '' }, { title: 'Новий робочий простір' }).then(next => applySpace(next, true));
                     return;
                 }
                 st = C.addSpace(st, '');
-            } else st.active = +b.dataset.space;
+            } else { st.active = +b.dataset.space; if (isPhone()) closePanel(); }
             save(); rebuild();
         });
+        $('chSpaceBtn').addEventListener('click', () => ($('view-charts').classList.contains('ch-sheet-open') ? closePanel() : openPanel()));
+        $('chPanelClose').addEventListener('click', closePanel);
+        $('chBg').addEventListener('click', closePanel);
+        document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('view-charts').classList.contains('ch-sheet-open')) closePanel(); });
+        $('chFavOnly').addEventListener('click', () => { setSpace({ favOnly: !space().favOnly }); renderControls(); shown = []; render(); });
+        $('chAlertsOnly').addEventListener('click', () => { st.alertsOnly = !st.alertsOnly; save(); if (st.alertsOnly) refreshAlertSyms(true); renderControls(); shown = []; render(); });
+        $('chHeads').addEventListener('click', () => { st.heads = !st.heads; save(); renderControls(); $('chGrid').querySelectorAll('.ch-card').forEach(drawIfSeen); });
+        $('chSync').addEventListener('click', () => { st.sync = !st.sync; syncT = null; save(); renderControls(); $('chGrid').querySelectorAll('.ch-card').forEach(drawIfSeen); });
+        $('chFold').addEventListener('click', () => { st.folded = !st.folded; save(); renderControls(); });
         $('chDel').addEventListener('click', () => {
             if (st.spaces.length <= 1) return;
             if (!confirm(`Видалити робочий простір «${space().name}»?`)) return;
@@ -734,6 +836,7 @@
             setSpace({ sort: v, sorts: [v, ...space().sorts.slice(1).filter(k => k !== v)] }); render();
         });
         $('chEdit').addEventListener('click', () => {
+            closePanel();
             if (window.openSpaceWizard) window.openSpaceWizard(space(), { title: `Простір «${space().name}»` }).then(next => applySpace(next, false));
         });
         $('chResort').addEventListener('click', () => { delete orderCache[st.active]; render(); });
@@ -748,12 +851,17 @@
             if (phoneMq.addEventListener) phoneMq.addEventListener('change', onMq); else if (phoneMq.addListener) phoneMq.addListener(onMq);
         }
         $('chBars').addEventListener('change', e => { setSpace({ bars: +e.target.value }); for (const k of Object.keys(views)) delete views[k]; render(); });
-        $('chTf').addEventListener('click', e => {
+        const onTf = e => {
             const b = e.target.closest('[data-tf]'); if (!b) return;
             setSpace({ tf: b.dataset.tf });
             for (const k of Object.keys(cardTf)) delete cardTf[k];
             for (const k of Object.keys(views)) delete views[k];
             shown = []; renderControls(); render();
+        };
+        $('chTf').addEventListener('click', onTf);
+        $('chDockTf').addEventListener('click', e => {
+            if (e.target.closest('[data-dock-more]')) { dockAll = !dockAll; renderControls(); return; }
+            dockAll = false; onTf(e);
         });
         $('chCols').addEventListener('click', e => {
             const b = e.target.closest('[data-cols]'); if (!b) return;
@@ -762,7 +870,6 @@
         $('chSearch').addEventListener('input', e => { setSpace({ search: e.target.value }); render(); });
         $('chMinVol').addEventListener('input', e => { setSpace({ minVol1h: Math.max(0, parseFloat(e.target.value) || 0) * 1e6 }); render(); });
         $('chMinNatr').addEventListener('input', e => { setSpace({ minNatr: Math.max(0, parseFloat(e.target.value) || 0) }); render(); });
-        $('chFavOnly').addEventListener('change', e => { setSpace({ favOnly: e.target.checked }); render(); });
         $('chCompact').addEventListener('change', e => { st.compact = e.target.checked; save(); shown = []; render(); });
 
         $('chGrid').addEventListener('click', e => {

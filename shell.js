@@ -1,4 +1,4 @@
-// Оболонка Scope: десять розділів у меню (як у Digash), перемикання вкладок, ціна BTC у шапці й спільні дрібні помічники
+// Оболонка Scope: розділи в меню як у Digash (головні в рядку, решта в «Ще»; на телефоні — нижнє меню й аркуш «Ще»), перемикання вкладок, ціна BTC у шапці й спільні дрібні помічники
 // (формат ціни, звук). Торгівля й бот відкриваються з меню профілю. Замінює старі app.js і nav.js (17.12.2026).
 (function () {
     'use strict';
@@ -36,18 +36,46 @@
     window.openTab = function (id, btn) {
         if (!document.getElementById('view-' + id)) id = DEFAULT_TAB;       // старі посилання (#live, #terminal, #sig…) ведуть на «Скринер»
         document.querySelectorAll('.tab-view').forEach(v => v.classList.toggle('hidden', v.id !== 'view-' + id));
-        const navBtn = btn && btn.dataset && btn.dataset.tab === id ? btn : document.getElementById('nav-' + id);
-        document.querySelectorAll('.sc-main [data-tab]').forEach(b => {
-            const on = b === navBtn;
-            b.classList.toggle('gold-btn', on);
+        const navBtn = document.getElementById('nav-' + id);
+        // підсвітка: верхнє меню, пункти «Ще» і нижнє меню телефона; «Ще» світиться, коли відкритий розділ з нього
+        document.querySelectorAll('.sc-main > [data-tab], #navMoreMenu [data-tab], #mNav [data-tab], #moreSheet [data-tab]').forEach(b => {
+            const on = b.dataset.tab === id;
+            b.classList.toggle(b.closest('.sc-main > .t-btn, .sc-main > button') === b ? 'gold-btn' : 'is-on', on);
             b.setAttribute('aria-current', on ? 'page' : 'false');
         });
-        if (navBtn && navBtn.scrollIntoView) { try { navBtn.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) { /* старі браузери */ } }
+        const inMore = !!document.querySelector(`#navMoreMenu [data-tab="${id}"]`);
+        const more = document.getElementById('navMore');
+        if (more) more.classList.toggle('gold-btn', inMore);
+        const mMore = document.querySelector('#mNav [data-more]');
+        if (mMore) mMore.classList.toggle('is-on', !document.querySelector(`#mNav [data-tab="${id}"]`));
+        closeMenus();
+        if (navBtn && !inMore && navBtn.scrollIntoView) { try { navBtn.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) { /* старі браузери */ } }
         try { history.replaceState(null, '', '#' + id); } catch (e) { /* file:// у деяких браузерах — не критично */ }
         if (ON_OPEN[id]) call(ON_OPEN[id]);
         if (id !== 'sim') call('leaveSim');
         if (id !== 'cmp') call('leaveCompare');
     };
+    // ---------- «Ще»: випадне меню на компʼютері, аркуш знизу на телефоні ----------
+    function closeMenus() {
+        const m = document.getElementById('navMoreMenu'), b = document.getElementById('navMore');
+        if (m) m.hidden = true;
+        if (b) b.setAttribute('aria-expanded', 'false');
+        const sh = document.getElementById('moreSheet'), bg = document.getElementById('moreBg');
+        if (sh) sh.hidden = true;
+        if (bg) bg.hidden = true;
+        const mm = document.querySelector('#mNav [data-more]');
+        if (mm) mm.setAttribute('aria-expanded', 'false');
+    }
+    window.closeMenus = closeMenus;
+    function openSheet() {
+        const sh = document.getElementById('moreSheet'), bg = document.getElementById('moreBg');
+        if (!sh) return;
+        sh.hidden = false; if (bg) bg.hidden = false;
+        const mm = document.querySelector('#mNav [data-more]');
+        if (mm) mm.setAttribute('aria-expanded', 'true');
+        if (window.renderMoreThemes) window.renderMoreThemes();
+    }
+
     // Кнопка «відкрити монету» з будь-якої вкладки — великий графік у «Монетах»
     window.openFuturesChart = sym => {
         if (window.openCoin) window.openCoin(sym);
@@ -67,7 +95,28 @@
 
     window.addEventListener('DOMContentLoaded', () => {
         const nav = document.querySelector('.sc-main');
-        if (nav) nav.addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) window.openTab(b.dataset.tab, b); });
+        if (nav) nav.addEventListener('click', e => {
+            if (e.target.closest('#navMore')) {
+                const m = document.getElementById('navMoreMenu'), open = m.hidden;
+                closeMenus(); m.hidden = !open; e.currentTarget.querySelector('#navMore').setAttribute('aria-expanded', String(open));
+                return;
+            }
+            const b = e.target.closest('[data-tab]'); if (b) window.openTab(b.dataset.tab, b);
+        });
+        const mNav = document.getElementById('mNav');
+        if (mNav) mNav.addEventListener('click', e => {
+            if (e.target.closest('[data-more]')) { const sh = document.getElementById('moreSheet'); if (sh && sh.hidden) openSheet(); else closeMenus(); return; }
+            const b = e.target.closest('[data-tab]'); if (b) { window.openTab(b.dataset.tab, b); window.scrollTo(0, 0); }
+        });
+        const sheet = document.getElementById('moreSheet');
+        if (sheet) sheet.addEventListener('click', e => {
+            if (e.target.closest('[data-close]')) { closeMenus(); return; }
+            const b = e.target.closest('[data-tab]'); if (b) { window.openTab(b.dataset.tab, b); window.scrollTo(0, 0); }
+        });
+        const bg = document.getElementById('moreBg');
+        if (bg) bg.addEventListener('click', closeMenus);
+        document.addEventListener('click', e => { if (!e.target.closest('.sc-more') && !e.target.closest('#moreSheet') && !e.target.closest('#mNav')) { const m = document.getElementById('navMoreMenu'); if (m && !m.hidden) closeMenus(); } });
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenus(); });
         const tab = location.hash.slice(1);       // посилання на вкладку: …/#dens
         if (tab) window.openTab(tab);
         window.addEventListener('scope:rows', e => paintTop(e.detail));
