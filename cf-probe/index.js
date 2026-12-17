@@ -2,7 +2,7 @@
 // Лише публічні GET-запити до бірж, без ключів, без даних користувача, нічого не зберігає.
 // Як запустити: Cloudflare → Create → Import a repository → Koloss10/cryptoscreener, Project name: cf-probe, Root directory: cf-probe
 // (або вставити цей файл у редактор коду Worker). Потім відкрити адресу *.workers.dev. Видалити Worker після перевірки.
-// Відповідь — JSON: звідки пішли запити (colo, країна) і для кожної адреси статус, час, розмір відповіді.
+// Відповідь — простий текст (або JSON з ?format=json): звідки пішли запити (colo, країна) і для кожної адреси статус, час, розмір відповіді.
 // Процесорний час (ліміт 10 мс на безкоштовному плані) видно в панелі: Worker → Metrics → CPU time.
 
 const TARGETS = [
@@ -37,6 +37,12 @@ export default {
         const results = await Promise.all(TARGETS.map(probe));
         const cf = request.cf || {};
         const body = { checkedAt: new Date().toISOString(), colo: cf.colo || null, country: cf.country || null, results };
-        return new Response(JSON.stringify(body, null, 2), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+        if (new URL(request.url).searchParams.get('format') === 'json') {
+            return new Response(JSON.stringify(body, null, 2), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+        }
+        // Простий текст: по рядку на адресу (легко читати й людині, й інструментам)
+        const lines = [`checkedAt=${body.checkedAt} colo=${body.colo} country=${body.country} count=${results.length}`]
+            .concat(results.map((r, i) => `${i + 1}. ${r.name} :: status=${r.status} ms=${r.ms} bytes=${r.bytes ?? '-'}${r.note ? ' :: ' + r.note.replace(/[^\x20-\x7E]+/g, ' ').slice(0, 120) : ''}`));
+        return new Response(lines.join('\n') + '\n', { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
     },
 };
