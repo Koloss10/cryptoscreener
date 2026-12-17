@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { runAll, runUser, OPENING_TIMEOUT_MS } from '../supabase/functions/bot/runner.mjs';
+import { runAll, runUser, OPENING_TIMEOUT_MS, LOCK_MS } from '../supabase/functions/bot/runner.mjs';
 import { parseBybitKlines, parseBinanceKlines, parseBybitTicker, marketRows } from '../supabase/functions/bot/market.mjs';
 const require = createRequire(import.meta.url);
 const A = require('../assist-core.js');
@@ -24,8 +24,8 @@ function bybitKl(rising = true) {
 const ticker = { retCode: 0, result: { list: [{ lastPrice: '112.9', price24hPcnt: '0.05', turnover24h: '9e8' }] } };
 
 function world({ trades = [], keys = { key: 'k', secret: 's', status: 'active' }, positions = [], market = 'ok', orderErr = null, byLink = null, enabled = true, symbols = ['ETHUSDT'] } = {}) {
-    const db = { trades: trades.map((t, i) => ({ id: i + 1, ...t })), status: null, nextId: 100 };
-    const calls = { orders: [], closes: [], stops: [], byLink: 0 };
+    const db = { trades: trades.map((t, i) => ({ id: i + 1, ...t })), status: null, nextId: 100, locks: new Set() };
+    const calls = { orders: [], closes: [], stops: [], byLink: 0, locks: [], unlocks: [] };
     const ex = {
         positions: async () => positions,
         byLink: async () => { calls.byLink++; return byLink; },
@@ -48,7 +48,9 @@ function world({ trades = [], keys = { key: 'k', secret: 's', status: 'active' }
         closePosition: async (e, symbol, link) => { calls.closes.push({ symbol, link }); return { price: 98.5, qty: 4 }; },
         insertTrade: async row => { const id = db.nextId++; db.trades.push({ id, ...row, created_at: new Date(NOW).toISOString() }); return id; },
         updateTrade: async (id, patch) => { Object.assign(db.trades.find(t => t.id === id), patch); },
-        setStatus: async (uid, note) => { db.status = note; }
+        setStatus: async (uid, note) => { db.status = note; },
+        lockUser: async uid => { if (db.locks.has(uid)) return false; db.locks.add(uid); calls.locks.push(uid); return true; },
+        unlockUser: async uid => { db.locks.delete(uid); calls.unlocks.push(uid); }
     };
     return { db, calls, deps };
 }
@@ -168,4 +170,63 @@ test('bot migration: off by default, RLS on, writes only via bot_save with 2FA, 
     assert.match(sql, /notional > 0 and notional <= 5000/);
     const sched = fs.readFileSync(path.join(ROOT, 'supabase/migrations/20261216190100_bot_schedule.sql'), 'utf8');
     assert.match(sched, /ozffbhmfyoerdiosbfqq\.supabase\.co\/functions\/v1\/bot/);
+});
+
+// ---------- накладання запусків: один користувач обробляється лише одним запуском ----------
+test('a user already held by another run is skipped: no exchange calls, no orders', async () => {
+    const w = world();
+    w.db.locks.add('u1');                                                    // інший запуск ще працює
+    const out = await runAll(w.deps);
+    assert.deepEqual(out, [{ uid: 'u1', skipped: 'busy' }]);
+    assert.equal(w.calls.orders.length, 0);
+    assert.equal(w.db.status, null);                                         // навіть статус не перезаписано
+    assert.equal(w.calls.unlocks.length, 0);                                 // чужу оренду не відпускаємо
+});
+
+test('two overlapping runs open at most one trade', async () => {
+    const w = world();
+    const slow = w.deps.marketNotional;
+    w.deps.marketNotional = async (...a) => { await new Promise(r => setTimeout(r, 30)); return slow(...a); };
+    await Promise.all([runAll(w.deps), runAll(w.deps)]);
+    assert.equal(w.calls.orders.length, 1);
+    assert.equal(w.db.trades.filter(t => t.status === 'open' || t.status === 'opening').length, 1);
+});
+
+test('the lease is released after a normal run and after an error, and asked for LOCK_MS', async () => {
+    const w = world();
+    let askedMs = null;
+    const lock = w.deps.lockUser;
+    w.deps.lockUser = async (uid, ms) => { askedMs = ms; return lock(uid, ms); };
+    await runAll(w.deps);
+    assert.equal(askedMs, LOCK_MS);
+    assert.ok(LOCK_MS >= 120e3 && LOCK_MS <= 600e3);
+    assert.deepEqual(w.calls.unlocks, ['u1']);
+    assert.equal(w.db.locks.size, 0);
+    const w2 = world();
+    w2.deps.secretsFor = async () => { throw new Error('db down'); };
+    const out = await runAll(w2.deps);
+    assert.equal(out[0].error, true);
+    assert.deepEqual(w2.calls.unlocks, ['u1']);
+    assert.equal(w2.db.locks.size, 0);
+});
+
+test('if the lease cannot be taken (database error) the user is skipped, nothing is traded', async () => {
+    const w = world();
+    w.deps.lockUser = async () => { throw new Error('rpc failed'); };
+    const out = await runAll(w.deps);
+    assert.deepEqual(out, [{ uid: 'u1', skipped: 'lock' }]);
+    assert.equal(w.calls.orders.length, 0);
+});
+
+test('lease migration: atomic take only when free or expired, server-only, index.ts uses it', () => {
+    const sql = fs.readFileSync(path.join(ROOT, 'supabase/migrations/20261217060000_bot_run_lock.sql'), 'utf8');
+    assert.match(sql, /add column if not exists run_lock_until timestamptz/);
+    assert.match(sql, /run_lock_until is null or s\.run_lock_until < now\(\)/);
+    for (const fn of ['bot_lock_user\\(uuid, integer\\)', 'bot_unlock_user\\(uuid\\)']) {
+        assert.match(sql, new RegExp(`revoke all on function public\\.${fn} from public, anon, authenticated`));
+        assert.match(sql, new RegExp(`grant execute on function public\\.${fn} to service_role`));
+    }
+    const ts = fs.readFileSync(path.join(ROOT, 'supabase/functions/bot/index.ts'), 'utf8');
+    assert.match(ts, /rpc\("bot_lock_user"/);
+    assert.match(ts, /rpc\("bot_unlock_user"/);
 });

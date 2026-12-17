@@ -12,6 +12,8 @@ import { decide, normalizeBot, newLink, pnlUsd } from './core.mjs';
 import { marketRows } from './market.mjs';
 
 export const OPENING_TIMEOUT_MS = 120e3;
+// Оренда користувача на запуск: довша за найдовший запуск функції; прострочена звільняється сама (міграція *_bot_run_lock.sql)
+export const LOCK_MS = 180e3;
 const short = e => (e && e.message ? String(e.message).slice(0, 200) : 'error');
 const filled = f => f && f.qty > 0 && /fill/i.test(String(f.status || ''));
 const roundTick = (v, tick) => (tick > 0 ? Math.round(v / tick) * tick : v);
@@ -20,11 +22,20 @@ export async function runAll(deps) {
     const users = await deps.listUsers();
     const out = [];
     for (const u of users) {
+        // Запуски розкладу можуть накластися: користувача обробляє лише той, хто взяв оренду.
+        // Не вдалося взяти (зайнято або помилка бази) — пропускаємо: у сумніві нічого не торгуємо.
+        let locked = false;
+        try { locked = await deps.lockUser(u.user_id, LOCK_MS); }
+        catch (e) { console.error('bot lock failed:', short(e)); out.push({ uid: u.user_id, skipped: 'lock' }); continue; }
+        if (!locked) { out.push({ uid: u.user_id, skipped: 'busy' }); continue; }
         try { out.push(await runUser(u, deps)); }
         catch (e) {
             console.error('bot user failed:', short(e));
             out.push({ uid: u.user_id, error: true });
             try { await deps.setStatus(u.user_id, 'Помилка запуску: ' + short(e)); } catch { /* журнал не критичний */ }
+        }
+        finally {
+            try { await deps.unlockUser(u.user_id); } catch (e) { console.error('bot unlock failed:', short(e)); /* звільниться сама через LOCK_MS */ }
         }
     }
     return out;

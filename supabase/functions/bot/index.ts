@@ -51,6 +51,9 @@ Deno.serve(async (req: Request) => {
     insertTrade: async (row: Record<string, unknown>) => (must(await db.from("bot_trades").insert(row).select("id").single()) as { id: number }).id,
     updateTrade: async (id: number, patch: Record<string, unknown>) => { must(await db.from("bot_trades").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", id)); },
     setStatus: async (uid: string, note: string) => { must(await db.from("bot_settings").update({ last_run_at: new Date().toISOString(), last_note: note }).eq("user_id", uid)); },
+    // Оренда користувача на запуск (міграція 20261217060000_bot_run_lock.sql): накладені запуски не торгують паралельно
+    lockUser: async (uid: string, ms: number) => must(await db.rpc("bot_lock_user", { p_uid: uid, p_ms: ms })) === true,
+    unlockUser: async (uid: string) => { must(await db.rpc("bot_unlock_user", { p_uid: uid })); },
   });
   return json(200, { ok: true, users: result.length });
 });
