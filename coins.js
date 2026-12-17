@@ -194,7 +194,6 @@
         });
         $('coOiOn').checked = st.showOi;
         $('coOiOn').addEventListener('change', e => { st.showOi = e.target.checked; save(); drawOi(); });
-        $('coTerm').addEventListener('click', () => { if (window.openFuturesChart) window.openFuturesChart(st.sym); });
         // клавіатура: лише коли вкладка відкрита й фокус не в полі вводу
         document.addEventListener('keydown', e => {
             if (!visible() || e.defaultPrevented) return;

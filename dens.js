@@ -155,13 +155,12 @@
             getSymbols: () => (window.liveFeed ? window.liveFeed.getRows() : [])
                 .filter(r => r.vol24 !== null).sort((a, b) => b.vol24 - a.vol24).slice(0, UNIVERSE)
                 .map(r => ({ symbol: r.symbol, vol1h: r.vol1h, vol24: r.vol24 })),
-            getPriority: () => (visible('view-coins') && window.coinsSymbol ? window.coinsSymbol() : visible('view-terminal') && window.app ? window.app.sym : null),
+            getPriority: () => (visible('view-coins') && window.coinsSymbol ? window.coinsSymbol() : null),
             // плотності потрібні й на графіках сітки та «Монет»
-            isActive: () => !document.hidden && ['view-dens', 'view-terminal', 'view-form', 'view-charts', 'view-coins', 'view-cons'].some(visible),
+            isActive: () => !document.hidden && ['view-dens', 'view-form', 'view-charts', 'view-coins', 'view-cons'].some(visible),
             getSource: () => (window.liveFeed && window.liveFeed.source ? window.liveFeed.source() : 'binance'),
             onUpdate: () => {
                 render();
-                if (visible('view-terminal') && window.app.layers.dens) window.drawChart();
                 if (window.redrawCharts) window.redrawCharts();
             },
             onStatus: (s, detail) => { state.status = s; state.detail = detail || ''; render(); },

@@ -30,7 +30,7 @@ test('startTabFor respects a tab link in the address and skips the default tab',
     assert.equal(P.startTabFor(p, ''), 'dens');
     assert.equal(P.startTabFor(p, '#live'), null);
     assert.equal(P.startTabFor(P.normalizeProfile({}), ''), null);                   // «Графіки» вже відкриті розміткою
-    assert.equal(P.startTabFor(P.normalizeProfile({ startTab: 'live', v: 2 }), ''), 'live');
+    assert.equal(P.startTabFor(P.normalizeProfile({ startTab: 'alerts', v: 2 }), ''), 'alerts');
 });
 
 test('accountLine shows guest, signed in without 2FA and with 2FA, with a masked email', () => {
@@ -44,7 +44,9 @@ test('accountLine shows guest, signed in without 2FA and with 2FA, with a masked
 });
 
 test('old profiles: the former default «Скринер» moves to «Графіки», other choices stay', () => {
-    assert.equal(P.normalizeProfile({ name: 'А', startTab: 'live' }).startTab, 'charts');
+    assert.equal(P.normalizeProfile({ name: 'А', startTab: 'live' }).startTab, 'charts');           // прибрані вкладки → «Скринер»
+    assert.equal(P.normalizeProfile({ startTab: 'terminal', v: 2 }).startTab, 'charts');
+    assert.equal(P.normalizeProfile({ startTab: 'sig', v: 2 }).startTab, 'charts');
     assert.equal(P.normalizeProfile({ startTab: 'dens' }).startTab, 'dens');
-    assert.equal(P.normalizeProfile({ startTab: 'live', v: 2 }).startTab, 'live');   // вибрано вже після оновлення
+    assert.equal(P.normalizeProfile({ startTab: 'sim', v: 2 }).startTab, 'sim');
 });
