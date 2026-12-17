@@ -79,7 +79,7 @@
         return { ok: true };
     }
 
-    // Тексти помилок: ті самі формулювання, що в ботах Okavo (Koloss10/Orbix, src/js/19-testnet.js)
+    // Тексти помилок: ті самі формулювання, що в Okavo Pilot
     const KNOWN = {
         'invalid key format': 'Ключі мають вигляд довгого рядка з латинських літер і цифр.',
         'mfa required': 'Спершу підтвердьте вхід кодом з Google Authenticator.',

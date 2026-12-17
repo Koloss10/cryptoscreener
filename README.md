@@ -1,6 +1,6 @@
 # Okavo Scope
 
-Скринер графіків родини Okavo (до 13.12.2026 — CryptoScreener). Боти Okavo — окремий проєкт [`Koloss10/Orbix`](https://github.com/Koloss10/Orbix).
+Скринер графіків родини Okavo (до 13.12.2026 — CryptoScreener). Боти Okavo — окремий проєкт **Okavo Pilot** ([сайт](https://koloss10.github.io/Orbix/), [код](https://github.com/Koloss10/Orbix)).
 
 Статичний фронтенд (без збірки). З 17.12.2026 у верхньому меню лише десять розділів, як у Digash (функції й порядок,
 без коду, текстів і вигляду Digash): **Скринер** (сітка графіків), **Монети**, **Плотності**, **Алерти**, **Лістинги**,
@@ -43,7 +43,7 @@ python3 -m http.server 8080   # потім відкрити http://localhost:808
 | `okx-source.js` | потік бірж: пряме читання → знімок із гілки data, свіжість, відкат і повторні спроби |
 | `compare-core.js`, `compare.js` | вкладка «Арбітраж»: ціна й фандинг однієї монети на кількох біржах, розкид |
 | `collector/*.mjs` | збирачі публічних даних OKX, Bitget, Gate, MEXC для GitHub Actions (`run.mjs` — запуск, `common.mjs` — спільне) |
-| `theme.css` | тема Okavo (токени з ботів Okavo, Koloss10/Orbix) + приведення старих вкладок до неї |
+| `theme.css` | тема Okavo (токени з Okavo Pilot) + приведення старих вкладок до неї |
 | `tests/smoke.js` | Playwright-тест із підміною мережі (`npm i && npx playwright install chromium && npm test`) |
 
 ## Меню профілю (аватар у шапці)
