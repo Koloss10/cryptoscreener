@@ -1,7 +1,7 @@
 // Юніт-тести конструктора екрана: node --test tests/
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const K = require('../cons-core.js');
+const K = require('../js/cons/cons-core.js');
 
 test('default layout: big chart and two widgets, all six widget kinds exist', () => {
     const l = K.normalize(null);

@@ -1,8 +1,8 @@
 // Запасне джерело Bybit з підробленим fetch: node --test tests/
 const { test, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
-const Metrics = require('../metrics.js');
-const { createBybitFeed, pickTickers, parseKlines, BASE } = require('../bybit-feed.js');
+const Metrics = require('../js/shell/metrics.js');
+const { createBybitFeed, pickTickers, parseKlines, BASE } = require('../js/feeds/bybit-feed.js');
 
 const feeds = [];
 afterEach(() => { feeds.splice(0).forEach(f => f.stop()); });

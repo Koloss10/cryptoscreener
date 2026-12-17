@@ -1,7 +1,7 @@
 // Юніт-тести метрик скрінера: node --test tests/
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const M = require('../metrics.js');
+const M = require('../js/shell/metrics.js');
 
 const MIN = 60000;
 // 1-хвилинна свічка: час у хвилинах від епохи, закриття, діапазон ±range, обсяг у $ (quote)

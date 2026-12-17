@@ -8,8 +8,8 @@ import { createRequire } from 'node:module';
 import { runAll, runUser, OPENING_TIMEOUT_MS, LOCK_MS } from '../supabase/functions/bot/runner.mjs';
 import { parseBybitKlines, parseBinanceKlines, parseBybitTicker, marketRows } from '../supabase/functions/bot/market.mjs';
 const require = createRequire(import.meta.url);
-const A = require('../assist-core.js');
-const Metrics = require('../metrics.js');
+const A = require('../js/trade/assist-core.js');
+const Metrics = require('../js/shell/metrics.js');
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const NOW = Date.UTC(2026, 11, 16, 12, 0, 0);
@@ -153,8 +153,8 @@ test('market parsers: Bybit newest-first klines are sorted, Binance quote volume
 
 test('bot function folder has byte-identical copies of the shared modules', () => {
     const same = (a, b) => assert.equal(fs.readFileSync(path.join(ROOT, a), 'utf8'), fs.readFileSync(path.join(ROOT, b), 'utf8'), `${b} ≠ ${a}`);
-    same('assist-core.js', 'supabase/functions/bot/assist-core.js');
-    same('metrics.js', 'supabase/functions/bot/metrics.js');
+    same('js/trade/assist-core.js', 'supabase/functions/bot/assist-core.js');
+    same('js/shell/metrics.js', 'supabase/functions/bot/metrics.js');
     same('supabase/functions/exchange/exchanges.ts', 'supabase/functions/bot/exchanges.ts');
     same('supabase/functions/exchange/sign.js', 'supabase/functions/bot/sign.js');
 });

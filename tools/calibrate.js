@@ -3,7 +3,7 @@
 //   node tools/calibrate.js BTCUSDT.json ETHUSDT.json …        (MINRISK=0.3 — відкинути сигнали з ризиком < 0.3% ціни)
 // Назва файлу = символ. Детектор «відскоку від плотності» тут не перевіряється (немає історії книги ордерів).
 const fs = require('fs');
-const F = require('../formations.js');
+const F = require('../js/formations/formations.js');
 const MIN = 60000;
 
 function loadSeries(file) {

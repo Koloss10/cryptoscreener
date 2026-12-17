@@ -1,7 +1,7 @@
 // Юніт-тести нагадувань «Психологія»: node --test tests/
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const P = require('../psych-core.js');
+const P = require('../js/psych/psych-core.js');
 
 test('library has 12 rules; normalize clamps and fills defaults', () => {
     assert.equal(P.LIBRARY.length, 12);

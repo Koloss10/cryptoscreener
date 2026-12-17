@@ -1,7 +1,7 @@
 // Юніт-тести ядра торгової панелі (без мережі й DOM): node --test tests/
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const T = require('../trade-core.js');
+const T = require('../js/trade/trade-core.js');
 const LINK = 'cs0123456789abcdef0123';
 
 test('only check, positions, order, close and status can be sent to the exchange function', () => {

@@ -8,10 +8,10 @@ import { createRequire } from 'node:module';
 import { parseBybitTickers, parseBinanceTickers, parseBybitOi, parseBinanceOi, bybitBook, loadUniverse } from '../supabase/functions/alerts/market.mjs';
 import { runAlerts, messageFor, MAX_HITS_PER_RULE } from '../supabase/functions/alerts/runner.mjs';
 const require = createRequire(import.meta.url);
-const Metrics = require('../metrics.js');
-const Density = require('../density.js');
-const RowExtras = require('../row-extras.js');
-const AlertRules = require('../alert-rules.js');
+const Metrics = require('../js/shell/metrics.js');
+const Density = require('../js/density/density.js');
+const RowExtras = require('../js/shell/row-extras.js');
+const AlertRules = require('../js/alerts/alert-rules.js');
 const { normalizeRule, ruleSymbols, evaluate, diffListings, telegramText, LIMITS } = AlertRules;
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const NOW = Date.UTC(2026, 11, 16, 12, 0, 0);
@@ -192,7 +192,7 @@ test('messageFor: довгий список обрізається під лім
 
 test('функція alerts: спільні модулі — точні копії, міграції без змін чужих файлів і з правильними правами', () => {
     const same = (a, b) => assert.equal(fs.readFileSync(path.join(ROOT, a), 'utf8'), fs.readFileSync(path.join(ROOT, b), 'utf8'), `${b} ≠ ${a}`);
-    for (const f of ['alert-rules.js', 'metrics.js', 'density.js', 'row-extras.js']) same(f, `supabase/functions/alerts/${f}`);
+    for (const [d, f] of [['alerts', 'alert-rules.js'], ['shell', 'metrics.js'], ['density', 'density.js'], ['shell', 'row-extras.js']]) same(`js/${d}/${f}`, `supabase/functions/alerts/${f}`);
     const sql = fs.readFileSync(path.join(ROOT, 'supabase/migrations/20261216220000_alerts.sql'), 'utf8');
     assert.match(sql, /alert_tg_save[\s\S]*mfa_strict/, 'токен Telegram — лише з 2FA');
     assert.match(sql, /grant execute on function public\.alert_due\(\), public\.alert_tg_for\(uuid\), public\.alert_cron_ok\(text\) to service_role/);

@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const Live = require('../exchange-live.js');
-const { createExchangeFeed } = require('../okx-source.js');
+const Live = require('../js/feeds/exchange-live.js');
+const { createExchangeFeed } = require('../js/feeds/okx-source.js');
 
 // ---------- ті самі дані, що в тестах збирача: розбір у браузері й на сервері не має розходитись ----------
 const OKX_TICK = [

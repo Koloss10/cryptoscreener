@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseSnapshot, createOkxFeed, createExchangeFeed, urlLatest } = require('../okx-source.js');
+const { parseSnapshot, createOkxFeed, createExchangeFeed, urlLatest } = require('../js/feeds/okx-source.js');
 
 const SNAP = {
     ts: 1_000_000, ex: 'okx',

@@ -1,7 +1,7 @@
 // Тести карти плотностей «кола» (densmap-core.js): node --test tests/
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const M = require('../densmap-core.js');
+const M = require('../js/density/densmap-core.js');
 
 const walls = [
     { symbol: 'BTCUSDT', side: 'bid', usd: 4e6, distPct: 0.5, eatMin: 20, price: 100 },

@@ -22,29 +22,28 @@ python3 -m http.server 8080   # потім відкрити http://localhost:808
 
 ## Структура
 
-| Файл | Призначення |
+Код сторінки розкладено по теках за розділами. Скрипти підключаються в `index.html` звичайними тегами `<script defer>`, **порядок тегів важливий** (спільні змінні верхнього рівня). Файл `*-core.js` — чиста логіка (тестується в Node), файл без `-core` — вигляд розділу.
+
+| Тека | Що всередині |
 |------|-------------|
-| `index.html` | розмітка |
-| `shell.js` | меню з десяти розділів, перемикання вкладок, ціна BTC у шапці, формат ціни, звук |
-| `data.js` | спільний потік ринку для всіх розділів: Binance Futures, а поки він мовчить — Bybit (`window.liveFeed`, подія `scope:rows`) |
-| `styles.css` | скомпільований Tailwind + власні стилі (CDN не потрібен) |
-| `metrics.js` | метрики скрінера: NATR, зміна ціни, обсяг, сплеск обсягу, фільтри, сортування |
-| `feed.js` | потік Binance Futures: REST-історія 1m + WebSocket, перепідключення, контроль тиші |
-| `bybit-feed.js` | запасне джерело Bybit (REST, раз на 15 с), коли Binance Futures не відповідає; той самий інтерфейс, що й `feed.js` |
-| `density.js` | плотності: розбір книги ордерів, пошук великих рівнів, час життя, «розїдання» |
-| `density-feed.js` | опитувач `/fapi/v1/depth` по колу (1 запит / 2.5 с), пауза при 429/418 |
-| `dens.js` | вкладка «Плотності» і шар плотностей на графіку |
-| `formations.js` | формації на закритих 1m-свічках: пробій, ретест, сплеск обсягу, відскок від плотності; результат і статистика |
-| `form.js` | вкладка «Формації»: сканування, історія в браузері, статистика 24г/7д/весь час |
-| `trade-core.js` | торгова панель: allowlist дій, перевірка параметрів, список заблокованих пар, тексти помилок |
-| `trade.js` | вкладка «Торгівля»: вхід, 2FA, ключі (Vault), виклики серверної функції `exchange` (лише Demo/Testnet) |
+| `index.html` | розмітка (у корені, щоб адреса сайту не змінилась) |
+| `css/` | `styles.css` — скомпільований Tailwind + власні стилі; `theme.css` — тема Okavo (токени з Okavo Pilot) |
+| `js/shell/` | `shell.js` — меню, вкладки, ціна BTC у шапці, формат, звук; `data.js` — спільний потік ринку (`window.liveFeed`, подія `scope:rows`); `metrics.js` — NATR, зміни, обсяг, фільтри; `row-extras.js` |
+| `js/feeds/` | джерела даних: `feed.js` (Binance Futures, REST + WebSocket), `bybit-feed.js` (запасний Bybit), `exchange-live.js` (OKX, Bitget, Gate з браузера; парсери зіставлені з колекторськими), `okx-source.js` (пряме читання → знімок із гілки data), `density-feed.js` (книга ордерів по колу) |
+| `js/coins/` | вкладка «Монети» |
+| `js/charts/` | «Скринер» (сітка графіків): `charts.js`, `charts-core.js`, `charts-wizard.js`, індикатори (`indicators-core.js`), рівні (`levels-core.js`) |
+| `js/formations/` | `formations.js` — формації на закритих 1m-свічках; `form.js` — вкладка «Формації» |
+| `js/density/` | плотності: `density.js` (пошук великих рівнів), `dens.js` (вкладка й шар на графіку), `densmap-core.js` (карта) |
+| `js/compare/` | вкладка «Арбітраж»: ціна й фандинг однієї монети на кількох біржах |
+| `js/alerts/` | `alert-rules.js` — правила алертів (та сама логіка на сервері), `server-alerts.js` — вкладка «Алерти» 24/7 і Telegram |
+| `js/listings/`, `js/psych/`, `js/cons/`, `js/sim/` | вкладки «Лістинги», «Психологія», «Конструктор», «Симулятор» |
+| `js/trade/` | торгівля (лише Demo/Testnet): `trade-core.js`, `trade.js` (вхід, 2FA, ключі у Vault, функція `exchange`), помічник `assist-core.js`/`assist.js`, серверний бот `bot.js` |
+| `js/profile/` | меню профілю й теми |
 | `vendor/supabase.js` | supabase-js 2.45.4 (UMD), sha256 звірено з опублікованим jsDelivr |
-| `exchange-live.js` | пряме читання тікерів OKX, Bitget, Gate з браузера (парсери зіставлені з колекторськими тестом) |
-| `okx-source.js` | потік бірж: пряме читання → знімок із гілки data, свіжість, відкат і повторні спроби |
-| `compare-core.js`, `compare.js` | вкладка «Арбітраж»: ціна й фандинг однієї монети на кількох біржах, розкид |
 | `collector/*.mjs` | збирачі публічних даних OKX, Bitget, Gate, MEXC для GitHub Actions (`run.mjs` — запуск, `common.mjs` — спільне) |
-| `theme.css` | тема Okavo (токени з Okavo Pilot) + приведення старих вкладок до неї |
-| `tests/smoke.js` | Playwright-тест із підміною мережі (`npm i && npx playwright install chromium && npm test`) |
+| `supabase/` | міграції й Edge Functions `exchange`, `bot`, `alerts` (копії спільних файлів із `js/` мають збігатися побайтно — це звіряють тести) |
+| `tests/` | модульні тести (`node --test`) і `smoke.js` — Playwright із підміною мережі |
+| `cf-probe/`, `cf-worker.js`, `wrangler.jsonc` | перевірка доступу до бірж із Cloudflare Workers (не частина сайту) |
 
 ## Меню профілю (аватар у шапці)
 

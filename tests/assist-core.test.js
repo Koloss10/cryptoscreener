@@ -1,8 +1,8 @@
 // Юніт-тести ядра торгового помічника: node --test tests/
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const A = require('../assist-core.js');
-const TC = require('../trade-core.js');
+const A = require('../js/trade/assist-core.js');
+const TC = require('../js/trade/trade-core.js');
 
 test('order limits match trade-core.js', () => {
     assert.equal(A.ORDER.minNotional, TC.LIMITS.minNotional);

@@ -1,7 +1,7 @@
 // Юніт-тести формацій: node --test tests/
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const F = require('../formations.js');
+const F = require('../js/formations/formations.js');
 
 const MIN = 60000;
 const T0 = 1_700_000_000_000 - (1_700_000_000_000 % MIN);
@@ -279,6 +279,6 @@ test('mid style: signals on 5m candles carry the style, their own id and a 5× l
 });
 
 test('charts highlight knows every formation type', () => {
-    const C = require('../charts-core.js');
+    const C = require('../js/charts/charts-core.js');
     for (const k of Object.keys(F.NAMES)) assert.equal(C.FORMATIONS[k], F.NAMES[k], k);
 });

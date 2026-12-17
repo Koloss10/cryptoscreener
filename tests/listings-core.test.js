@@ -1,7 +1,7 @@
 // Юніт-тести лістингів: node --test tests/
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const L = require('../listings-core.js');
+const L = require('../js/listings/listings-core.js');
 
 const NOW = Date.UTC(2026, 11, 16, 12, 0, 0), DAY = L.DAY;
 const bin = { symbols: [

@@ -1,7 +1,7 @@
 // Юніт-тести симулятора: node --test tests/
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const S = require('../sim-core.js');
+const S = require('../js/sim/sim-core.js');
 
 const MIN = 60000, T0 = Date.UTC(2026, 10, 1);
 const px = i => 100 + (i >= 200 ? (i - 199) * 0.2 : 0);

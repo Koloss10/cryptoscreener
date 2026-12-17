@@ -1,7 +1,7 @@
 // Тести автоматичних рівнів і трендових ліній (levels-core.js): node --test tests/
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const L = require('../levels-core.js');
+const L = require('../js/charts/levels-core.js');
 
 // Свічки з ряду закриттів; тіні ± w
 const fromCloses = (cl, w = 0.05) => cl.map((c, i) => ({ time: i, open: i ? cl[i - 1] : c, high: c + w, low: c - w, close: c }));

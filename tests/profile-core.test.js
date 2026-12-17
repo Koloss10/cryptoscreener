@@ -1,7 +1,7 @@
 // Юніт-тести ядра меню профілю: node --test tests/
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const P = require('../profile-core.js');
+const P = require('../js/profile/profile-core.js');
 
 test('normalizeProfile repairs broken storage and strips markup from the name', () => {
     assert.deepEqual(P.normalizeProfile(null), { name: '', color: 'pink', startTab: 'charts', theme: 'dark', v: 2 });
@@ -65,6 +65,6 @@ test('themes: known theme kept, unknown falls back to dark; every theme has a na
 });
 
 test('every theme except the default has its palette in theme.css', () => {
-    const css = require('fs').readFileSync(require('path').join(__dirname, '..', 'theme.css'), 'utf8');
+    const css = require('fs').readFileSync(require('path').join(__dirname, '..', 'css', 'theme.css'), 'utf8');
     for (const k of Object.keys(P.THEMES)) if (k !== 'dark') assert.ok(css.includes(`:root[data-theme="${k}"]`), k);
 });

@@ -1,8 +1,8 @@
 // Тести додаткових метрик рядка (row-extras.js): node --test tests/
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const X = require('../row-extras.js');
-const Metrics = require('../metrics.js');
+const X = require('../js/shell/row-extras.js');
+const Metrics = require('../js/shell/metrics.js');
 
 const series = (n, f, extra = {}) => Array.from({ length: n }, (_, i) => ({ time: i * 60000, open: f(i), high: f(i), low: f(i), close: f(i), vol: 1, quote: 10, ...extra }));
 

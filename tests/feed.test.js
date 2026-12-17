@@ -1,8 +1,8 @@
 // Тести шару даних з підробленими fetch і WebSocket: node --test tests/
 const { test, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
-const Metrics = require('../metrics.js');
-const { createFeed } = require('../feed.js');
+const Metrics = require('../js/shell/metrics.js');
+const { createFeed } = require('../js/feeds/feed.js');
 
 class FakeWS {
     constructor(url) { this.url = url; this.closed = false; FakeWS.all.push(this); }

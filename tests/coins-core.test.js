@@ -1,7 +1,7 @@
 // Тести ядра вкладки «Монети» (coins-core.js): node --test tests/
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const K = require('../coins-core.js');
+const K = require('../js/coins/coins-core.js');
 
 const rows = [
     { symbol: 'BTCUSDT', vol1h: 9e8, chg24: 1, natr5: 0.5, spike: 1 },

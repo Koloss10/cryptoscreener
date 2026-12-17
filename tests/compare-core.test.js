@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { compare, commonSymbols, median } = require('../compare-core.js');
+const { compare, commonSymbols, median } = require('../js/compare/compare-core.js');
 
 const row = (symbol, price, extra = {}) => ({ symbol, price, chg24: 0, vol24: 1e9, oi: null, funding: null, wallUsd: null, wallDist: null, ...extra });
 const src = (ex, rows, ageMs = 60000, extra = {}) => ({ ex, name: ex.toUpperCase(), rows, ageMs, ...extra });

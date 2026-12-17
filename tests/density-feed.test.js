@@ -1,8 +1,8 @@
 // Тести опитувача книг ордерів із підробленим fetch: node --test tests/
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const Density = require('../density.js');
-const { createDensityFeed } = require('../density-feed.js');
+const Density = require('../js/density/density.js');
+const { createDensityFeed } = require('../js/feeds/density-feed.js');
 
 function depthBody(price, wallQty) {
     const bids = [], asks = [];

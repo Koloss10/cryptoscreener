@@ -1,8 +1,8 @@
 // Юніт-тести ядра вкладки «Графіки»: node --test tests/
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const C = require('../charts-core.js');
-const M = require('../metrics.js');
+const C = require('../js/charts/charts-core.js');
+const M = require('../js/shell/metrics.js');
 
 const row = (symbol, o = {}) => ({ symbol, price: 1, chg24: null, chg5: null, chg15: null, chg60: null, vol24: null, vol1h: null, spike: null, natr5: null, funding: null, ...o });
 const ws = o => C.normalizeSpace(o, 0);

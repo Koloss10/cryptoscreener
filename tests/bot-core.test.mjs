@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { decide, normalizeBot, exitReason, pnlUsd, newLink, LINK_RE, DEFAULT_SYMBOLS } from '../supabase/functions/bot/core.mjs';
 const require = createRequire(import.meta.url);
-const A = require('../assist-core.js');
+const A = require('../js/trade/assist-core.js');
 
 const NOW = Date.UTC(2026, 11, 16, 12, 0, 0);
 const sig = (o = {}) => ({ symbol: 'ETHUSDT', price: 100, chg15: 1.5, chg60: 2, spike: 3, natr5: 0.5, ...o });

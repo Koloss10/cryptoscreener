@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const I = require('../indicators-core.js');
+const I = require('../js/charts/indicators-core.js');
 
 const mk = closes => closes.map((c, i) => ({ time: i * 60000, open: c, high: c + 1, low: c - 1, close: c, volume: 10 }));
 const near = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} ≈ ${b}`);

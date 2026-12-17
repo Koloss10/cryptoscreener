@@ -1,7 +1,7 @@
 // Юніт-тести детектора плотностей: node --test tests/
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const D = require('../density.js');
+const D = require('../js/density/density.js');
 
 // книга: ціна 100, по 50 рівнів з кроком 0.1; базовий обсяг рівня = 10 монет ($1000)
 function book({ walls = [] } = {}) {
