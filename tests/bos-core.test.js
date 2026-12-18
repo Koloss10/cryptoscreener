@@ -163,3 +163,50 @@ test('manage: оптимістичний порядок (перевірка чу
     const c = series([100, 100], 3);
     assert.notEqual(B.manage(c, P(), { ...O, optimistic: true }).reason, 'stop');
 });
+
+// --- Налаштування конструктора, які додано до рушія (18.12): межа обсягу зверху, стоп від входу, таймер,
+// трейлінг лише після тейка, блок монети після стопів підряд, ліміт входів у монету за добу ---
+test('runSymbol: обсяг за добу обмежено й зверху', () => {
+    assert.equal(B.runSymbol(series(longCase()), { ...T, maxVol24: 1e6 }).length, 0);
+    assert.equal(B.runSymbol(series(longCase()), { ...T, maxVol24: 1e12 }).length, 1);
+});
+
+test('runSymbol: стоп «від входу» — на stopReserve % від ціни входу, без ретест-зони', () => {
+    const [t] = B.runSymbol(series(longCase()), { ...T, stopMode: 'entry', stopReserve: 3 });
+    assert.ok(Math.abs(t.stop - t.entry * 0.97) < 1e-9);
+});
+
+test('manage: таймер закриває угоду за закриттям через timerMin хв', () => {
+    const c = series([100, 100.2, 100.1, 100.3, 100.2], 0.05);
+    const r = B.manage(c, P({ takes: [110], target: 110 }), { ...O, timerMin: 2 });
+    assert.equal(r.reason, 'timer');
+    assert.equal(r.exitI, 2);
+    assert.ok(Math.abs(r.ret - 0.1) < 1e-9);
+});
+
+test('manage: трейлінг «лише після часткового тейка» не вмикається без тейка', () => {
+    const c = series([100, 103.5, 104.5, 102.4], 0.1);
+    const plan = P({ takes: [110, 111, 112, 113, 114, 115], target: 115 });
+    assert.equal(B.manage(c, plan, { ...O, trailAfterTp: true }).reason, 'end');
+    const withTake = B.manage(c, P({ takes: [103, 111, 112, 113, 114, 115], target: 115 }), { ...O, trailAfterTp: true });
+    assert.equal(withTake.reason, 'trail');
+});
+
+test('afterTrade: пауза після угоди, блок монети після N стопів підряд і ліміт входів за добу', () => {
+    const o = { ...B.DEFAULTS, pauseMin: 60, coinBlockN: 2, coinBlockMin: 300, dayLimit: 2 };
+    const st = { pauseUntil: -Infinity, lossRow: 0, entries: [] };
+    B.afterTrade(st, { t: 0, tx: 10, ret: -1, reason: 'stop' }, o);
+    assert.equal(st.pauseUntil, 70);
+    assert.equal(B.dayFull(st, 80, o), false);
+    B.afterTrade(st, { t: 80, tx: 90, ret: -1, reason: 'stop' }, o);
+    assert.equal(st.pauseUntil, 390);                  // другий стоп підряд — блок на 300 хв
+    assert.equal(B.dayFull(st, 400, o), true);         // уже 2 входи за добу
+    assert.equal(B.dayFull(st, 1441, o), false);       // перший вхід випав з доби
+    B.afterTrade(st, { t: 1500, tx: 1510, ret: 1, reason: 'takes' }, o);
+    assert.equal(st.lossRow, 0);                       // прибуток обнуляє серію
+    const off = { ...o, coinBlockN: 0, dayLimit: 0 };
+    const s2 = { pauseUntil: -Infinity, lossRow: 0, entries: [] };
+    for (let k = 0; k < 5; k++) B.afterTrade(s2, { t: k * 100, tx: k * 100 + 1, ret: -1, reason: 'stop' }, off);
+    assert.equal(s2.pauseUntil, 461);
+    assert.equal(B.dayFull(s2, 500, off), false);
+});

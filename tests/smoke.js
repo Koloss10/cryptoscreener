@@ -914,6 +914,48 @@ async function run(name, fn, browser) {
         assert.equal(calls.exchange.length, 0);                                           // бот із браузера на біржу нічого не надсилає
     }, browser);
 
+    await run('bot tab: strategy «Злам структури» — same sections as the video, saves into settings.bos without touching the bot', async page => {
+        await tradeSetup(page);
+        const saved = await botRoutes(page, {
+            row: { enabled: true, settings: { exchange: 'bybit', symbols: ['ETHUSDT'], deposit: 2000, bos: { side: 'long', usd: 150 } }, last_run_at: null, last_note: null },
+        });
+        await page.setViewportSize({ width: 360, height: 800 });
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForFunction(() => !document.getElementById('boMain').hidden && document.querySelectorAll('#bcForm .bc-sec').length === 5);
+        assert.deepEqual(await page.$$eval('#bcForm .bc-sec > summary b', els => els.map(e => e.textContent)), ['Де', 'Каскад', 'Вхід', 'Вихід', 'Гроші']);
+        assert.match(await page.textContent('#bcForm [data-sec="cascade"] .bc-sum'), /^лонг/);        // збережене з бази
+        assert.match(await page.textContent('#bcForm [data-sec="money"] .bc-sum'), /^150 \$ на угоду/);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+        // набір «як казав автор»: NATR 2–4, обсяг від 75 млн $
+        await page.selectOption('#bcPreset', 'speech'); await page.click('#bcApply');
+        assert.match(await page.textContent('#bcForm [data-sec="where"] .bc-sum'), /NATR 2–4 · обсяг від 75 млн \$/);
+        // зміна поля й розділу «Шорт → Обидва», третій фільтр, межі виправлено
+        await page.click('#bcForm [data-sec="cascade"] > summary');
+        await page.click('#bcForm [data-seg="side"][data-v="both"]');
+        await page.click('#bcForm [data-add]');
+        assert.equal(await page.$$eval('#bcForm .bc-flt', els => els.length), 3);
+        await page.click('#bcForm [data-sec="money"] > summary');
+        await page.fill('#bcForm [data-k="usd"]', '99999'); await page.press('#bcForm [data-k="usd"]', 'Enter');
+        assert.equal(await page.inputValue('#bcForm [data-k="usd"]'), '5000');
+        assert.equal(await page.isDisabled('#bcForm [data-seg="how"][data-v="retest"]'), true);   // рушій поки не вміє
+        await page.$$eval('#bcForm details', els => els.forEach(e => { e.open = true; }));
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));   // усі розділи відкрито
+        if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: true });
+        await page.click('#bcSave');
+        await page.waitForFunction(() => /Стратегію збережено/.test(document.getElementById('bcMsg').textContent));
+        assert.equal(saved.length, 1);
+        assert.equal(saved[0].p_enabled, true);                                         // стан бота не змінено
+        assert.deepEqual(saved[0].p_settings.symbols, ['ETHUSDT']);
+        assert.equal(saved[0].p_settings.bos.side, 'both');
+        assert.equal(saved[0].p_settings.bos.usd, 5000);
+        assert.equal(saved[0].p_settings.bos.flt.length, 3);
+        assert.ok(JSON.stringify(saved[0].p_settings).length < 2000);
+        // основне «Зберегти» не губить стратегію
+        await page.click('#boSave');
+        await page.waitForFunction(() => /Збережено/.test(document.getElementById('boMsg').textContent));
+        assert.equal(saved[1].p_settings.bos.side, 'both');
+    }, browser);
+
     // --- серверні алерти у вкладці «Алерти»: Supabase підроблено, правила й Telegram змінюються лише через RPC alert_* ---
     async function alertRoutes(page, { rules = [], tg = null, events = [] } = {}) {
         const db = { rules: [...rules], tg, events: [...events], rpc: [] };

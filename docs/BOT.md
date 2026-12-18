@@ -29,6 +29,7 @@
 - `supabase/migrations/20261216190000_bot.sql`: таблиці `bot_settings`, `bot_trades`, RPC `bot_save` (2FA), `bot_due_users`, `bot_cron_ok`, секрет розкладу у Vault.
 - `supabase/migrations/20261216190100_bot_schedule.sql`: розклад раз на хвилину.
 - `supabase/migrations/20261217060000_bot_run_lock.sql`: оренда користувача на запуск (колонка `run_lock_until`, RPC `bot_lock_user`, `bot_unlock_user`, лише для сервера).
+- `bot-bos.js`, `bos-config.js`: конструктор стратегії «Злам структури» у вкладці «Бот» (`settings.bos`, бот за ним ще не торгує; `docs/BOS.md`).
 - `bot.js`: вкладка «Бот». Тести: `tests/bot-core.test.mjs`, `tests/bot-runner.test.mjs`, браузерні в `tests/smoke.js`.
 
 ## Запуск: що потрібно від власника (по черзі)

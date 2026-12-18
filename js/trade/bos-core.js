@@ -35,7 +35,12 @@
         beAfter: 2, beOff: 0.05,
         trailNatr: 1.5, trailFrom: 3,
         fakeNatr: 1.5, fakeMin: 10,
-        minNatr: 0.8, maxNatr: Infinity, minVol24: 5e6,
+        minNatr: 0.8, maxNatr: Infinity, minVol24: 5e6, maxVol24: Infinity,
+        stopMode: 'retest',    // 'retest' — за зоною ретесту; 'entry' — на stopReserve % від входу
+        timerMin: Infinity,    // хв — закрити угоду за закриттям свічки через стільки хвилин
+        trailAfterTp: false,   // трейлінг лише після першого тейка
+        coinBlockN: 0, coinBlockMin: 60,   // після N стопів підряд на монеті — блок на coinBlockMin хв (0 — вимкнено)
+        dayLimit: 0,           // не більше N входів у монету за 24 год (0 — без ліміту)
         natrTf: 5,             // хв — таймфрейм ATR(14) для NATR
         takerPct: 0.05, makerPct: 0.02, slipPct: 0.02,
         optimistic: false,     // true — у свічці зі стопом і тейком спершу тейк (лише для перевірки чутливості)
@@ -111,7 +116,8 @@
     // Чи входимо на свічці i (за станом після закриття i−1). Повертає план угоди або null.
     function signal(c, i, st, opt) {
         const P = c.c[i - 1], natr = st.natr[i - 1];
-        if (!(natr >= opt.minNatr) || natr > opt.maxNatr || st.vol24 < opt.minVol24 || c.t[i] < st.pauseUntil) return null;
+        if (!(natr >= opt.minNatr) || natr > opt.maxNatr || st.vol24 < opt.minVol24 || st.vol24 > opt.maxVol24 ||
+            c.t[i] < st.pauseUntil || dayFull(st, c.t[i], opt)) return null;
         for (const dir of [1, -1]) {
             if ((opt.side === 'long' && dir < 0) || (opt.side === 'short' && dir > 0)) continue;
             const cas = cascade(st.levels.list, P, natr, dir, opt);
@@ -137,7 +143,7 @@
         const u = natr / 100 * entry;
         let swing = dir > 0 ? Infinity : -Infinity;
         for (let k = Math.max(0, i - opt.swingWin); k < i; k++) swing = dir > 0 ? Math.min(swing, c.l[k]) : Math.max(swing, c.h[k]);
-        let stop = swing - dir * opt.stopOff * u;
+        let stop = opt.stopMode === 'entry' ? NaN : swing - dir * opt.stopOff * u;
         if (!isFinite(stop) || (entry - stop) * dir <= 0) stop = entry - dir * opt.stopReserve / 100 * entry;
         if (Math.abs(entry - stop) > opt.stopCap / 100 * entry) stop = entry - dir * opt.stopCap / 100 * entry;
         const target = cas[cas.length - 1] - dir * opt.targetOff * u;
@@ -168,8 +174,9 @@
             }
             fill(hi);
             if (left <= 1e-9) { reason = 'takes'; exitI = j; break; }
+            if (c.t[j] - c.t[p.i] >= opt.timerMin) { exitAt(taker(c.c[j]), left, opt.takerPct); reason = 'timer'; exitI = j; break; }
             best = d > 0 ? Math.max(best, hi) : Math.min(best, hi);
-            if ((best - p.entry) * d >= opt.trailFrom * p.u) moveStop(best - d * opt.trailNatr * p.u, 'trail');
+            if ((best - p.entry) * d >= opt.trailFrom * p.u && (!opt.trailAfterTp || fills > 0)) moveStop(best - d * opt.trailNatr * p.u, 'trail');
         }
         if (left > 1e-9 && reason === 'end') exitAt(c.c[exitI], left, opt.takerPct);
         return { ret: pnl - opt.takerPct, fills, reason, exitI, riskPct: Math.abs(p.entry - p.stop) / p.entry * 100 };
@@ -187,7 +194,8 @@
     function runSymbol(c, userOpt = {}, from = -Infinity, to = Infinity) {
         const opt = Object.assign({}, DEFAULTS, userOpt);
         const n = c.t.length, trades = [];
-        const st = { natr: natrSeries(c, 14, opt.natrTf), levels: makeLevels(opt), vol24: 0, pauseUntil: -Infinity, lastEntry: null };
+        const st = { natr: natrSeries(c, 14, opt.natrTf), levels: makeLevels(opt), vol24: 0, pauseUntil: -Infinity, lastEntry: null,
+            lossRow: 0, entries: [] };
         let vi = 0;
         for (let i = 0; i < n; i++) {
             if (i > 0 && c.t[i] >= from && c.t[i] < to) {
@@ -197,7 +205,7 @@
                     trades.push({ t: c.t[i], tx: c.t[r.exitI], dir: p.dir, entry: p.entry, stop: p.stop, target: p.target,
                         natr: p.natr, levels: p.cas.length, ...r });
                     st.lastEntry = { t: c.t[i], p: p.entry };
-                    st.pauseUntil = c.t[r.exitI] + opt.pauseMin;
+                    afterTrade(st, trades[trades.length - 1], opt);
                     for (let k = i; k <= r.exitI; k++) step(k);
                     i = r.exitI;
                     continue;
@@ -212,6 +220,24 @@
             while (c.t[vi] <= c.t[k] - 1440) st.vol24 -= c.v[vi++];
             st.levels.update(c, k, st.natr[k]);
         }
+    }
+
+    // Стан монети після угоди: пауза, серія стопів підряд (блок монети), входи за останню добу.
+    function afterTrade(st, tr, opt) {
+        st.pauseUntil = tr.tx + opt.pauseMin;
+        st.entries.push(tr.t);
+        st.lossRow = tr.ret < 0 ? st.lossRow + 1 : 0;
+        if (opt.coinBlockN > 0 && st.lossRow >= opt.coinBlockN) {
+            st.pauseUntil = Math.max(st.pauseUntil, tr.tx + opt.coinBlockMin);
+            st.lossRow = 0;
+        }
+    }
+
+    // Чи вичерпано ліміт входів у монету за останні 24 год
+    function dayFull(st, t, opt) {
+        if (!(opt.dayLimit > 0)) return false;
+        while (st.entries.length && st.entries[0] <= t - 1440) st.entries.shift();
+        return st.entries.length >= opt.dayLimit;
     }
 
     // Портфель: не більше maxOpen угод одночасно; після lossN стопів у мінус за lossWin хв — пауза входів lossPause хв.
@@ -247,7 +273,7 @@
             cmpPct: (cmp - 1) * 100 };
     }
 
-    const api = { DEFAULTS, natrSeries, makeLevels, cascade, signal, manage, runSymbol, portfolio, stats };
+    const api = { DEFAULTS, natrSeries, makeLevels, cascade, signal, manage, runSymbol, afterTrade, dayFull, portfolio, stats };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.BosCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

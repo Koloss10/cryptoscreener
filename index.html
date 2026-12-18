@@ -19,6 +19,7 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
     <link rel="stylesheet" href="css/styles.css">
     <link rel="stylesheet" href="css/theme.css">
+    <link rel="stylesheet" href="css/bot-bos.css">
 </head>
 <body class="min-h-screen p-2 sm:p-3 pb-16">
     <!-- ВЕРХНЯ ШАПКА -->
@@ -479,6 +480,19 @@
             <p id="boLast" class="lv-note"></p>
             <h3 class="bo-h">Останні угоди бота</h3>
             <div id="boTrades"></div>
+            <section class="bc" aria-labelledby="bcTitle">
+                <h3 id="bcTitle" class="bo-h">Стратегія «Злам структури»</h3>
+                <p class="lv-note lv-warn">Налаштування в тих самих розділах, що й у конструкторі з відео. Вони зберігаються у вашому акаунті, але бот за ними <b>ще не торгує</b>: перевірка на історії Binance за пів року дала збиток (docs/BOS.md). Сірі рядки поки не працюють.</p>
+                <div class="lv-row">
+                    <label class="bc-pre">Набір<select id="bcPreset"></select></label>
+                    <button type="button" id="bcApply" class="lv-btn">Підставити набір</button>
+                </div>
+                <div id="bcForm"></div>
+                <div class="lv-row">
+                    <button type="button" id="bcSave" class="lv-btn lv-on">Зберегти стратегію</button>
+                </div>
+                <p id="bcMsg" class="lv-note" role="status"></p>
+            </section>
         </div>
     </section>
 
@@ -608,6 +622,8 @@
     <script src="js/profile/profile.js" defer></script>
     <script src="js/formations/form.js" defer></script>
     <script src="js/trade/trade.js" defer></script>
+    <script src="js/trade/bos-config.js" defer></script>
+    <script src="js/trade/bot-bos.js" defer></script>
     <script src="js/trade/bot.js" defer></script>
 </body>
 </html>
