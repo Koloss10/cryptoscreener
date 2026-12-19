@@ -350,3 +350,18 @@ test('рівні старшого таймфрейму — лише із зак�
     assert.equal(L1.list.filter(x => x.up > 0).length, 1);      // вершина 1 хв і 5 хв — та сама ціна, склеєно
     assert.equal(L1.list.find(x => x.up > 0).touches, 2);
 });
+
+test('ретест і реакція: без відкату після пробою (рівний ріст) угоди немає', () => {
+    for (const entry of ['retest', 'reaction'])
+        assert.equal(B.runSymbol(series(longCase()), { ...T, entry, entryNatr: 0.3, rtZone: 0.5, reZone: 0.5 }).length, 0, entry);
+});
+
+test('ретест і реакція: стоп «за свічкою пробою» — за свічкою, на якій ціна пройшла рівень', () => {
+    const c = series(retestCase());
+    for (const entry of ['retest', 'reaction']) {
+        const [t] = B.runSymbol(c, { ...T, entry, stopMode: 'candle', stopOff: 0 });
+        let brk = -1;                                            // перша свічка, де ціна пройшла 101,5 + 0,3 NATR
+        for (let k = 400; k < c.t.length && brk < 0; k++) if (c.h[k] >= 101.5 * (1 + 0.003 * t.natr)) brk = k;
+        assert.ok(Math.abs(t.stop - c.l[brk]) < 1e-9, `${entry}: ${t.stop} vs ${c.l[brk]}`);
+    }
+});

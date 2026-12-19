@@ -93,3 +93,34 @@ test('toEngine(BASE): нові налаштування за замовчува�
     for (const k of Object.keys(opt)) if (!(k in want.opt)) assert.deepEqual(opt[k], B.DEFAULTS[k], `${k} має бути вимкнено`);
     assert.deepEqual({ pf, stake, bl, tradfi }, { pf: want.pf, stake: want.stake, bl: want.bl, tradfi: want.tradfi });
 });
+
+test('розклад: сесії й свої вікна об\'єднуються, вікно через північ, будні й вихідні', () => {
+    assert.equal(C.schedMask(C.BASE), null);                                   // щодня й цілодобово — без обмежень
+    const m = C.schedMask({ ...C.BASE, days: 'wd', sAs: true, win: [{ a: 22, b: 2 }] });
+    const on = (d, h) => m[d * 24 + h];
+    assert.equal(on(0, 0), 1); assert.equal(on(0, 8), 1); assert.equal(on(0, 9), 0);   // Азія 00–09
+    assert.equal(on(0, 21), 0); assert.equal(on(0, 22), 1); assert.equal(on(4, 23), 1);   // 22–02 через північ
+    assert.equal(on(5, 0), 0); assert.equal(on(6, 23), 0);                              // субота й неділя — ні
+    const we = C.schedMask({ ...C.BASE, days: 'we' });
+    assert.equal(we.slice(0, 120).some(Boolean), false); assert.equal(we.slice(120).every(Boolean), true);
+    const own = C.schedMask({ ...C.BASE, days: 'own', dset: [false, false, true, false, false, false, false] });
+    assert.equal(own.filter(Boolean).length, 24); assert.equal(own[2 * 24], 1);
+    assert.deepEqual(C.toEngine({ ...C.BASE, sEu: true }).opt.sched.slice(0, 24).join(''), '000000011111111100000000');
+});
+
+test('normalize: сміття в монеті, таймфреймах, вікнах і частках', () => {
+    const c = C.normalize({ ...C.BASE, mode: 'one', coin: 'bad coin!', tfs: [3, 'x', 60, 60], days: 'own', dset: [1, 2],
+        win: [{ a: 18, b: 18 }, { a: -5, b: 99 }, { a: 'x', b: 1 }, { a: 1, b: 2 }, { a: 3, b: 4 }, { a: 5, b: 6 }],
+        shares: [50, 'x', -3, 40, 30], shareMode: 'own', take: 'grid' });
+    assert.equal(c.coin, ''); assert.deepEqual(c.tfs, [60]);
+    assert.deepEqual(c.dset, C.BASE.dset);                                     // не 7 значень — як у наборі
+    assert.deepEqual(c.win, [{ a: 0, b: 24 }, { a: 1, b: 2 }]);                // 18–18 відкинуто, межі обрізано, не більше 3 до фільтра
+    assert.deepEqual(c.shares, [50, 40, 10]);                                  // разом не більше 100 %
+    assert.equal(C.toEngine(c).coin, null);                                    // монету не вибрано — весь ринок
+    assert.deepEqual(C.normalize({ ...C.BASE, tfs: [] }).tfs, [1]);
+    const e = C.toEngine(c);
+    assert.deepEqual(e.opt.shares, [50, 40, 10]); assert.equal(e.opt.grid, 3); assert.equal(e.opt.gridPct, 100);
+    assert.equal(C.toEngine({ ...C.BASE, mode: 'one', coin: 'pepe' }).coin, 'PEPEUSDT');
+    const pct = C.toEngine({ ...C.BASE, size: 'pct', pct: 5, maxOpenP: 4, maxPct: 12 });
+    assert.equal(pct.stake, 50); assert.equal(pct.sizePct, 5); assert.equal(pct.pf.maxOpen, 2);
+});

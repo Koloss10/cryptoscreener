@@ -17,7 +17,7 @@
         if (x.t === 'num') return `<input class="bc-num" type="number" data-k="${x.k}" min="${x.min}" max="${x.max}" step="${x.step}" inputmode="decimal" value="${esc(v)}" aria-label="${esc(x.k)}">`;
         if (x.t === 'chk') return `<input class="bc-chk" type="checkbox" data-k="${x.k}"${v ? ' checked' : ''} aria-label="${esc(x.k)}">`;
         if (x.t === 'sym') return `<input class="bc-syms bc-one" type="text" data-k="${x.k}" autocomplete="off" placeholder="Напр. BTC" value="${esc(v.replace(/USDT$/, ''))}" aria-label="Монета">`;
-        if (x.t === 'nums') return `<input class="bc-syms" type="text" data-k="${x.k}" autocomplete="off" inputmode="decimal" placeholder="Напр. 30, 30, 20" value="${esc(v.join(', '))}" aria-label="Частки">`;
+        if (x.t === 'nums') return `<input class="bc-syms" type="text" data-k="${x.k}" autocomplete="off" inputmode="decimal" placeholder="Напр. 30, 30, 20 (дробові — через крапку: 12.5)" value="${esc(v.join(', '))}" aria-label="Частки">`;
         if (x.t === 'days') return `<span class="bc-tags">${C.DAYS.map((d, i) => `<label class="bc-tag"><input type="checkbox" data-k="${x.k}" data-i="${i}"${v[i] ? ' checked' : ''}>${d}</label>`).join('')}</span>`;
         if (x.t === 'tfs') return `<span class="bc-tags">${C.TFS.map(([m, l]) => `<label class="bc-tag"><input type="checkbox" data-k="${x.k}" data-v="${m}"${v.includes(m) ? ' checked' : ''}>${esc(l)}</label>`).join('')}</span>`;
         if (x.t === 'wins') return `<span class="bc-wins">${v.map((w, i) => `<span class="bc-win" data-i="${i}"><span class="bc-t">з</span>` +

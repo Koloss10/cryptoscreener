@@ -193,7 +193,7 @@
                 cfg[x.k] = set.length ? TFS.map(([m]) => m).filter(m => set.includes(m)) : [1];
             } else if (x.t === 'wins') cfg[x.k] = (Array.isArray(v) ? v : []).map(w => w && [finite(w.a), finite(w.b)])
                 .filter(w => w && w[0] !== null && w[1] !== null).slice(0, MAX_WINS)
-                .map(([a, b]) => ({ a: clamp(Math.round(a), 0, 23), b: clamp(Math.round(b), 1, 24) }));
+                .map(([a, b]) => ({ a: clamp(Math.round(a), 0, 23), b: clamp(Math.round(b), 1, 24) })).filter(w => w.a !== w.b);   // 18–18 — порожнє вікно
             else if (x.t === 'nums') {
                 let left = 100;
                 cfg[x.k] = [];
@@ -225,7 +225,7 @@
         for (const [k, [a, b]] of Object.entries(SESSIONS)) if (c[k]) spans.push([a, b]);
         for (const w of c.win) spans.push([w.a, w.b]);
         if (!spans.length) hrs.fill(1);
-        for (const [a, b] of spans) for (let h = 0; h < 24; h++) if (a < b ? h >= a && h < b : a > b ? h >= a || h < b : true) hrs[h] = 1;
+        for (const [a, b] of spans) for (let h = 0; h < 24; h++) if (a < b ? h >= a && h < b : h >= a || h < b) hrs[h] = 1;   // a > b — через північ
         const mask = [];
         for (let dd = 0; dd < 7; dd++) for (let h = 0; h < 24; h++) mask.push(day[dd] && hrs[h] ? 1 : 0);
         return mask.every(Boolean) ? null : mask;

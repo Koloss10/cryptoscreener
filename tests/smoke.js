@@ -988,6 +988,12 @@ async function run(name, fn, browser) {
         await page.click('#boSave');
         await page.waitForFunction(() => /Збережено/.test(document.getElementById('boMsg').textContent));
         assert.equal(saved[1].p_settings.bos.side, 'both');
+        // 360 px: показано найбільше умовних рядків одразу
+        for (const [k, v] of [['how', 'reaction'], ['days', 'own'], ['tgt', 'n'], ['shareMode', 'own'], ['size', 'pct']])
+            await page.click(`#bcForm [data-seg="${k}"][data-v="${v}"]`);
+        await page.click('#bcForm [data-addwin]'); await page.click('#bcForm [data-addwin]');
+        assert.equal(await page.$$eval('#bcForm [data-k="reMove"], #bcForm [data-k="shares"], #bcForm [data-k="pct"], #bcForm [data-k="tgtN"]', els => els.length), 4);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
     }, browser);
 
     // --- серверні алерти у вкладці «Алерти»: Supabase підроблено, правила й Telegram змінюються лише через RPC alert_* ---

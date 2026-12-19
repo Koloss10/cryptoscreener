@@ -214,6 +214,7 @@
         }
         if (s.mode === 'retest') {
             if (age > opt.rtWait / 60) return drop();
+            if (!s.out) return null;                                       // ціна ще не відійшла за зону — це не повернення
             const x = level + d * opt.rtZone * u, deep = level - d * opt.rtZone * u;
             let entry = NaN;
             if ((c.o[i] - x) * d <= 0) { if ((c.o[i] - deep) * d < 0) return drop(); entry = c.o[i]; }
@@ -228,13 +229,17 @@
         return plan(c, i, d, c.o[i], s.cas, s.natr, opt, s.ext) || null;
     }
 
-    // Після закриття свічки k (поки угоди немає): свічка пробою для стопа «за свічкою», дотик і реакція від рівня
+    // Після закриття свічки k (поки угоди немає): свічка пробою для стопа «за свічкою», дотик і реакція від рівня.
+    // Наше прочитання «пішла за рівень, потім повернулась»: повернення чи дотик рахуються лише після того, як свічка
+    // закрилась за межею зони (інакше зона, ширша за пробій, «повертається» вже на наступній свічці).
     function setupStep(st, c, k, opt) {
         const s = st.setup;
-        if (!s || s.mode === 'vol') return;
+        if (!s || s.mode === 'vol' || k < s.brkI) return;
         const d = s.dir, level = s.cas[0], u = s.natr / 100 * level;
-        if (k === s.brkI) { s.ext = d > 0 ? c.l[k] : c.h[k]; return; }
-        if (s.mode !== 'reaction' || k < s.brkI) return;
+        const zone = s.mode === 'retest' ? opt.rtZone : opt.reZone;
+        if (k === s.brkI) s.ext = d > 0 ? c.l[k] : c.h[k];
+        if (!s.out) { if ((c.c[k] - (level + d * zone * u)) * d > 0) s.out = true; return; }
+        if (s.mode !== 'reaction') return;
         if ((c.c[k] - level) * d < -opt.reZone * u) { st.setup = null; return; }   // закрились глибоко за рівнем — реакції немає
         const far = d > 0 ? c.l[k] : c.h[k];
         if (!s.touched) {
