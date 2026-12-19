@@ -76,3 +76,27 @@ test('pnlUsd and links', () => {
     assert.match(newLink(), LINK_RE);
     assert.equal(newLink(n => new Uint8Array(n).fill(255)), 'cb' + 'ff'.repeat(10));
 });
+
+// ---- Пауза на просадці (19.12) ----
+import { drawdownUsd, ddLimitHit } from '../supabase/functions/bot/core.mjs';
+
+test('drawdownUsd: drop of cumulative closed P&L from its peak, in closing order', () => {
+    const at = m => new Date(NOW + m * 60e3).toISOString();
+    assert.equal(drawdownUsd([]), 0);
+    assert.equal(drawdownUsd([{ pnl: 5, closed_at: at(1) }, { pnl: 3, closed_at: at(2) }]), 0);
+    // +10, −4, −8, +2 → пік 10, мінімум −2 → просадка 12, зараз 10 від піку
+    const rows = [{ pnl: -8, closed_at: at(3) }, { pnl: 10, closed_at: at(1) }, { pnl: 2, closed_at: at(4) }, { pnl: -4, closed_at: at(2) }];
+    assert.equal(drawdownUsd(rows), 10);
+    // збиток з самого початку теж просадка (пік = 0)
+    assert.equal(drawdownUsd([{ pnl: -3, closed_at: at(1) }, { pnl: null, closed_at: at(2) }]), 3);
+});
+
+test('ddLimitHit: pause when the drop reaches ddPausePct of the deposit; bounds of the setting', () => {
+    const s = S({ deposit: 1000, ddPausePct: 5 });
+    assert.equal(s.ddPausePct, 5);
+    assert.equal(ddLimitHit([{ pnl: -49, closed_at: new Date(NOW).toISOString() }], s), false);
+    assert.equal(ddLimitHit([{ pnl: -50, closed_at: new Date(NOW).toISOString() }], s), true);
+    assert.equal(normalizeBot({}, A).ddPausePct, 10);
+    assert.equal(normalizeBot({ ddPausePct: 0.1 }, A).ddPausePct, 2);
+    assert.equal(normalizeBot({ ddPausePct: 99 }, A).ddPausePct, 50);
+});

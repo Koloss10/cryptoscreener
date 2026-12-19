@@ -43,7 +43,7 @@ export async function runBos(u, deps, ctx) {
         try { await manageOne(t); } catch (e) { log.push(`${t.symbol}: супровід не вдався (${short(e)}), повторю наступного запуску`); }
     }
     if (!eng || !eng.live) return;
-    if (!s.enabled) { notes.push('«Злам структури»: бот вимкнено, нових угод немає.'); return; }
+    if (!s.enabled) { if (!ctx.paused) notes.push('«Злам структури»: бот вимкнено, нових угод немає.'); return; }
     const issues = liveIssues(eng, s.exchange);
     if (issues.length) { notes.push('«Злам структури» не торгує: ' + issues.join('; ') + '.'); return; }
     await tryEntry();

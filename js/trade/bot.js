@@ -7,9 +7,9 @@
     const A = window.AssistCore;
     const $ = id => document.getElementById(id);
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-    const FIELDS = ['deposit', 'riskPct', 'slNatr', 'rr', 'lev', 'maxOpen', 'dailyLossPct', 'cooldownMin', 'maxHoldH'];
-    const DEF = { exchange: 'bybit', symbols: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'], maxOpen: 1, dailyLossPct: 3, cooldownMin: 15, maxHoldH: 24, ...A.DEFAULTS };
-    const state = { auth: null, row: null, trades: [], busy: false, msg: '' };
+    const FIELDS = ['deposit', 'riskPct', 'slNatr', 'rr', 'lev', 'maxOpen', 'dailyLossPct', 'ddPausePct', 'cooldownMin', 'maxHoldH'];
+    const DEF = { exchange: 'bybit', symbols: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'], maxOpen: 1, dailyLossPct: 3, ddPausePct: 10, cooldownMin: 15, maxHoldH: 24, ...A.DEFAULTS };
+    const state = { auth: null, row: null, trades: [], events: [], busy: false, msg: '' };
     const sb = () => window.scopeAuth && window.scopeAuth.client && window.scopeAuth.client();
 
     // Форма → налаштування для bot_save (сервер однаково обрізає до безпечних меж)
@@ -41,6 +41,14 @@
 <td class="${+t.pnl >= 0 ? 'lv-up' : 'lv-dn'}">${t.pnl === null || t.pnl === undefined ? '—' : (+t.pnl).toFixed(2)}</td></tr>`).join('')}</tbody></table></div>`;
     }
 
+    const EV_ICON = { trade: '•', pause: '⏸', resume: '▶', error: '⚠' };
+    function renderEvents() {
+        const rows = state.events;
+        $('boEvents').innerHTML = rows.length
+            ? rows.map(e => `<li class="bo-ev" data-k="${esc(e.kind)}"><span class="bo-ev-i" aria-hidden="true">${EV_ICON[e.kind] || '•'}</span><time datetime="${esc(e.created_at)}">${esc(new Date(e.created_at).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))}</time><span>${esc(e.text)}</span></li>`).join('')
+            : '<li class="lv-empty">Подій ще немає.</li>';
+    }
+
     function render() {
         const a = state.auth;
         const ok = !!(a && a.signedIn && a.aal2);
@@ -50,8 +58,11 @@
         $('boGate').textContent = !a || !a.signedIn ? 'Увійдіть в акаунт Scope у вкладці «Торгівля», щоб налаштувати бота.' : 'Підтвердіть 2FA у вкладці «Торгівля»: без неї бот не налаштовується.';
         if (!ok) return;
         const on = !!(state.row && state.row.enabled);
-        $('boState').textContent = on ? 'Увімкнено' : 'Вимкнено';
-        $('boState').dataset.s = on ? 'live' : 'connecting';
+        const paused = !!(state.row && state.row.paused_at);
+        $('boState').textContent = paused ? 'Пауза' : on ? 'Увімкнено' : 'Вимкнено';
+        $('boState').dataset.s = paused ? 'error' : on ? 'live' : 'connecting';
+        $('boPause').hidden = !paused;
+        if (paused) $('boPauseText').textContent = `${state.row.pause_note || 'Бот на паузі через просадку.'} Нових угод немає, відкриті бот супроводжує. «Відновити» — просадка рахуватиметься заново з цієї хвилини.`;
         $('boOn').checked = on;
         $('boLast').textContent = state.row && state.row.last_run_at
             ? `Останній запуск: ${new Date(state.row.last_run_at).toLocaleString('uk-UA')}. ${state.row.last_note || ''}`
@@ -60,6 +71,7 @@
         const s = A.normalizeSettings(readForm());
         $('boRisk').textContent = `Ризик на угоду ≈ ${(s.deposit * s.riskPct / 100).toFixed(2)} USDT (${s.riskPct}% від ${s.deposit} USDT).`;
         renderTrades();
+        renderEvents();
     }
 
     async function load() {
@@ -67,7 +79,7 @@
         try { state.auth = window.scopeAuth ? await window.scopeAuth.status() : null; } catch (e) { state.auth = null; }
         if (!c || !state.auth || !state.auth.aal2) { render(); return; }
         try {
-            const r = await c.from('bot_settings').select('enabled,settings,last_run_at,last_note').limit(1);
+            const r = await c.from('bot_settings').select('enabled,settings,last_run_at,last_note,paused_at,pause_note').limit(1);
             if (r.error) throw new Error(r.error.message);
             state.row = (r.data && r.data[0]) || null;
             fillForm(state.row && state.row.settings);
@@ -75,6 +87,9 @@
             const t = await c.from('bot_trades').select('symbol,side,status,notional,lev,entry,sl,tp,exit,pnl,reason,created_at').order('created_at', { ascending: false }).limit(20);
             if (t.error) throw new Error(t.error.message);
             state.trades = t.data || [];
+            const ev = await c.from('bot_events').select('kind,symbol,text,created_at').order('created_at', { ascending: false }).limit(30);
+            if (ev.error) throw new Error(ev.error.message);
+            state.events = ev.data || [];
             state.msg = '';
         } catch (e) { state.msg = 'Не вдалося прочитати бота: ' + (e.message || e); }
         render();
@@ -123,8 +138,26 @@
         } finally { state.busy = false; }
     };
 
+    // Зняти паузу на просадці (сервер вимагає 2FA і починає відлік просадки заново)
+    async function resume() {
+        const c = sb();
+        if (!c || state.busy) return;
+        if (!confirm('Зняти паузу? Бот знову відкриватиме угоди, просадка рахуватиметься з цієї хвилини.')) return;
+        state.busy = true; $('boResume').disabled = true;
+        let msg;
+        try {
+            const r = await c.rpc('bot_resume');
+            if (r.error) throw new Error(/mfa/i.test(r.error.message) ? 'потрібна 2FA' : r.error.message);
+            msg = 'Паузу знято.';
+        } catch (e) { msg = 'Паузу не знято: ' + (e.message || e); }
+        finally { state.busy = false; $('boResume').disabled = false; }
+        await load();
+        state.msg = msg; render();
+    }
+
     function bind() {
         $('boSave').addEventListener('click', save);
+        $('boResume').addEventListener('click', resume);
         $('boReload').addEventListener('click', load);
         $('boForm').addEventListener('input', () => render());
         document.querySelectorAll('[data-go-trade]').forEach(b => b.addEventListener('click', () => window.openTab('trade', $('nav-trade'))));

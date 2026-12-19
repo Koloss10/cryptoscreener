@@ -10,7 +10,9 @@
 //    на Bybit Demo — ще й стоп і тейк на біржі (на Binance Testnet бот закриває сам за ціною);
 // 6) стратегія «Злам структури» (bos-runner.mjs): свої угоди (strategy = 'bos') веде лише вона; коли вона торгує
 //    (bos.live), звичайний сигнал помічника нових угод не відкриває.
-import { decide, normalizeBot, newLink, pnlUsd } from './core.mjs';
+// Пауза на просадці: закриті угоди від dd_from просіли від піку на ddPausePct % депозиту → bot_pause (нових угод немає,
+// відкриті супроводжуються); зняти паузу може лише власник («Відновити», bot_resume з 2FA). Входи, виходи й збої → bot_events.
+import { decide, normalizeBot, newLink, pnlUsd, ddLimitHit, drawdownUsd } from './core.mjs';
 import { marketRows } from './market.mjs';
 import { runBos } from './bos-runner.mjs';
 
@@ -21,6 +23,15 @@ const short = e => (e && e.message ? String(e.message).slice(0, 200) : 'error');
 const filled = f => f && f.qty > 0 && /fill/i.test(String(f.status || ''));
 const isBos = t => t.strategy === 'bos';
 const roundTick = (v, tick) => (tick > 0 ? Math.round(v / tick) * tick : v);
+const SYM_HEAD = /^([A-Z0-9]{2,20}USDT): /;
+
+// Записати події в журнал (deps.addEvents необовʼязковий); збій журналу не зупиняє торгівлю
+async function emit(deps, uid, list) {
+    if (!deps.addEvents || !list.length) return;
+    try { await deps.addEvents(uid, list.map(e => ({ ...e, text: String(e.text).slice(0, 500) }))); }
+    catch (e) { console.error('bot events failed:', short(e)); }
+}
+const asEvents = lines => lines.map(text => { const m = SYM_HEAD.exec(text); return { kind: 'trade', symbol: m ? m[1] : null, text }; });
 
 export async function runAll(deps) {
     const users = await deps.listUsers();
@@ -37,6 +48,7 @@ export async function runAll(deps) {
             console.error('bot user failed:', short(e));
             out.push({ uid: u.user_id, error: true });
             try { await deps.setStatus(u.user_id, 'Помилка запуску: ' + short(e)); } catch { /* журнал не критичний */ }
+            await emit(deps, u.user_id, [{ kind: 'error', symbol: null, text: 'Помилка запуску: ' + short(e) }]);
         }
         finally {
             try { await deps.unlockUser(u.user_id); } catch (e) { console.error('bot unlock failed:', short(e)); /* звільниться сама через LOCK_MS */ }
@@ -58,7 +70,9 @@ export async function runUser(u, deps) {
         return { uid, skipped: 'keys' };
     }
     const ex = deps.makeExchange(s.exchange, keys.key, keys.secret);
-    const log = [];
+    const log = [], events = [];
+    const paused = await checkPause(u, s, deps, events);
+    const gate = paused ? { ...s, enabled: false } : s;      // на паузі — як вимкнений: нових угод немає, відкриті ведемо
 
     // 2) незавершені входи: лише читаємо стан ордера за ідентифікатором
     for (const t of trades.filter(t => t.status === 'opening')) {
@@ -90,10 +104,10 @@ export async function runUser(u, deps) {
 
     // 4) рішення (коли торгує «Злам структури», помічник лише супроводжує свої відкриті угоди)
     const dec = decide({
-        settings: bosLive ? { ...s, enabled: false } : s, rows, trades: live, busySymbols,
+        settings: bosLive ? { ...gate, enabled: false } : gate, rows, trades: live, busySymbols,
         closedToday: await deps.closedToday(uid), lastOpenAt: await deps.lastOpenAt(uid), now
     }, A);
-    const actions = dec.actions, notes = bosLive ? [] : dec.notes;
+    const actions = dec.actions, notes = paused ? [paused] : bosLive ? [] : dec.notes;
 
     for (const a of actions.filter(a => a.type === 'close')) {
         const t = live.find(x => x.symbol === a.symbol);
@@ -130,10 +144,25 @@ export async function runUser(u, deps) {
 
     // 6) «Злам структури»
     if (deps.B && deps.BC) {
-        try { await runBos(u, deps, { ex, s, positions, log, notes }); }
+        try { await runBos(u, deps, { ex, s: gate, paused: !!paused, positions, log, notes }); }
         catch (e) { log.push('«Злам структури»: збій запуску: ' + short(e)); }
     }
 
+    await emit(deps, uid, [...events, ...asEvents(log)]);
     await deps.setStatus(uid, [...log, ...notes, ...errors.map(x => 'Дані: ' + x)].join(' · ').slice(0, 1000) || 'Без змін.');
     return { uid, actions: actions.length, log };
+}
+
+// Пауза на просадці. Повертає текст для статусу, якщо бот на паузі (уже був або щойно поставлено), інакше null.
+async function checkPause(u, s, deps, events) {
+    const st = u.settings || {};
+    if (st._paused === true) return 'Бот на паузі через просадку: нових угод немає, доки ви не натиснете «Відновити».';
+    if (!deps.closedSince || !st._ddFrom) return null;
+    const closed = await deps.closedSince(u.user_id, st._ddFrom);
+    if (!ddLimitHit(closed, s)) return null;
+    const dd = drawdownUsd(closed);
+    const note = `Просадка ${dd.toFixed(2)} USDT (≥ ${s.ddPausePct}% від ${s.deposit} USDT): бот на паузі.`;
+    await deps.pauseBot(u.user_id, note);
+    events.push({ kind: 'pause', symbol: null, text: note });
+    return note + ' Нових угод немає, доки ви не натиснете «Відновити».';
 }

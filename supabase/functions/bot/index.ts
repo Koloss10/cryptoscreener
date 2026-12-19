@@ -61,6 +61,13 @@ Deno.serve(async (req: Request) => {
     // Оренда користувача на запуск (міграція 20261217060000_bot_run_lock.sql): накладені запуски не торгують паралельно
     lockUser: async (uid: string, ms: number) => must(await db.rpc("bot_lock_user", { p_uid: uid, p_ms: ms })) === true,
     unlockUser: async (uid: string) => { must(await db.rpc("bot_unlock_user", { p_uid: uid })); },
+    // Журнал подій і пауза на просадці (міграція 20261219150000_bot_events_pause.sql); старі події (понад 30 днів) прибираємо
+    addEvents: async (uid: string, list: Record<string, unknown>[]) => {
+      must(await db.from("bot_events").insert(list.map((e) => ({ ...e, user_id: uid }))));
+      must(await db.from("bot_events").delete().eq("user_id", uid).lt("created_at", new Date(Date.now() - 30 * 864e5).toISOString()));
+    },
+    closedSince: async (uid: string, since: string) => must(await db.from("bot_trades").select("pnl,closed_at").eq("user_id", uid).eq("status", "closed").gte("closed_at", since)) ?? [],
+    pauseBot: async (uid: string, note: string) => { must(await db.rpc("bot_pause", { p_uid: uid, p_note: note })); },
   });
   return json(200, { ok: true, users: result.length });
 });

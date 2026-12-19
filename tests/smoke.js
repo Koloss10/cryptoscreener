@@ -863,8 +863,14 @@ async function run(name, fn, browser) {
     const acceptDialogs = (page, store) => page.on('dialog', d => { store.push(d.message()); d.accept(); });
 
     // --- вкладка «Бот»: серверний бот Scope; запити до Supabase підроблено, біржі не викликаються ---
-    async function botRoutes(page, { row = null, trades = [] } = {}) {
+    async function botRoutes(page, { row = null, trades = [], events = [] } = {}) {
         const saved = [];
+        await page.route(`**/${SB_HOST}/rest/v1/bot_events**`, r => r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(events) }));
+        await page.route(`**/${SB_HOST}/rest/v1/rpc/bot_resume`, r => {
+            if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 200, headers: CORS });
+            saved.push({ resume: true });
+            return r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: 'null' });
+        });
         await page.route(`**/${SB_HOST}/rest/v1/bot_settings**`, r => r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(row ? [row] : []) }));
         await page.route(`**/${SB_HOST}/rest/v1/bot_trades**`, r => r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(trades) }));
         await page.route(`**/${SB_HOST}/rest/v1/rpc/bot_save`, r => {
@@ -929,6 +935,35 @@ async function run(name, fn, browser) {
         assert.deepEqual(saved[0].p_settings.symbols, ['ETHUSDT', 'SOLUSDT']);
         assert.equal(await page.textContent('#boState'), 'Увімкнено');
         assert.equal(calls.exchange.length, 0);                                           // бот із браузера на біржу нічого не надсилає
+    }, browser);
+
+    await run('bot tab: drawdown pause is shown with «Відновити» (bot_resume once), events log lists entries', async page => {
+        await tradeSetup(page);
+        const saved = await botRoutes(page, {
+            row: { enabled: true, settings: { exchange: 'bybit', symbols: ['ETHUSDT'], deposit: 1000, ddPausePct: 8 }, last_run_at: null, last_note: null,
+                paused_at: '2026-12-19T08:00:00Z', pause_note: 'Просадка 85.00 USDT (≥ 8% від 1000 USDT): бот на паузі.' },
+            events: [
+                { kind: 'pause', symbol: null, text: 'Просадка 85.00 USDT (≥ 8% від 1000 USDT): бот на паузі.', created_at: '2026-12-19T08:00:00Z' },
+                { kind: 'trade', symbol: 'ETHUSDT', text: 'ETHUSDT: закрито (стоп)', created_at: '2026-12-19T07:58:00Z' },
+                { kind: 'error', symbol: null, text: 'Помилка запуску: <b>x</b>', created_at: '2026-12-19T07:50:00Z' }
+            ]
+        });
+        await page.setViewportSize({ width: 360, height: 800 });
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForFunction(() => !document.getElementById('boMain').hidden);
+        assert.equal(await page.textContent('#boState'), 'Пауза');
+        assert.equal(await page.isVisible('#boPause'), true);
+        assert.match(await page.textContent('#boPauseText'), /Просадка 85\.00 USDT/);
+        assert.equal(await page.inputValue('#bo_ddPausePct'), '8');
+        assert.equal(await page.$$eval('#boEvents .bo-ev', els => els.length), 3);
+        assert.deepEqual(await page.$$eval('#boEvents .bo-ev', els => els.map(e => e.dataset.k)), ['pause', 'trade', 'error']);
+        assert.equal(await page.$$eval('#boEvents b', els => els.length), 0);              // текст подій екранується
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+        const dialogs = []; page.once('dialog', d => { dialogs.push(d.message()); d.accept(); });
+        await page.click('#boResume');
+        await page.waitForFunction(() => /Паузу знято/.test(document.getElementById('boMsg').textContent));
+        assert.match(dialogs[0], /Зняти паузу/);
+        assert.deepEqual(saved, [{ resume: true }]);
     }, browser);
 
     await run('bot tab: strategy «Злам структури» — same sections as the video, saves into settings.bos without touching the bot', async page => {

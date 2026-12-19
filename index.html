@@ -468,10 +468,15 @@
                 <label>Плече, ×<input id="bo_lev" type="number" min="1" max="10" step="1" inputmode="numeric"></label>
                 <label>Угод одночасно<input id="bo_maxOpen" type="number" min="1" max="3" step="1" inputmode="numeric"></label>
                 <label>Денний ліміт збитку, %<input id="bo_dailyLossPct" type="number" min="0.5" max="10" step="0.5" inputmode="decimal"></label>
+                <label>Пауза на просадці, %<input id="bo_ddPausePct" type="number" min="2" max="50" step="1" inputmode="decimal"></label>
                 <label>Пауза після входу, хв<input id="bo_cooldownMin" type="number" min="1" max="240" step="1" inputmode="numeric"></label>
                 <label>Найдовше в угоді, год<input id="bo_maxHoldH" type="number" min="1" max="72" step="1" inputmode="numeric"></label>
             </div>
             <p id="boRisk" class="lv-note"></p>
+            <div id="boPause" class="bo-pause" role="alert" hidden>
+                <p id="boPauseText"></p>
+                <button type="button" id="boResume" class="lv-btn lv-on">Відновити</button>
+            </div>
             <div class="lv-row">
                 <label class="ch-check"><input id="boOn" type="checkbox"> Бот увімкнений</label>
                 <button type="button" id="boSave" class="lv-btn lv-on">Зберегти</button>
@@ -481,6 +486,9 @@
             <p id="boLast" class="lv-note"></p>
             <h3 class="bo-h">Останні угоди бота</h3>
             <div id="boTrades"></div>
+            <h3 class="bo-h">Журнал подій</h3>
+            <p class="lv-note">Входи, виходи, пауза й збої за останні 30 днів.</p>
+            <ol id="boEvents" class="bo-events"></ol>
             <section class="bc" aria-labelledby="bcTitle">
                 <h3 id="bcTitle" class="bo-h">Стратегія «Злам структури»</h3>
                 <p class="lv-note lv-warn">Налаштування в тих самих розділах, що й у конструкторі з відео. Перевірка на історії Binance за пів року дала збиток (docs/BOS.md), тому торгувати нею можна лише на демо-рахунку — щоб подивитись, як вона поводиться наживо. Сірі рядки потребують даних, яких в історії немає (потік угод, марк-ціна), тому їх не перевірити.</p>

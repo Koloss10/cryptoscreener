@@ -232,3 +232,57 @@ test('lease migration: atomic take only when free or expired, server-only, index
     assert.match(ts, /rpc\("bot_lock_user"/);
     assert.match(ts, /rpc\("bot_unlock_user"/);
 });
+
+// ---- Журнал подій і пауза на просадці (19.12) ----
+function withEvents(w, { closed = [], paused = false } = {}) {
+    w.events = []; w.paused = [];
+    w.deps.addEvents = async (uid, list) => { w.events.push(...list); };
+    w.deps.closedSince = async () => closed;
+    w.deps.pauseBot = async (uid, note) => { w.paused.push(note); };
+    const lu = w.deps.listUsers;
+    w.deps.listUsers = async () => (await lu()).map(u => ({ ...u, settings: { ...u.settings, _paused: paused, _ddFrom: new Date(NOW - 864e5).toISOString() } }));
+    return w;
+}
+
+test('trades and errors go to the events log', async () => {
+    const w = withEvents(world());
+    await runAll(w.deps);
+    assert.ok(w.events.some(e => e.kind === 'trade' && e.symbol === 'ETHUSDT' && /вхід LONG/.test(e.text)));
+    const w2 = withEvents(world());
+    w2.deps.openTrades = async () => { throw new Error('db down'); };
+    await runAll(w2.deps);
+    assert.ok(w2.events.some(e => e.kind === 'error' && /db down/.test(e.text)));
+});
+
+test('drawdown over the limit pauses the bot: no new entry, pause recorded once', async () => {
+    const closed = [{ pnl: -120, closed_at: new Date(NOW - 3600e3).toISOString() }];   // 12 % від 1000 при межі 10 %
+    const w = withEvents(world(), { closed });
+    await runAll(w.deps);
+    assert.equal(w.calls.orders.length, 0);
+    assert.equal(w.paused.length, 1);
+    assert.match(w.paused[0], /просадка/i);
+    assert.ok(w.events.some(e => e.kind === 'pause'));
+    assert.match(w.db.status, /пауз/i);
+});
+
+test('a paused bot opens nothing but still closes its trades on stop', async () => {
+    const t = { symbol: 'ETHUSDT', side: 'long', status: 'open', entry: 120, sl: 119, tp: 130, notional: 100, lev: 1, qty: 1, link: 'cb' + 'a'.repeat(20), opened_at: new Date(NOW - 60e3).toISOString(), created_at: new Date(NOW - 60e3).toISOString() };
+    const w = withEvents(world({ trades: [t], positions: [{ symbol: 'ETHUSDT', amt: 1 }] }), { paused: true });
+    await runAll(w.deps);
+    assert.equal(w.calls.orders.length, 0);
+    assert.equal(w.calls.closes.length, 1);                // ціна 112.9 < стопа 119
+    assert.equal(w.paused.length, 0);                      // уже на паузі — вдруге не ставимо
+    assert.match(w.db.status, /пауз/i);
+});
+
+test('events/pause migration: own rows readable, resume needs 2FA and restarts the drawdown window', () => {
+    const sql = fs.readFileSync(path.join(ROOT, 'supabase/migrations/20261219150000_bot_events_pause.sql'), 'utf8');
+    assert.match(sql, /create table public\.bot_events/);
+    assert.match(sql, /alter table public\.bot_events enable row level security/);
+    assert.match(sql, /user_id = \(select auth\.uid\(\)\)/);
+    assert.match(sql, /function public\.bot_resume\(\)[\s\S]*mfa_strict\(\)[\s\S]*dd_from = now\(\)/);
+    assert.match(sql, /revoke all on function public\.bot_pause\(uuid, text\) from public, anon, authenticated/);
+    assert.match(sql, /'_paused', s\.paused_at is not null/);
+    const ts = fs.readFileSync(path.join(ROOT, 'supabase/functions/bot/index.ts'), 'utf8');
+    for (const k of ['addEvents', 'closedSince', 'pauseBot']) assert.match(ts, new RegExp(k + ':'));
+});

@@ -7,12 +7,13 @@
 // - Не більше maxOpen угод одночасно, одна угода на пару, пауза cooldownMin після кожного входу.
 // - Денний збиток ≥ dailyLossPct % депозиту → нових угод до кінця доби (UTC) немає.
 // - Угода, що висить довше maxHoldH годин, закривається.
+// - Просадка закритих угод від піку ≥ ddPausePct % депозиту → бот на паузі (нових угод немає), поки власник не натисне «Відновити».
 
 export const SYMBOLS_MAX = 10;
 export const DEFAULT_SYMBOLS = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'];
 export const EXCHANGES = ['bybit', 'binance'];
-const BOUNDS = { maxOpen: [1, 3], dailyLossPct: [0.5, 10], cooldownMin: [1, 240], maxHoldH: [1, 72] };
-const DEFAULTS = { maxOpen: 1, dailyLossPct: 3, cooldownMin: 15, maxHoldH: 24 };
+const BOUNDS = { maxOpen: [1, 3], dailyLossPct: [0.5, 10], cooldownMin: [1, 240], maxHoldH: [1, 72], ddPausePct: [2, 50] };
+const DEFAULTS = { maxOpen: 1, dailyLossPct: 3, cooldownMin: 15, maxHoldH: 24, ddPausePct: 10 };
 const SYM = /^[A-Z0-9]{2,20}USDT$/;
 
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(+v) ? +v : null);
@@ -99,3 +100,14 @@ export function decide(input, A) {
     if (best) actions.push(best); else notes.push('Сигналу немає.');
     return { actions, notes };
 }
+
+// Просадка закритих угод, USDT: наскільки сукупний результат (у порядку закриття) зараз нижчий за свій пік (пік не менший за 0)
+export function drawdownUsd(closed) {
+    const rows = (closed || []).filter(c => c && c.closed_at).slice().sort((a, b) => Date.parse(a.closed_at) - Date.parse(b.closed_at));
+    let sum = 0, peak = 0;
+    for (const c of rows) { sum += num(c.pnl) || 0; if (sum > peak) peak = sum; }
+    return Math.max(0, peak - sum);
+}
+
+// Чи досягнуто межі просадки для паузи (налаштування з normalizeBot)
+export const ddLimitHit = (closed, s) => drawdownUsd(closed) >= s.deposit * s.ddPausePct / 100;
