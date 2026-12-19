@@ -908,6 +908,53 @@ async function run(name, fn, browser) {
         assert.equal(await page.$eval('#view-trade', e => e.classList.contains('hidden')), false);
     }, browser);
 
+    await run('bot tab: strategy catalogue — 10 cards with profiles, history check on Bybit candles for all three profiles', async page => {
+        await tradeSetup(page, { session: null });
+        const now = Math.floor(Date.now() / 60000) * 60000;
+        const ok = body => ({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ retCode: 0, retMsg: 'OK', result: body }) });
+        const asked = [];
+        await page.route('**/api.bybit.com/**', route => {
+            const u = new URL(route.request().url());
+            asked.push(u.searchParams.get('symbol'));
+            if (u.searchParams.get('symbol') === 'BADUSDT') return route.fulfill({ status: 500, body: '' });
+            const end = +(u.searchParams.get('end') || now), n = +u.searchParams.get('limit');
+            const list = Array.from({ length: n }, (_, i) => { const t = end - (end % 60000) - i * 60000, k = t / 60000, c = 100 + 3 * Math.sin(k / 40) + (k % 97 === 0 ? 2 : 0);
+                return [String(t), String(c), String(c + 0.3), String(c - 0.3), String(c), '10', String(k % 97 === 0 ? 9000 : 1000)]; });
+            return route.fulfill(ok({ list }));
+        });
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForTimeout(300);
+        assert.equal(await page.locator('#stGrid .st-card').count(), 10);
+        assert.match(await page.textContent('#stGrid [data-id="denBounce"]'), /Лише опис/);
+        assert.equal(await page.locator('#stGrid [data-id="denBounce"] [data-test]').count(), 0);
+        assert.equal(await page.locator('#stGrid [data-test]').count(), 7);
+        // профіль: вибір видно одразу й пам'ятається після перезавантаження
+        await page.click('#stGrid [data-id="lvlBreak"] [data-prof="agro"]');
+        assert.equal(await page.getAttribute('#stGrid [data-id="lvlBreak"] [data-prof="agro"]', 'aria-checked'), 'true');
+        assert.match(await page.textContent('#stGrid [data-id="lvlBreak"] .st-facts'), /пробій ≥ 0,2 NATR/);
+        await page.reload(); await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot'))); await page.waitForTimeout(300);
+        assert.equal(await page.getAttribute('#stGrid [data-id="lvlBreak"] [data-prof="agro"]', 'aria-checked'), 'true');
+        // перевірка на історії: 5 сторінок свічок, три профілі
+        await page.click('#stGrid [data-id="lvlBreak"] [data-test]');
+        await page.waitForSelector('#stGrid [data-id="lvlBreak"] .st-res', { timeout: 8000 });
+        assert.equal(await page.locator('#stGrid [data-id="lvlBreak"] .st-col').count(), 3);
+        assert.equal(await page.locator('#stGrid [data-id="lvlBreak"] .st-col.on').count(), 1);
+        assert.match(await page.textContent('#stGrid [data-id="lvlBreak"] .st-res'), /BTC, 3,5 доби хвилинних свічок Bybit/);
+        assert.equal(asked.filter(x => x === 'BTCUSDT').length, 5);
+        // друга стратегія на тій самій монеті — без нового завантаження
+        await page.click('#stGrid [data-id="dca"] [data-test]');
+        await page.waitForSelector('#stGrid [data-id="dca"] .st-res', { timeout: 8000 });
+        assert.equal(asked.filter(x => x === 'BTCUSDT').length, 5);
+        // помилка біржі — зрозумілий текст
+        await page.fill('#stSym', 'bad');
+        await page.click('#stGrid [data-id="impFade"] [data-test]');
+        await page.waitForSelector('#stGrid [data-id="impFade"] .st-err', { timeout: 8000 });
+        assert.match(await page.textContent('#stGrid [data-id="impFade"] .st-err'), /Не вдалося перевірити: Bybit відповів 500/);
+        // без горизонтального прокручування на телефоні
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+        await page.click('#stGrid [data-fam="bos"] [data-bos]');
+    }, browser);
+
     await run('bot tab: shows settings and journal, enabling asks for confirmation and saves once via bot_save', async page => {
         const calls = await tradeSetup(page);
         const saved = await botRoutes(page, {

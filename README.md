@@ -27,7 +27,7 @@ python3 -m http.server 8080   # потім відкрити http://localhost:808
 | Тека | Що всередині |
 |------|-------------|
 | `index.html` | розмітка (у корені, щоб адреса сайту не змінилась) |
-| `css/` | `styles.css` — скомпільований Tailwind + власні стилі; `theme.css` — тема Okavo (токени з Okavo Pilot); `bot-bos.css` — конструктор стратегії у вкладці «Бот» |
+| `css/` | `styles.css` — скомпільований Tailwind + власні стилі; `theme.css` — тема Okavo (токени з Okavo Pilot); `bot-bos.css` — конструктор стратегії у вкладці «Бот»; `bot-strat.css` — каталог стратегій |
 | `js/shell/` | `shell.js` — меню, вкладки, ціна BTC у шапці, формат, звук; `data.js` — спільний потік ринку (`window.liveFeed`, подія `scope:rows`); `metrics.js` — NATR, зміни, обсяг, фільтри; `row-extras.js` |
 | `js/feeds/` | джерела даних: `feed.js` (Binance Futures, REST + WebSocket), `bybit-feed.js` (запасний Bybit), `exchange-live.js` (OKX, Bitget, Gate з браузера; парсери зіставлені з колекторськими), `okx-source.js` (пряме читання → знімок із гілки data), `density-feed.js` (книга ордерів по колу) |
 | `js/coins/` | вкладка «Монети» |
@@ -37,7 +37,7 @@ python3 -m http.server 8080   # потім відкрити http://localhost:808
 | `js/compare/` | вкладка «Арбітраж»: ціна й фандинг однієї монети на кількох біржах |
 | `js/alerts/` | `alert-rules.js` — правила алертів (та сама логіка на сервері), `server-alerts.js` — вкладка «Алерти» 24/7 і Telegram |
 | `js/listings/`, `js/psych/`, `js/cons/`, `js/sim/` | вкладки «Лістинги», «Психологія», «Конструктор», «Симулятор» |
-| `js/trade/` | торгівля (лише Demo/Testnet): `trade-core.js`, `trade.js` (вхід, 2FA, ключі у Vault, функція `exchange`), помічник `assist-core.js`/`assist.js`, серверний бот `bot.js`, стратегія «Злам структури» `bos-core.js` і її конструктор `bos-config.js`/`bot-bos.js` (`docs/BOS.md`) |
+| `js/trade/` | торгівля (лише Demo/Testnet): `trade-core.js`, `trade.js` (вхід, 2FA, ключі у Vault, функція `exchange`), помічник `assist-core.js`/`assist.js`, серверний бот `bot.js`, стратегія «Злам структури» `bos-core.js` і її конструктор `bos-config.js`/`bot-bos.js` (`docs/BOS.md`), каталог стратегій `strat-core.js` (сигнали, профілі, перевірка на історії), `strat-catalog.js` (тексти), `bot-strat.js` (картки) |
 | `js/profile/` | меню профілю й теми |
 | `vendor/supabase.js` | supabase-js 2.45.4 (UMD), sha256 звірено з опублікованим jsDelivr |
 | `collector/*.mjs` | збирачі публічних даних OKX, Bitget, Gate, MEXC для GitHub Actions (`run.mjs` — запуск, `common.mjs` — спільне) |

@@ -20,6 +20,7 @@
     <link rel="stylesheet" href="css/styles.css">
     <link rel="stylesheet" href="css/theme.css">
     <link rel="stylesheet" href="css/bot-bos.css">
+    <link rel="stylesheet" href="css/bot-strat.css">
 </head>
 <body class="min-h-screen p-2 sm:p-3 pb-16">
     <!-- ВЕРХНЯ ШАПКА -->
@@ -456,6 +457,12 @@
         </div>
         <p id="boGate" class="lv-note lv-warn">Увійдіть в акаунт Scope у вкладці «Торгівля», щоб налаштувати бота.</p>
         <button type="button" id="boGo" class="lv-btn" data-go-trade>Перейти до входу й ключів</button>
+        <section class="st" aria-labelledby="stTitle">
+            <h3 id="stTitle" class="bo-h">Стратегії</h3>
+            <p class="lv-note">Десять стратегій у шести групах. У кожної три профілі ризику. Перевірка на історії рахує всі три профілі на хвилинних свічках Bybit за останні ~3,5 доби для вибраної монети; це не обіцянка прибутку. Торгувати на сервері поки вміє лише «Злам структури», інші стратегії бот підключатиме по одній.</p>
+            <label class="st-sym">Монета для перевірки<input id="stSym" type="text" autocomplete="off" spellcheck="false" value="BTC" placeholder="Напр. BTC"></label>
+            <div id="stGrid" class="st-grid"></div>
+        </section>
         <div id="boMain" hidden>
             <p class="lv-note">Бот працює на сервері Scope раз на хвилину: шукає сигнал (рух за 15 хв + сплеск обсягу в бік години) на ваших парах, входить за ринком із сумою за вашим ризиком, ставить стоп і тейк і закриває угоду за ними або за часом. Лише Bybit Demo / Binance Futures Testnet, ключ із «Торгівлі». Сигнал не перевірений на історії.</p>
             <div id="boForm" class="lv-filters">
@@ -635,6 +642,10 @@
     <script src="js/formations/form.js" defer></script>
     <script src="js/trade/trade.js" defer></script>
     <script src="js/trade/bos-config.js" defer></script>
+    <script src="js/trade/bos-core.js" defer></script>
+    <script src="js/trade/strat-core.js" defer></script>
+    <script src="js/trade/strat-catalog.js" defer></script>
+    <script src="js/trade/bot-strat.js" defer></script>
     <script src="js/trade/bot-bos.js" defer></script>
     <script src="js/trade/bot.js" defer></script>
 </body>

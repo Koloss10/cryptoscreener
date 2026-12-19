@@ -1,0 +1,174 @@
+// Тести каталогу стратегій бота (js/trade/strat-core.js): node --test tests/
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const S = require('../js/trade/strat-core.js');
+
+// Свічки з масиву [o, h, l, c, v]; t — хвилини від 0
+function cols(rows) {
+    const n = rows.length, c = { t: new Float64Array(n), o: new Float64Array(n), h: new Float64Array(n), l: new Float64Array(n), c: new Float64Array(n), v: new Float64Array(n) };
+    rows.forEach((r, i) => { c.t[i] = i; c.o[i] = r[0]; c.h[i] = r[1]; c.l[i] = r[2]; c.c[i] = r[3]; c.v[i] = r[4] ?? 1000; });
+    return c;
+}
+// Ціна «пилкою» біля p з амплітудою a (щоб NATR був стабільним)
+const saw = (n, p, a, v = 1000) => Array.from({ length: n }, (_, i) => { const x = p + (i % 2 ? a : -a) * 0.3; return [x, x + a, x - a, x, v]; });
+const line = (n, from, to, a, v = 1000) => Array.from({ length: n }, (_, i) => { const x = from + (to - from) * i / Math.max(1, n - 1); return [x, x + a, x - a, x, v]; });
+function slice(c, m) { const o = {}; for (const k of Object.keys(c)) o[k] = c[k].slice(0, m); return o; }
+
+// Детермінований «випадковий» ринок зі сплесками: щоб перевіряти, що сигнал не зазирає вперед
+function walk(n, seed = 7, drift = 0) {
+    let s = seed, p = 100;
+    const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    return cols(Array.from({ length: n }, (_, i) => {
+        const jump = rnd() < 0.004 ? (rnd() - 0.5) * 6 : 0;
+        const o = p; p = Math.max(1, p * (1 + drift + (rnd() - 0.5) * 0.004 + jump / 100));
+        const h = Math.max(o, p) * (1 + rnd() * 0.002), l = Math.min(o, p) * (1 - rnd() * 0.002);
+        return [o, h, l, p, 1000 * (1 + rnd() * 2 + (jump ? 8 : 0))];
+    }));
+}
+
+test('каталог: 9 стратегій, у кожній три профілі; плотності — лише опис', () => {
+    assert.equal(S.LIST.length, 9);
+    assert.equal(new Set(S.LIST.map(x => x.id)).size, 9);
+    for (const x of S.LIST) {
+        assert.deepEqual(Object.keys(S.PROFILES[x.id]), ['calm', 'mid', 'agro'], x.id);
+        assert.equal(S.canRun(x.id), x.needs === 'candles', x.id);
+    }
+    assert.deepEqual(S.LIST.filter(x => x.needs === 'book').map(x => x.id).sort(), ['denBounce', 'denBreak']);
+    assert.deepEqual(S.run('denBounce', cols(saw(50, 100, 0.2)), 'mid'), []);
+});
+
+test('профіль: невідомий → «Помірний», невідома стратегія → null', () => {
+    assert.deepEqual(S.profile('lvlBreak', 'xxx'), S.PROFILES.lvlBreak.mid);
+    assert.equal(S.profile('nope', 'mid'), null);
+    assert.equal(S.normProfile('agro'), 'agro');
+    assert.equal(S.normProfile(5), 'mid');
+});
+
+test('пробій рівня: закриття над опором → Long за відкриттям наступної свічки, стоп під рівнем', () => {
+    // пік 102 (рівень), потім боковик під ним, потім закриття 102,6
+    const rows = [...saw(200, 100, 0.2), [100, 102, 99.8, 100.2], ...saw(200, 100.5, 0.2), [100.6, 102.7, 100.5, 102.6, 5000], ...saw(60, 102.8, 0.2)];
+    const tr = S.run('lvlBreak', cols(rows), 'agro');
+    assert.ok(tr.length >= 1, 'є угода');
+    const t = tr[0];
+    assert.equal(t.dir, 1);
+    assert.equal(t.t, 402);
+    assert.ok(Math.abs(t.entry - rows[402][0]) < 1e-9, 'вхід за відкриттям');
+    assert.ok(t.stop < 102 && t.stop > 101, 'стоп під рівнем');
+});
+
+test('відскок від рівня: дотик до опору й закриття нижче → Short', () => {
+    const rows = [...saw(200, 100, 0.2), [100, 102, 99.8, 100.2], ...saw(200, 100.5, 0.2), [100.6, 101.95, 100.5, 100.9], ...saw(60, 100.5, 0.2)];
+    const tr = S.run('lvlBounce', cols(rows), 'agro');
+    assert.ok(tr.length >= 1);
+    assert.equal(tr[0].dir, -1);
+    assert.equal(tr[0].t, 402);
+    assert.ok(tr[0].stop > 101.95, 'стоп над тінню');
+});
+
+test('пробій похилої: знижувальні вершини, потім закриття над лінією → Long', () => {
+    // вершини 104 (свічка 30) і 103 (свічка 90) → лінія спадає на 1/60 за свічку
+    const rows = saw(200, 100, 0.2);
+    rows[30] = [100, 104, 99.8, 100]; rows[90] = [100, 103, 99.8, 100];
+    rows[150] = [100.1, 102.4, 100, 102.3, 5000];       // лінія тут ≈ 102,0
+    saw(49, 102.6, 0.2).forEach((r, q) => { rows[151 + q] = r; });
+    const tr = S.run('trBreak', cols(rows), 'agro');
+    assert.ok(tr.length >= 1);
+    assert.equal(tr[0].dir, 1);
+    assert.equal(tr[0].t, 151);
+});
+
+test('затухання імпульсу: різкий ріст на великому обсязі → Short проти руху', () => {
+    const rows = [...saw(200, 100, 0.2), ...line(3, 100.5, 103, 0.2, 9000), ...saw(60, 102.5, 0.2)];
+    const tr = S.run('impFade', cols(rows), 'agro');
+    assert.ok(tr.length >= 1);
+    assert.equal(tr[0].dir, -1);
+    assert.equal(tr[0].t, 203);
+});
+
+test('продовження імпульсу: +25 % від мінімуму доби з прискоренням → Long', () => {
+    const rows = [...saw(1500, 100, 0.3), ...line(300, 100, 118, 0.3), ...line(10, 118.5, 126, 0.3, 6000), ...saw(100, 126, 0.3)];
+    const tr = S.run('impCont', cols(rows), 'agro');
+    assert.ok(tr.length >= 1);
+    assert.equal(tr[0].dir, 1);
+    assert.ok(tr[0].t >= 1800 && tr[0].t <= 1811);
+});
+
+test('DCA: падіння добирає страхувальні ордери, повернення закриває угоду в плюс', () => {
+    const rows = [...line(60, 100, 95, 0.1), ...line(60, 95, 100, 0.1), ...saw(20, 100, 0.1)];
+    const tr = S.run('dca', cols(rows), 'mid');
+    assert.ok(tr.length >= 1);
+    const t = tr[0];
+    assert.equal(t.reason, 'tp');
+    assert.ok(t.fills >= 2, 'добрано ордери');
+    assert.ok(t.ret > 0);
+    assert.ok(t.entry < 100 && t.entry > 95, 'середня ціна між входом і дном');
+});
+
+test('DCA: стоп від першого входу закриває угоду в мінус', () => {
+    const rows = line(200, 100, 70, 0.1);
+    const t = S.run('dca', cols(rows), 'calm')[0];
+    assert.equal(t.reason, 'sl');
+    assert.ok(t.ret < 0);
+});
+
+test('жодна стратегія не зазирає вперед: угоди на обрізаній історії збігаються з повною', () => {
+    for (const x of S.LIST.filter(x => S.canRun(x.id))) {
+        const c = x.id === 'impCont' ? walk(6000, 7, 0.0003) : walk(6000);
+        for (const p of ['calm', 'mid', 'agro']) {
+            const full = S.run(x.id, c, p);
+            const m = 4000, part = S.run(x.id, slice(c, m), p).filter(t => t.tx < m - 1);
+            const want = full.filter(t => t.tx < m - 1);
+            assert.deepEqual(part, want, `${x.id}/${p}`);
+        }
+        assert.ok(['calm', 'mid', 'agro'].some(p => S.run(x.id, c, p).length > 0), `${x.id}: на ринку зі сплесками є угоди`);
+    }
+});
+
+test('наживо: кожен сигнал повної історії той самий на історії, обрізаній до його свічки', () => {
+    for (const x of S.LIST.filter(x => S.canRun(x.id) && x.id !== 'dca')) {
+        const c = x.id === 'impCont' ? walk(3000, 7, 0.0005) : walk(3000);
+        for (const p of ['calm', 'mid', 'agro']) {
+            const { out } = S.scan(x.id, c, p);
+            const at = out.map((s, k) => (s ? k : -1)).filter(k => k >= 0);
+            const quiet = out.map((s, k) => (!s && k % 7 === 0 && k > 100 ? k : -1)).filter(k => k >= 0);
+            for (const k of quiet.slice(0, 300)) assert.equal(S.liveSignal(x.id, slice(c, k + 1), p), null, `${x.id}/${p}: без сигналу @${k}`);
+            for (const k of at.slice(0, 40)) {
+                const L = S.liveSignal(x.id, slice(c, k + 1), p);
+                assert.ok(L, `${x.id}/${p}: сигнал на свічці ${k}`);
+                assert.deepEqual(L.sig, out[k], `${x.id}/${p} @${k}`);
+            }
+        }
+        assert.ok(['calm', 'mid', 'agro'].some(p => S.scan(x.id, c, p).out.some(Boolean)), `${x.id}: є сигнали`);
+    }
+    assert.equal(S.liveSignal('dca', walk(100), 'mid'), null);
+    assert.equal(S.liveSignal('denBreak', walk(100), 'mid'), null);
+});
+
+test('підсумки перевірки: кількість, частка прибуткових, сума %', () => {
+    const r = S.summary([{ ret: 2, tx: 1 }, { ret: -1, tx: 2 }, { ret: 1, tx: 3 }]);
+    assert.equal(r.n, 3);
+    assert.ok(Math.abs(r.winPct - 66.67) < 0.01);
+    assert.equal(r.sumPct, 2);
+    assert.equal(r.pf, 3);
+});
+
+test('свічки Bybit: сортування, без дублів і без свічки, що формується', () => {
+    const m = 60e3, list = [[3 * m, '3', '4', '2', '3.5', '9', '30'], [m, '1', '2', '0.5', '1.5', '9', '10'], [m, '1', '2', '0.5', '1.5', '9', '10'], [4 * m, '4', '5', '3', '4', '9', '40']];
+    const c = S.columns(list, 4.5 * m);
+    assert.deepEqual([...c.t], [1, 3]);
+    assert.deepEqual([...c.v], [10, 30]);
+    assert.equal(c.c[1], 3.5);
+});
+
+test('тексти каталогу: усі стратегії описано, профілі простими словами, без чужих назв', () => {
+    const T = require('../js/trade/strat-catalog.js');
+    for (const x of S.LIST) {
+        const t = T.TEXT[x.id];
+        assert.ok(t && t.name && t.short && t.how.length >= 2, x.id);
+        assert.ok(T.FAMILIES[x.family], x.id);
+        for (const p of S.PROFS) assert.ok(T.facts(x.id, S.profile(x.id, p)).length >= 2, `${x.id}/${p}`);
+    }
+    const all = JSON.stringify(T) + require('fs').readFileSync(require.resolve('../js/trade/strat-core.js'), 'utf8');
+    assert.ok(!/diops/i.test(all));
+    assert.deepEqual(T.facts('dca', S.profile('dca', 'mid')).slice(0, 1), ['6 страхувальних, перший крок 1,5 %']);
+});
