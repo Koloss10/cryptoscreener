@@ -407,6 +407,9 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 .sc-more-menu button:hover, .sheet-list button:hover, .sc-more-menu button.is-on, .sheet-list button.is-on { background: color-mix(in srgb, var(--ac) 14%, transparent); color: var(--ac); }
 @media (min-width: 640px) { .sc-main { overflow: visible; flex-wrap: wrap; } }
 .m-nav { display: none; }
+/* «Бот» — окремо виділена кнопка: рамка-градієнт бренду, щоб розділ ботів було видно одразу */
+.sc-main > button.nav-bot { color: var(--tx); border: 1px solid transparent; background: linear-gradient(var(--pan), var(--pan)) padding-box, linear-gradient(135deg, var(--ac), var(--ac2)) border-box; }
+.sc-main > button.nav-bot.gold-btn { color: var(--actx); border-color: transparent; background: linear-gradient(135deg, var(--ac), var(--ac2)); }
 .sheet-bg { position: fixed; inset: 0; z-index: 55; background: rgba(0, 0, 0, .45); }
 .sheet-bg[hidden] { display: none; }
 .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; max-height: 82vh; overflow: auto; padding: 8px 14px calc(16px + env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0; }
@@ -475,6 +478,8 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
     .m-nav button span { font-size: 18px; line-height: 1; filter: grayscale(.6); }
     .m-nav button.is-on { color: var(--ac); }
     .m-nav button.is-on span { filter: none; }
+    .m-nav button.m-bot span { filter: none; }
+    .m-nav button.m-bot { color: var(--ac); font-weight: 700; }
     .ch-desk { display: none; }
     .ch-count { display: none; }
     #view-charts { padding-bottom: 76px; }

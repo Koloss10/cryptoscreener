@@ -75,10 +75,11 @@
         </div>
     </header>
 
-    <!-- НАВІГАЦІЯ: десять розділів в один рядок, що гортається (shell.js). Торгівля й бот — у меню профілю. -->
+    <!-- НАВІГАЦІЯ: розділи в один рядок, що гортається (shell.js). «Бот» — окремо виділена кнопка; торгівля — у меню профілю. -->
     <nav class="sc-nav mb-2.5" aria-label="Розділи">
         <div class="sc-main">
             <button type="button" id="nav-charts" data-tab="charts" class="t-btn gold-btn">📊 Скринер</button>
+            <button type="button" id="nav-bot" data-tab="bot" class="t-btn nav-bot" title="Боти стратегій на демо-рахунку">🤖 Бот</button>
             <button type="button" id="nav-cons" data-tab="cons" class="t-btn">🧩 Конструктор</button>
             <button type="button" id="nav-coins" data-tab="coins" class="t-btn">🪙 Монети</button>
             <button type="button" id="nav-dens" data-tab="dens" class="t-btn">🧱 Плотності</button>
@@ -560,13 +561,14 @@
         <button type="button" data-tab="charts"><span aria-hidden="true">📊</span>Скринер</button>
         <button type="button" data-tab="coins"><span aria-hidden="true">🪙</span>Монети</button>
         <button type="button" data-tab="alerts"><span aria-hidden="true">🔔</span>Алерти</button>
-        <button type="button" data-tab="dens"><span aria-hidden="true">🧱</span>Плотності</button>
+        <button type="button" data-tab="bot" class="m-bot"><span aria-hidden="true">🤖</span>Бот</button>
         <button type="button" data-more aria-haspopup="dialog" aria-expanded="false" aria-controls="moreSheet"><span aria-hidden="true">•••</span>Ще</button>
     </nav>
     <div id="moreBg" class="sheet-bg" hidden></div>
     <div id="moreSheet" class="sheet panel" role="dialog" aria-label="Ще" hidden>
         <div class="sheet-head"><b>Ще</b><button type="button" class="pf-x" data-close aria-label="Закрити">✕</button></div>
         <div class="sheet-list">
+            <button type="button" data-tab="dens">🧱 Плотності</button>
             <button type="button" data-tab="cons">🧩 Конструктор</button>
             <button type="button" data-tab="listings">🆕 Лістинги</button>
             <button type="button" data-tab="form">🎯 Формації</button>

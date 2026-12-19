@@ -875,6 +875,23 @@ async function run(name, fn, browser) {
         return saved;
     }
 
+    await run('bot tab: highlighted button in the top menu and in the phone bottom menu', async page => {
+        await tradeSetup(page, { session: null });
+        // телефон: «Бот» у нижньому меню (Плотності переїхали в «Ще»)
+        assert.equal(await page.isVisible('#mNav [data-tab="bot"]'), true);
+        await page.click('#mNav [data-tab="bot"]');
+        assert.equal(await page.isVisible('#view-bot'), true);
+        assert.equal(await page.getAttribute('#mNav [data-tab="bot"]', 'aria-current'), 'page');
+        await goTab(page, 'dens');
+        assert.equal(await page.isVisible('#view-dens'), true);
+        // компʼютер: окрема кнопка «Бот» поруч зі «Скринером»
+        await page.setViewportSize({ width: 1280, height: 800 }); await page.waitForTimeout(200);
+        assert.equal(await page.isVisible('#nav-bot'), true);
+        await page.click('#nav-bot');
+        assert.equal(await page.isVisible('#view-bot'), true);
+        assert.equal(await page.$eval('#nav-bot', b => b.classList.contains('gold-btn')), true);
+    }, browser);
+
     await run('bot tab: without a session it only points to sign-in', async page => {
         await tradeSetup(page, { session: null });
         await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
