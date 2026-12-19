@@ -2,8 +2,9 @@
 // Викликається розкладом pg_cron раз на хвилину (міграція *_bot_schedule.sql) із секретом у заголовку x-bot-secret;
 // секрет лежить у Vault і перевіряється RPC bot_cron_ok. verify_jwt = false (розклад не має JWT користувача).
 // Уся логіка — у runner.mjs / core.mjs / market.mjs (тестуються без Deno); тут лише зʼєднання.
-// Розгортати ВСІ файли теки разом (12): index.ts, runner.mjs, core.mjs, market.mjs, exchanges.ts, sign.js, assist-core.js, metrics.js,
-// bos-runner.mjs, bos-live.mjs, bos-core.js, bos-config.js (стратегія «Злам структури»; два останні — копії з js/trade/).
+// Розгортати ВСІ файли теки разом (13): index.ts, runner.mjs, core.mjs, market.mjs, exchanges.ts, sign.js, assist-core.js, metrics.js,
+// bos-runner.mjs, bos-live.mjs, bos-core.js, bos-config.js (стратегія «Злам структури»), strat-core.js (каталог стратегій;
+// три останні — копії з js/trade/, strat-core.js імпортується після bos-core.js).
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { binance, bybit, closePosition, marketNotional } from "./exchanges.ts";
 import { runAll } from "./runner.mjs";
@@ -11,11 +12,13 @@ import "./assist-core.js";
 import "./metrics.js";
 import "./bos-core.js";
 import "./bos-config.js";
+import "./strat-core.js";
 
 const A = (globalThis as any).AssistCore;
 const Metrics = (globalThis as any).Metrics;
 const B = (globalThis as any).BosCore;
 const BC = (globalThis as any).BosConfig;
+const SC = (globalThis as any).StratCore;
 const noSession = { persistSession: false, autoRefreshToken: false };
 const env = (name: string): string => { const v = Deno.env.get(name); if (!v) throw new Error(`missing env ${name}`); return v; };
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -34,7 +37,7 @@ Deno.serve(async (req: Request) => {
     return await r.json();
   };
   const result = await runAll({
-    A, Metrics, B, BC, fetchJson, now: () => Date.now(),
+    A, Metrics, B, BC, SC, fetchJson, now: () => Date.now(),
     rand: (n: number) => crypto.getRandomValues(new Uint8Array(n)),
     listUsers: async () => must(await db.rpc("bot_due_users")) ?? [],
     openTrades: async (uid: string) => must(await db.from("bot_trades").select("*").eq("user_id", uid).in("status", ["opening", "open"]).order("id")) ?? [],
@@ -42,8 +45,8 @@ Deno.serve(async (req: Request) => {
       const d = new Date(); d.setUTCHours(0, 0, 0, 0);
       return must(await db.from("bot_trades").select("pnl,closed_at").eq("user_id", uid).eq("status", "closed").gte("closed_at", d.toISOString())) ?? [];
     },
-    // угоди «Зламу структури» за останні дні (усі статуси: пауза, серія стопів, одна спроба на свічку)
-    bosTrades: async (uid: string, since: string) => must(await db.from("bot_trades").select("*").eq("user_id", uid).eq("strategy", "bos").gte("created_at", since).order("id")) ?? [],
+    // угоди стратегій («Злам структури» і каталог) за останні дні (усі статуси: пауза, серія стопів, одна спроба на свічку)
+    stratTrades: async (uid: string, since: string) => must(await db.from("bot_trades").select("*").eq("user_id", uid).not("strategy", "is", null).gte("created_at", since).order("id")) ?? [],
     lastOpenAt: async (uid: string) => {
       const r = must(await db.from("bot_trades").select("created_at").eq("user_id", uid).order("created_at", { ascending: false }).limit(1)) as { created_at: string }[];
       return r && r[0] ? Date.parse(r[0].created_at) : null;

@@ -164,11 +164,19 @@ test('тексти каталогу: усі стратегії описано, �
     const T = require('../js/trade/strat-catalog.js');
     for (const x of S.LIST) {
         const t = T.TEXT[x.id];
-        assert.ok(t && t.name && t.short && t.how.length >= 2, x.id);
+        assert.ok(t && x.name && t.short && t.how.length >= 2, x.id);
         assert.ok(T.FAMILIES[x.family], x.id);
         for (const p of S.PROFS) assert.ok(T.facts(x.id, S.profile(x.id, p)).length >= 2, `${x.id}/${p}`);
     }
     const all = JSON.stringify(T) + require('fs').readFileSync(require.resolve('../js/trade/strat-core.js'), 'utf8');
     assert.ok(!/diops/i.test(all));
     assert.deepEqual(T.facts('dca', S.profile('dca', 'mid')).slice(0, 1), ['6 страхувальних, перший крок 1,5 %']);
+});
+
+test('торгівля каталогом: лише відомі стратегії зі свічками, live строго true, профіль за замовчуванням «Помірний»', () => {
+    const raw = { lvlBreak: { p: 'agro', live: true }, impFade: { live: 'true' }, dca: { live: true }, denBreak: { live: true }, nope: { live: true }, trBreak: { p: 'x', live: true } };
+    assert.deepEqual(S.normLive(raw), { lvlBreak: { p: 'agro', live: true }, trBreak: { p: 'mid', live: true }, impFade: { p: 'mid', live: false } });
+    assert.deepEqual(S.liveList(raw).map(x => x.id).sort(), ['lvlBreak', 'trBreak']);
+    for (const v of [null, [], 'x', 5]) assert.deepEqual(S.normLive(v), {});
+    assert.deepEqual([...S.LIVE_IDS].sort(), S.LIST.filter(x => x.needs === 'candles' && x.id !== 'dca').map(x => x.id).sort());
 });

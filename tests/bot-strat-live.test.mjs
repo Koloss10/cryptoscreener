@@ -1,0 +1,145 @@
+// Тести торгівлі стратегіями каталогу на серверному боті (bos-runner.mjs + strat-core.js) з підробленими біржею й базою:
+// node --test tests/
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { runAll } from '../supabase/functions/bot/runner.mjs';
+const require = createRequire(import.meta.url);
+const A = require('../js/trade/assist-core.js');
+const Metrics = require('../js/shell/metrics.js');
+const B = require('../js/trade/bos-core.js');
+const BC = require('../js/trade/bos-config.js');
+const SC = require('../js/trade/strat-core.js');
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+// Боковик під рівнем 102 і пробій на свічці 401 (як у tests/strat-core.test.js): «Пробій рівня», профіль «Агресивний»
+const saw = (n, p, a) => Array.from({ length: n }, (_, i) => { const x = p + (i % 2 ? a : -a) * 0.3; return [x, x + a, x - a, x, 1000]; });
+const ROWS = [...saw(200, 100, 0.2), [100, 102, 99.8, 100.2, 1000], ...saw(200, 100.5, 0.2), [100.6, 102.7, 100.5, 102.6, 5000], ...saw(300, 102.8, 0.2)];
+const SIG = 401;
+const M0 = 29500000;
+const nowAt = k => (M0 + k + 1) * 60e3 + 30e3;
+function bybitList(last) {
+    const out = [];
+    for (let i = 0; i <= last + 1 && i < ROWS.length; i++) { const r = ROWS[i]; out.push([String((M0 + i) * 60e3), ...r.slice(0, 4).map(String), '1', String(r[4])]); }
+    return out.reverse();
+}
+
+function world({ strat = { lvlBreak: { p: 'agro', live: true } }, enabled = true, exchange = 'bybit', at = SIG, trades = [], maxOpen = 1, bos = undefined } = {}) {
+    const db = { trades: trades.map((t, i) => ({ id: i + 1, ...t })), status: null, nextId: 100, events: [] };
+    const calls = { orders: [], closes: [], stops: [], limits: [], cancels: [] };
+    let pos = [];
+    const ex = {
+        positions: async () => pos,
+        byLink: async () => null,
+        filt: async () => ({ step: 0.01, minQty: 0.01, minN: 5, tick: 0.01 }),
+        tradingStop: async (s, o) => { calls.stops.push({ s, ...o }); },
+        limit: async (s, side, qty, px, link, ro) => { calls.limits.push({ s, side, qty, px, link, ro }); return { link }; },
+        cancel: async (s, link) => { calls.cancels.push(link); },
+        closedPnl: async () => [{ t: Date.now() + 1e9, pnl: 0.3, px: 102.9 }],
+    };
+    const deps = {
+        A, Metrics, B, BC, SC, now: () => nowAt(at), rand: n => new Uint8Array(n).fill(171),
+        fetchJson: async url => {
+            if (url.includes('/kline')) return { retCode: 0, result: { list: url.includes('end=') || !url.includes('ZZZUSDT') ? [] : bybitList(at) } };
+            return { retCode: 0, result: { list: [{ symbol: 'ZZZUSDT', lastPrice: '102.8', turnover24h: '9e8', lowPrice24h: '99', highPrice24h: '103', price24hPcnt: '0.01' }] } };
+        },
+        listUsers: async () => [{ user_id: 'u1', settings: { enabled, exchange, symbols: ['ZZZUSDT'], deposit: 1000, riskPct: 1, lev: 3, maxOpen, strat, ...(bos ? { bos } : {}) } }],
+        openTrades: async () => db.trades.filter(t => t.status === 'opening' || t.status === 'open').map(t => ({ ...t })),
+        stratTrades: async () => db.trades.filter(t => t.strategy).map(t => ({ ...t })),
+        closedToday: async () => [], lastOpenAt: async () => null,
+        secretsFor: async () => ({ key: 'k', secret: 's', status: 'active' }),
+        makeExchange: () => ex,
+        marketNotional: async (e, symbol, side, notional, lev, link) => { calls.orders.push({ symbol, side, notional, lev, link }); pos = [...pos, { symbol, amt: 0.97 }]; return { qty: 0.97, price: 102.85, status: 'Filled', link }; },
+        closePosition: async (e, symbol, link) => { calls.closes.push({ symbol, link }); pos = pos.filter(p => p.symbol !== symbol); return { price: 102.9 }; },
+        insertTrade: async row => { const id = db.nextId++; db.trades.push({ id, ...row, created_at: new Date(nowAt(at)).toISOString() }); return id; },
+        updateTrade: async (id, patch) => { Object.assign(db.trades.find(t => t.id === id), patch); },
+        setStatus: async (uid, note) => { db.status = note; },
+        addEvents: async (uid, list) => { db.events.push(...list); },
+        lockUser: async () => true, unlockUser: async () => {},
+    };
+    return { db, calls, deps, ex, setAt: k => { at = k; } };
+}
+
+test('вхід «Пробою рівня»: запис до ордера, сума за ризиком бота (≤ 100 $), стоп на біржі, план зі стратегією й профілем', async () => {
+    const w = world();
+    await runAll(w.deps);
+    assert.equal(w.calls.orders.length, 1, w.db.status);
+    const o = w.calls.orders[0], t = w.db.trades[0];
+    assert.equal(o.symbol, 'ZZZUSDT'); assert.equal(o.side, 'BUY'); assert.equal(o.notional, 100); assert.equal(o.lev, 3);
+    assert.equal(t.strategy, 'lvlBreak'); assert.equal(t.status, 'open');
+    assert.equal(t.plan.strat, 'lvlBreak'); assert.equal(t.plan.prof, 'agro'); assert.equal(t.plan.sig, M0 + SIG);
+    assert.ok(t.plan.stop < 102 && t.plan.stop > 101, 'стоп під рівнем');
+    assert.equal(t.plan.opt.timerMin, 120);
+    assert.equal(w.calls.stops.length, 1); assert.equal(w.calls.stops[0].sl, Math.round(t.plan.stop * 100) / 100);
+    assert.match(w.db.status, /«Пробій рівня» — вхід LONG на 100 USDT/);
+    assert.ok(w.db.events.some(e => e.kind === 'trade' && e.symbol === 'ZZZUSDT'));
+});
+
+test('без live, на Binance, з вимкненим ботом, з непідтримуваною стратегією — входу немає', async () => {
+    for (const o of [{ strat: { lvlBreak: { p: 'agro', live: false } } }, { exchange: 'binance' }, { enabled: false },
+        { strat: { dca: { live: true }, denBreak: { live: true } } }, { strat: { lvlBreak: { p: 'agro', live: 'true' } } }]) {
+        const w = world(o);
+        await runAll(w.deps);
+        assert.equal(w.calls.orders.length, 0, JSON.stringify(o) + ' ' + w.db.status);
+    }
+    const w = world({ exchange: 'binance' });
+    await runAll(w.deps);
+    assert.match(w.db.status, /лише на Bybit Demo/);
+});
+
+test('одна спроба на свічку, пауза після угоди, ліміт угод одночасно', async () => {
+    const w = world();
+    w.deps.marketNotional = async (e, symbol, side, notional, lev, link) => { w.calls.orders.push({ link }); const er = new Error('rejected'); er.expose = true; throw er; };
+    await runAll(w.deps); await runAll(w.deps);
+    assert.equal(w.calls.orders.length, 1);
+    // угода цієї стратегії на монеті закрилась 5 хв тому — пауза профілю 15 хв
+    const recent = { strategy: 'lvlBreak', symbol: 'ZZZUSDT', status: 'closed', closed_at: new Date(nowAt(SIG) - 5 * 60e3).toISOString(), plan: { sig: 1 } };
+    const w2 = world({ trades: [recent] });
+    await runAll(w2.deps);
+    assert.equal(w2.calls.orders.length, 0);
+    // уже відкрито стільки угод, скільки дозволено
+    const other = { strategy: 'bos', symbol: 'QQQUSDT', status: 'opening', plan: { sig: 1 } };
+    const w3 = world({ trades: [other] });
+    await runAll(w3.deps);
+    assert.equal(w3.calls.orders.length, 0);
+    assert.match(w3.db.status, /відкрито 1 з 1/);
+});
+
+test('супровід: помічник не чіпає угоду стратегії; через 2 год модель закриває її за таймером профілю', async () => {
+    const w = world();
+    await runAll(w.deps);
+    const t = w.db.trades[0];
+    t.sl = 200;                                         // помічник закрив би «за стопом», якби вів цю угоду
+    w.setAt(SIG + 30);
+    await runAll(w.deps);
+    assert.equal(t.status, 'open', w.db.status);
+    assert.equal(w.calls.closes.length, 0);
+    w.setAt(SIG + 125);
+    await runAll(w.deps);
+    assert.equal(t.status, 'closed', w.db.status); assert.equal(t.reason, 'timer');
+    assert.equal(w.calls.closes.length, 1); assert.equal(w.calls.closes[0].link, t.link + 'x');
+    assert.equal(t.pnl, 0.3);
+    assert.equal(w.calls.orders.length, 1);             // після виходу — пауза, нового входу на тих самих свічках немає
+});
+
+test('коли торгує стратегія каталогу, сигнал помічника нових угод не відкриває', async () => {
+    const w = world({ strat: { lvlBreak: { p: 'agro', live: true } } });
+    let seen = null;
+    const decide0 = w.deps.A.signalFor;
+    w.deps.A = { ...A, signalFor: (...a) => { seen = true; return decide0(...a); } };
+    await runAll(w.deps);
+    assert.equal(seen, null);
+});
+
+test('функція bot: копія strat-core.js побайтно однакова, імпорт у index.ts, міграція дозволяє нові стратегії', () => {
+    assert.equal(fs.readFileSync(path.join(ROOT, 'js/trade/strat-core.js'), 'utf8'), fs.readFileSync(path.join(ROOT, 'supabase/functions/bot/strat-core.js'), 'utf8'));
+    const ts = fs.readFileSync(path.join(ROOT, 'supabase/functions/bot/index.ts'), 'utf8');
+    assert.ok(ts.indexOf('import "./bos-core.js"') < ts.indexOf('import "./strat-core.js"'));
+    assert.match(ts, /SC,/);
+    assert.match(ts, /\.not\("strategy", "is", null\)/);
+    const sql = fs.readFileSync(path.join(ROOT, 'supabase/migrations/20261219190000_bot_strat.sql'), 'utf8');
+    for (const id of ['bos', ...SC.LIVE_IDS]) assert.ok(sql.includes(`'${id}'`), id);
+});

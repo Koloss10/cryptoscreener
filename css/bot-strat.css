@@ -51,3 +51,5 @@
 @keyframes st-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @media (prefers-reduced-motion: reduce) { .st-card, .st-bar i { transition: none; animation: none; } .st-card:hover { transform: none; } }
 @media (max-width: 380px) { .st-cols { grid-template-columns: 1fr; } }
+.st-live { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; font-size: 13px; cursor: pointer; }
+.st-live input { width: 18px; height: 18px; accent-color: var(--up); }

@@ -1,0 +1,364 @@
+// Каталог стратегій бота Scope: сигнали на хвилинних свічках, три профілі ризику на кожну стратегію і перевірка на історії.
+// Сигнал рахується за ЗАКРИТОЮ свічкою, вхід — ринком за відкриттям наступної (так само й наживо: сигнал на останній
+// закритій свічці, вхід зараз). Ведення угоди (стоп, тейки сіткою, беззбиток, трейлінг, таймер) — той самий код, що
+// й у стратегії «Злам структури» (BosCore.openTrade / tradeStep / closeTrade), тож історія і сервер не розходяться.
+// Рівні — BosCore.makeLevels, NATR — BosCore.natrSeries (ATR(14) п'ятихвилинних свічок у % ціни).
+// Дві стратегії плотностей потребують історії стакану, якої немає: лише опис, без перевірки й торгівлі.
+// Профілі — наші власні набори чисел, не підібрані під історію. Без DOM і мережі. Тести: tests/strat-core.test.js.
+(function (root) {
+    'use strict';
+
+    const core = () => root.BosCore || (typeof require === 'function' ? require('./bos-core.js') : null);
+    const PROFS = ['calm', 'mid', 'agro'];
+
+    // needs: 'candles' — є перевірка на історії; 'book' — потрібен стакан (лише опис)
+    const LIST = Object.freeze([
+        { id: 'denBounce', name: 'Відскок від плотності', family: 'book', needs: 'book' },
+        { id: 'denBreak', name: 'Пробій плотності', family: 'book', needs: 'book' },
+        { id: 'lvlBounce', name: 'Відскок від рівня', family: 'level', needs: 'candles' },
+        { id: 'lvlBreak', name: 'Пробій рівня', family: 'level', needs: 'candles' },
+        { id: 'trBounce', name: 'Відскок від похилої', family: 'trend', needs: 'candles' },
+        { id: 'trBreak', name: 'Пробій похилої', family: 'trend', needs: 'candles' },
+        { id: 'impFade', name: 'Затухання імпульсу', family: 'impulse', needs: 'candles' },
+        { id: 'impCont', name: 'Продовження імпульсу', family: 'impulse', needs: 'candles' },
+        { id: 'dca', name: 'Усереднення (DCA)', family: 'dca', needs: 'candles' },
+    ].map(Object.freeze));
+
+    // Числа профілів. Одиниці: zone/back/brk/sl/mv — у NATR; rr — тейк у стопах; tmr, pause — хв; pivot/pr/maxAge/win — свічки 1 хв;
+    // rise, slPct, step, tp, sl (DCA) — %; volX — у скільки разів обсяг більший за звичайний (0 — без фільтра); grid — тейків сіткою.
+    const P = (calm, mid, agro) => Object.freeze({ calm: Object.freeze(calm), mid: Object.freeze(mid), agro: Object.freeze(agro) });
+    const PROFILES = Object.freeze({
+        denBounce: P({ wallX: 5, dist: 0.5 }, { wallX: 4, dist: 0.8 }, { wallX: 3, dist: 1.2 }),
+        denBreak: P({ wallX: 5, eat: 70 }, { wallX: 4, eat: 60 }, { wallX: 3, eat: 50 }),
+        lvlBounce: P(
+            { pivot: 120, maxAge: 720, touch: 2, zone: 0.2, back: 0.3, sl: 0.5, rr: 2, grid: 2, be: 1, tmr: 240, pause: 60, minNatr: 0.3 },
+            { pivot: 60, maxAge: 720, touch: 1, zone: 0.3, back: 0.2, sl: 0.4, rr: 1.5, grid: 2, be: 1, tmr: 180, pause: 30, minNatr: 0.3 },
+            { pivot: 30, maxAge: 720, touch: 1, zone: 0.4, back: 0.1, sl: 0.3, rr: 1.2, grid: 1, be: 0, tmr: 120, pause: 15, minNatr: 0.2 }),
+        lvlBreak: P(
+            { pivot: 120, maxAge: 720, touch: 2, brk: 0.5, sl: 0.6, rr: 2.5, volX: 2, grid: 3, be: 1, trail: 1.5, trailFrom: 3, tmr: 480, pause: 60, minNatr: 0.3 },
+            { pivot: 60, maxAge: 720, touch: 1, brk: 0.3, sl: 0.5, rr: 2, volX: 1.5, grid: 2, be: 1, trail: 1.5, trailFrom: 2.5, tmr: 240, pause: 30, minNatr: 0.3 },
+            { pivot: 30, maxAge: 720, touch: 1, brk: 0.2, sl: 0.4, rr: 1.5, volX: 0, grid: 1, be: 0, tmr: 120, pause: 15, minNatr: 0.2 }),
+        trBounce: P(
+            { pr: 30, maxAge: 720, zone: 0.2, back: 0.3, sl: 0.5, rr: 2, grid: 2, be: 1, tmr: 240, pause: 60, minNatr: 0.3 },
+            { pr: 20, maxAge: 480, zone: 0.3, back: 0.2, sl: 0.4, rr: 1.5, grid: 2, be: 1, tmr: 180, pause: 30, minNatr: 0.3 },
+            { pr: 10, maxAge: 240, zone: 0.4, back: 0.1, sl: 0.3, rr: 1.2, grid: 1, be: 0, tmr: 120, pause: 15, minNatr: 0.2 }),
+        trBreak: P(
+            { pr: 30, maxAge: 720, brk: 0.5, sl: 0.6, rr: 2.5, volX: 2, grid: 3, be: 1, trail: 1.5, trailFrom: 3, tmr: 480, pause: 60, minNatr: 0.3 },
+            { pr: 20, maxAge: 480, brk: 0.3, sl: 0.5, rr: 2, volX: 1.5, grid: 2, be: 1, trail: 1.5, trailFrom: 2.5, tmr: 240, pause: 30, minNatr: 0.3 },
+            { pr: 10, maxAge: 240, brk: 0.2, sl: 0.4, rr: 1.5, volX: 0, grid: 1, be: 0, tmr: 120, pause: 15, minNatr: 0.2 }),
+        impFade: P(
+            { win: 5, mv: 6, volX: 4, sl: 0.5, ret: 0.5, grid: 1, tmr: 30, pause: 60, minNatr: 0.3 },
+            { win: 5, mv: 4, volX: 3, sl: 0.5, ret: 0.4, grid: 1, tmr: 20, pause: 30, minNatr: 0.3 },
+            { win: 3, mv: 3, volX: 2, sl: 0.4, ret: 0.3, grid: 1, tmr: 15, pause: 15, minNatr: 0.2 }),
+        impCont: P(
+            { rise: 80, win: 15, mv: 4, volX: 3, slPct: 3, rr: 3, grid: 3, gridPct: 70, be: 1, trail: 2, trailFrom: 3, tmr: 720, pause: 240, minNatr: 0.3 },
+            { rise: 40, win: 15, mv: 3, volX: 2, slPct: 4, rr: 2.5, grid: 3, gridPct: 70, be: 1, trail: 1.5, trailFrom: 2.5, tmr: 480, pause: 120, minNatr: 0.3 },
+            { rise: 20, win: 10, mv: 2.5, volX: 1.5, slPct: 5, rr: 2, grid: 2, gridPct: 80, be: 1, trail: 1.5, trailFrom: 2, tmr: 240, pause: 60, minNatr: 0.2 }),
+        dca: P(
+            { side: 'long', so: 5, step: 2, stepX: 1.3, volX: 1.2, tp: 1.5, sl: 12, pause: 60 },
+            { side: 'long', so: 6, step: 1.5, stepX: 1.2, volX: 1.4, tp: 1.2, sl: 20, pause: 30 },
+            { side: 'long', so: 8, step: 1, stepX: 1.15, volX: 1.6, tp: 1, sl: 25, pause: 15 }),
+    });
+    const STOP_CAP = 5;          // % — стоп не далі від входу
+    const FEES = { takerPct: 0.05, makerPct: 0.02, slipPct: 0.02 };
+    const VOL_BASE = 60;         // хв — «звичайний» обсяг рахуємо за годину перед вікном
+
+    // Стратегії, якими сервер уміє торгувати наживо (сигнал на закритій свічці). DCA і стакан — ще ні.
+    const LIVE_IDS = Object.freeze(['lvlBounce', 'lvlBreak', 'trBounce', 'trBreak', 'impFade', 'impCont']);
+
+    const normProfile = p => (PROFS.includes(p) ? p : 'mid');
+    const find = id => LIST.find(x => x.id === id) || null;
+    const profile = (id, p) => (PROFILES[id] ? PROFILES[id][normProfile(p)] : null);
+    const canRun = id => !!find(id) && find(id).needs === 'candles';
+
+    // Налаштування торгівлі каталогом із бази (settings.strat): { id: { p, live } }; невідоме відкидається, live — лише строго true
+    function normLive(raw) {
+        const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}, out = {};
+        for (const id of LIVE_IDS) {
+            const x = o[id];
+            if (x && typeof x === 'object') out[id] = { p: normProfile(x.p), live: x.live === true };
+        }
+        return out;
+    }
+    const liveList = raw => Object.entries(normLive(raw)).filter(([, x]) => x.live).map(([id, x]) => ({ id, p: x.p }));
+
+    // Параметри ведення угоди для BosCore.tradeStep: усе, чого профіль не вмикає, вимкнено
+    function mgOpt(pr) {
+        return Object.assign({}, core().DEFAULTS, FEES, {
+            grid: pr.grid || 1, gridPct: pr.gridPct || 100, gridLevels: false, shares: null,
+            beAfter: pr.be || 0, beOff: 0.05, beMove: Infinity, stepStop: false,
+            trailNatr: pr.trail || Infinity, trailFrom: pr.trail ? pr.trailFrom : Infinity, trailAfterTp: false,
+            fakeNatr: Infinity, fakeMin: -1, obMin: Infinity, boxMin: Infinity,
+            timerMin: pr.tmr || Infinity, optimistic: false,
+        });
+    }
+
+    // Обсяг вікна [s..k] у скільки разів більший за звичайний (середній за VOL_BASE свічок до вікна)
+    function volRatio(c, s, k) {
+        if (s - VOL_BASE < 0) return 0;
+        let w = 0, b = 0;
+        for (let j = s; j <= k; j++) w += c.v[j];
+        for (let j = s - VOL_BASE; j < s; j++) b += c.v[j];
+        const base = b / VOL_BASE * (k - s + 1);
+        return base > 0 ? w / base : 0;
+    }
+    const volOk = (c, k, pr, win = 1) => !(pr.volX > 0) || volRatio(c, k - win + 1, k) >= pr.volX;
+
+    // ---------- Рівні (горизонтальні) ----------
+    function levelState(pr) {
+        return { levels: core().makeLevels({ pivot: pr.pivot, maxAge: pr.maxAge, merge: 0.3, zakol: Math.min(0.3, pr.brk || 0.3),
+            levelTfs: [1], pivotTf: 10, minTouches: 1 }) };
+    }
+    const levelUpd = (c, i, st) => st.levels.update(c, i, st.natr[i]);
+
+    function lvlBounce(c, k, st, pr) {
+        const x = c.c[k], u = st.natr[k] / 100 * x;
+        let best = null;
+        for (const L of st.levels.list) {
+            if (L.touches < pr.touch) continue;
+            const d = L.p > x ? -1 : 1;                                     // опір над ціною → Short, підтримка під нею → Long
+            const near = d < 0 ? c.h[k] >= L.p - pr.zone * u : c.l[k] <= L.p + pr.zone * u;
+            const away = (x - L.p) * d >= pr.back * u;
+            const fresh = d < 0 ? c.h[k - 1] < L.p - pr.zone * u : c.l[k - 1] > L.p + pr.zone * u;
+            if (!near || !away || !fresh) continue;
+            if (best && Math.abs(best.level - x) <= Math.abs(L.p - x)) continue;
+            const stop = d < 0 ? Math.max(c.h[k], L.p) + pr.sl * u : Math.min(c.l[k], L.p) - pr.sl * u;
+            best = { dir: d, stop, rr: pr.rr, level: L.p };
+        }
+        return best;
+    }
+
+    function lvlBreak(c, k, st, pr) {
+        const x = c.c[k], px = c.c[k - 1], u = st.natr[k] / 100 * x;
+        if (!volOk(c, k, pr)) return null;
+        for (const L of st.levels.list) {
+            if (L.touches < pr.touch) continue;
+            if (px <= L.p && x >= L.p + pr.brk * u) return { dir: 1, stop: L.p - pr.sl * u, rr: pr.rr, level: L.p };
+            if (px >= L.p && x <= L.p - pr.brk * u) return { dir: -1, stop: L.p + pr.sl * u, rr: pr.rr, level: L.p };
+        }
+        return null;
+    }
+
+    // ---------- Похилі лінії: через дві останні підтверджені вершини (спадні) або западини (висхідні) ----------
+    const KEEP_PIVOTS = 6;
+    function trendState() { return { ph: [], pl: [] }; }
+    function trendUpd(c, i, st, pr) {
+        const r = pr.pr, j = i - r;
+        if (j < r) return;
+        let hi = true, lo = true;
+        for (let q = j - r; q <= i; q++) {
+            if (q === j) continue;
+            if (c.h[q] >= c.h[j]) hi = false;
+            if (c.l[q] <= c.l[j]) lo = false;
+            if (!hi && !lo) break;
+        }
+        if (hi) { st.ph.push({ i: j, p: c.h[j] }); if (st.ph.length > KEEP_PIVOTS) st.ph.shift(); }
+        if (lo) { st.pl.push({ i: j, p: c.l[j] }); if (st.pl.length > KEEP_PIVOTS) st.pl.shift(); }
+    }
+    // Лінія на свічці k: { at(j) } або null. up = 1 — лінія опору по вершинах (спадна), −1 — підтримки по западинах (висхідна).
+    // Лінія дійсна, якщо від другої точки до k−1 жодне закриття не вийшло за неї.
+    function lineAt(c, k, st, pr, up) {
+        const pts = up > 0 ? st.ph : st.pl;
+        if (pts.length < 2) return null;
+        const a = pts[pts.length - 2], b = pts[pts.length - 1];
+        if ((b.p - a.p) * up >= 0 || k - a.i > pr.maxAge) return null;
+        const s = (b.p - a.p) / (b.i - a.i), at = j => b.p + s * (j - b.i);
+        for (let j = b.i + 1; j < k; j++) if ((c.c[j] - at(j)) * up > 0) return null;
+        return { at };
+    }
+
+    function trBounce(c, k, st, pr) {
+        const x = c.c[k], u = st.natr[k] / 100 * x;
+        for (const up of [1, -1]) {
+            const ln = lineAt(c, k, st, pr, up);
+            if (!ln) continue;
+            const v = ln.at(k), d = -up, ext = up > 0 ? c.h[k] : c.l[k], prevExt = up > 0 ? c.h[k - 1] : c.l[k - 1];
+            const near = (ext - (v - up * pr.zone * u)) * up >= 0;
+            const away = (v - x) * up >= pr.back * u;
+            const fresh = (prevExt - (ln.at(k - 1) - up * pr.zone * u)) * up < 0;
+            if (near && away && fresh) return { dir: d, stop: up > 0 ? Math.max(ext, v) + pr.sl * u : Math.min(ext, v) - pr.sl * u, rr: pr.rr, level: v };
+        }
+        return null;
+    }
+
+    function trBreak(c, k, st, pr) {
+        const x = c.c[k], u = st.natr[k] / 100 * x;
+        if (!volOk(c, k, pr)) return null;
+        for (const up of [1, -1]) {
+            const ln = lineAt(c, k, st, pr, up);
+            if (!ln) continue;
+            const v = ln.at(k);
+            if ((c.c[k - 1] - ln.at(k - 1)) * up <= 0 && (x - v) * up >= pr.brk * u) return { dir: up, stop: v - up * pr.sl * u, rr: pr.rr, level: v };
+        }
+        return null;
+    }
+
+    // ---------- Імпульс ----------
+    // Затухання: різкий рух за win хв на великому обсязі → вхід проти руху, стоп за крайньою ціною, тейк — частина відкату
+    function impFade(c, k, st, pr) {
+        const s = k - pr.win + 1;
+        if (s < VOL_BASE) return null;
+        const x = c.c[k], u = st.natr[k] / 100 * x, mv = x - c.o[s];
+        if (Math.abs(mv) < pr.mv * u || volRatio(c, s, k) < pr.volX) return null;
+        const d = mv > 0 ? -1 : 1;
+        let ext = d < 0 ? -Infinity : Infinity;
+        for (let j = s; j <= k; j++) ext = d < 0 ? Math.max(ext, c.h[j]) : Math.min(ext, c.l[j]);
+        return { dir: d, stop: ext - d * pr.sl * u, tgt: x + d * pr.ret * Math.abs(mv), level: ext };
+    }
+
+    // Продовження: ціна вже пройшла rise % від мінімуму (максимуму) доби і ще прискорюється на обсязі → вхід за рухом
+    const DAY = 1440;
+    function impCont(c, k, st, pr) {
+        const s = k - pr.win + 1;
+        if (k < DAY || s < VOL_BASE) return null;
+        let lo = Infinity, hi = -Infinity;
+        for (let j = k - DAY + 1; j <= k; j++) { if (c.l[j] < lo) lo = c.l[j]; if (c.h[j] > hi) hi = c.h[j]; }
+        const x = c.c[k], u = st.natr[k] / 100 * x, mv = x - c.o[s];
+        const d = (x / lo - 1) * 100 >= pr.rise ? 1 : (1 - x / hi) * 100 >= pr.rise ? -1 : 0;
+        if (!d || mv * d < pr.mv * u || volRatio(c, s, k) < pr.volX) return null;
+        return { dir: d, stopPct: pr.slPct, rr: pr.rr, level: d > 0 ? lo : hi };
+    }
+
+    const SIG = {
+        lvlBounce: { sig: lvlBounce, init: levelState, upd: levelUpd },
+        lvlBreak: { sig: lvlBreak, init: levelState, upd: levelUpd },
+        trBounce: { sig: trBounce, init: trendState, upd: trendUpd },
+        trBreak: { sig: trBreak, init: trendState, upd: trendUpd },
+        impFade: { sig: impFade },
+        impCont: { sig: impCont },
+    };
+
+    // Сигнал + ціна входу → план угоди у формі BosCore (або null: стоп чи тейк уже позаду)
+    function plan(i, sg, entry, natr, pr) {
+        if (!(entry > 0)) return null;
+        const d = sg.dir;
+        let stop = sg.stopPct ? entry * (1 - d * sg.stopPct / 100) : sg.stop;
+        if ((entry - stop) * d <= 0) return null;
+        if (Math.abs(entry - stop) > STOP_CAP / 100 * entry) stop = entry - d * STOP_CAP / 100 * entry;
+        const target = sg.tgt !== undefined ? sg.tgt : entry + d * sg.rr * Math.abs(entry - stop);
+        if ((target - entry) * d <= 0) return null;
+        const n = pr.grid || 1, takes = [];
+        for (let q = 1; q <= n; q++) takes.push(entry + (target - entry) * q / n);
+        return { i, dir: d, entry, stop, target, takes, level: sg.level !== undefined ? sg.level : entry, cas: [], natr, u: natr / 100 * entry };
+    }
+
+    // Угоди стратегії на історії однієї монети. c — { t, o, h, l, c, v } (t — хвилини), from/to — межі входів (хв).
+    // Сигнал на кожній закритій свічці (null — немає). Стан (рівні, лінії) залежить лише від свічок, не від угод,
+    // тому перевірка на історії і сервер бачать однакові сигнали. scan(...)[k] — лише з даних 0…k.
+    function scan(id, c, prof) {
+        const S = SIG[id], pr = profile(id, prof), n = c.t.length, out = new Array(n).fill(null);
+        if (!S) return { out, natr: null };
+        const st = Object.assign({ natr: core().natrSeries(c, 14, 5) }, S.init ? S.init(pr) : {});
+        for (let i = 0; i < n; i++) {
+            if (i > 0 && st.natr[i] >= pr.minNatr) out[i] = S.sig(c, i, st, pr);
+            if (S.upd) S.upd(c, i, st, pr);
+        }
+        return { out, natr: st.natr };
+    }
+
+    // Угоди стратегії на історії однієї монети. c — { t, o, h, l, c, v } (t — хвилини), from/to — межі входів (хв).
+    // Одна угода за раз; сигнал на свічці i → вхід за відкриттям i+1; після угоди — пауза pause хв.
+    function run(id, c, prof, from = -Infinity, to = Infinity) {
+        if (!canRun(id)) return [];
+        const pr = profile(id, prof);
+        if (id === 'dca') return runDca(c, pr, from, to);
+        const B = core(), opt = mgOpt(pr), n = c.t.length, trades = [], { out: sigs, natr } = scan(id, c, prof);
+        const inRange = i => c.t[i] >= from && c.t[i] < to;
+        let ts = null, pauseUntil = -Infinity;
+        for (let i = 1; i < n; i++) {
+            const sg = sigs[i - 1];
+            if (!ts && sg && inRange(i - 1) && inRange(i) && c.t[i - 1] >= pauseUntil) {
+                const p = plan(i, sg, c.o[i], natr[i - 1], pr);
+                if (p) ts = B.openTrade(p, opt);
+            }
+            if (ts && B.tradeStep(ts, c, i, opt)) finish();
+        }
+        if (ts) finish();
+        return trades;
+
+        function finish() {
+            const p = ts.p, r = B.closeTrade(ts, c, opt);
+            trades.push({ t: c.t[p.i], tx: c.t[r.exitI], dir: p.dir, entry: p.entry, stop: p.stop, target: p.target, natr: p.natr, ...r });
+            pauseUntil = c.t[r.exitI] + pr.pause;
+            ts = null;
+        }
+    }
+
+    // Наживо: сигнал на останній закритій свічці c (n−1); вхід — ринком зараз. Пауза й одна угода на монету — на боці сервера.
+    // Повертає { sig, natr } або null. Для DCA і стратегій стакану — null (у DCA вхід без сигналу, коли угоди немає).
+    function liveSignal(id, c, prof) {
+        if (!canRun(id) || !SIG[id] || c.t.length < 3) return null;
+        const { out, natr } = scan(id, c, prof), k = c.t.length - 1;
+        return out[k] ? { sig: out[k], natr: natr[k] } : null;
+    }
+
+    // ---------- DCA: перший ордер ринком, страхувальні — лімітами нижче (для Short — вище), тейк від середньої ціни ----------
+    // Відступ k-го страхувального ордера від першого входу: step × (1 + stepX + … + stepX^(k−1)) %; обсяг — volX^k від першого.
+    // Песимістично: у свічці, де добрано ордер, тейк від нової середньої перевіряється вже з наступної; стоп — раніше за тейк.
+    // Результат угоди — у % від усього бюджету угоди (перший ордер + усі страхувальні).
+    function dcaLadder(pr) {
+        const out = [];
+        let dev = 0, inc = pr.step;
+        for (let k = 1; k <= pr.so; k++) { dev += inc; inc *= pr.stepX; out.push({ dev, v: Math.pow(pr.volX, k) }); }
+        return out;
+    }
+    function runDca(c, pr, from, to) {
+        const n = c.t.length, d = pr.side === 'short' ? -1 : 1, lad = dcaLadder(pr), trades = [];
+        const budget = 1 + lad.reduce((a, x) => a + x.v, 0);
+        let deal = null, pauseUntil = -Infinity;
+        for (let i = 0; i < n; i++) {
+            if (!deal) {
+                if (c.t[i] >= from && c.t[i] < to && c.t[i] >= pauseUntil) deal = { i, e0: c.o[i], buys: [{ p: c.o[i], v: 1, fee: FEES.takerPct }] };
+                if (deal) { if (exitBar(i, true)) close(); }
+                continue;
+            }
+            if (exitBar(i, false)) close();
+        }
+        if (deal) { deal.exit = c.c[n - 1]; deal.reason = 'end'; deal.exitI = n - 1; deal.fee = FEES.takerPct; close(); }
+        return trades;
+
+        function avg() { const v = deal.buys.reduce((a, b) => a + b.v, 0); return v / deal.buys.reduce((a, b) => a + b.v / b.p, 0); }
+        // Свічка i: стоп / тейк / добір. first — свічка входу: лише за закриттям (як у BosCore.tradeStep).
+        function exitBar(i, first) {
+            const lo = first ? c.c[i] : d > 0 ? c.l[i] : c.h[i], hi = first ? c.c[i] : d > 0 ? c.h[i] : c.l[i];
+            const slPx = pr.sl > 0 ? deal.e0 * (1 - d * pr.sl / 100) : NaN;
+            if (!isNaN(slPx) && (lo - slPx) * d <= 0) return set(first ? c.c[i] : slPx, 'sl', FEES.takerPct, i);
+            const tp = avg() * (1 + d * pr.tp / 100);
+            let added = false;
+            for (const x of lad.slice(deal.buys.length - 1)) {
+                const px = deal.e0 * (1 - d * x.dev / 100);
+                if ((lo - px) * d > 0 || (!isNaN(slPx) && (px - slPx) * d <= 0)) break;
+                deal.buys.push({ p: first ? c.c[i] : px, v: x.v, fee: FEES.makerPct }); added = true;
+            }
+            if (!added && (hi - tp) * d >= 0) return set(first ? c.c[i] : tp, 'tp', FEES.makerPct, i);
+            return false;
+        }
+        function set(px, reason, fee, i) { deal.exit = px; deal.reason = reason; deal.fee = fee; deal.exitI = i; return true; }
+        function close() {
+            const pnl = deal.buys.reduce((a, b) => a + b.v * ((deal.exit / b.p - 1) * d * 100 - b.fee - deal.fee), 0);
+            trades.push({ t: c.t[deal.i], tx: c.t[deal.exitI], dir: d, entry: avg(), stop: pr.sl > 0 ? deal.e0 * (1 - d * pr.sl / 100) : null,
+                target: avg() * (1 + d * pr.tp / 100), ret: pnl / budget, fills: deal.buys.length - 1, reason: deal.reason, exitI: deal.exitI });
+            pauseUntil = c.t[deal.exitI] + pr.pause;
+            deal = null;
+        }
+    }
+
+    // Свічки Bybit v5 ([start, open, high, low, close, volume, turnover], будь-який порядок, кілька сторінок) → масиви для run:
+    // t — хвилини Unix, v — обіг у $; свічка, що ще формується (start + 1 хв > now), і дублікати відкидаються
+    function columns(list, now) {
+        const seen = new Set();
+        const rows = (list || []).map(k => [+k[0], +k[1], +k[2], +k[3], +k[4], +k[6]])
+            .filter(r => Number.isFinite(r[0]) && r[4] > 0 && r[0] + 60e3 <= now && !seen.has(r[0]) && seen.add(r[0]))
+            .sort((a, b) => a[0] - b[0]);
+        const n = rows.length, c = { t: new Float64Array(n), o: new Float64Array(n), h: new Float64Array(n), l: new Float64Array(n), c: new Float64Array(n), v: new Float64Array(n) };
+        rows.forEach((r, i) => { c.t[i] = r[0] / 60e3; c.o[i] = r[1]; c.h[i] = r[2]; c.l[i] = r[3]; c.c[i] = r[4]; c.v[i] = r[5]; });
+        return c;
+    }
+
+    // Підсумки перевірки: як у «Зламі структури» (сума на угоду stake, депозит deposit)
+    const summary = (trades, stake = 100, deposit = 1000) => core().stats(trades, stake, deposit);
+
+    const api = { LIST, LIVE_IDS, PROFILES, PROFS, STOP_CAP, normLive, liveList, mgOpt, normProfile, profile, canRun, run, scan, liveSignal, plan, summary, columns, dcaLadder, signals: SIG };
+    if (typeof module !== 'undefined' && module.exports) module.exports = api;
+    else root.StratCore = api;
+})(typeof window !== 'undefined' ? window : globalThis);

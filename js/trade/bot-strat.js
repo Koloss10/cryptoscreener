@@ -1,7 +1,8 @@
 // Вкладка «Бот»: каталог стратегій (картки з профілями «Спокійний / Помірний / Агресивний» і перевіркою на історії).
 // Логіка — js/trade/strat-core.js, тексти — js/trade/strat-catalog.js. Перевірка: хвилинні свічки публічного Bybit
-// (до 5 сторінок по 1000 ≈ 3,5 доби) для однієї монети, усі три профілі одразу. Нічого не торгує й нічого не зберігає
-// на сервері; вибраний профіль пам'ятається лише в цьому браузері.
+// (до 5 сторінок по 1000 ≈ 3,5 доби) для однієї монети, усі три профілі одразу. Перемикач «Торгувати на Bybit Demo»
+// (стратегії S.LIVE_IDS) зберігає settings.strat = { id: { p, live } } через bot.js → bot_save (2FA); сервер торгує
+// лише live === true. Профіль стратегії, що торгує, теж зберігається на сервері; решта — лише в цьому браузері.
 (function () {
     'use strict';
 
@@ -15,10 +16,15 @@
     const results = {};                    // id → { sym, res: { calm, mid, agro } } | { err } | { busy }
     let prof = {};
     try { prof = JSON.parse(localStorage.getItem(STORE) || '{}') || {}; } catch (e) { prof = {}; }
-    const profOf = id => S.normProfile(prof[id]);
+    let saved = {};                        // що збережено на сервері: { id: { p, live } }
+    const msgs = {};
+    const profOf = id => S.normProfile(saved[id] && saved[id].live ? saved[id].p : prof[id]);
+    const isLive = id => !!(saved[id] && saved[id].live);
 
     function badge(x) {
-        return x.needs === 'book' ? '<span class="st-badge" data-k="book">Лише опис</span>' : '<span class="st-badge" data-k="check">Перевірка на історії</span>';
+        if (x.needs === 'book') return '<span class="st-badge" data-k="book">Лише опис</span>';
+        if (isLive(x.id)) return '<span class="st-badge" data-k="live">Торгує на Bybit Demo</span>';
+        return `<span class="st-badge" data-k="check">${S.LIVE_IDS.includes(x.id) ? 'Перевірка й торгівля' : 'Перевірка на історії'}</span>`;
     }
 
     function resHtml(id) {
@@ -45,10 +51,13 @@
         const facts = T.facts(x.id, S.profile(x.id, p)).map(f => `<li>${esc(f)}</li>`).join('');
         const act = x.needs === 'book'
             ? '<p class="st-note">Потрібна історія стакану, якої в Scope немає, тож ні перевірити на історії, ні торгувати цією стратегією поки не можна.</p>'
-            : `<button type="button" class="lv-btn" data-test>Перевірити на історії</button>`;
+            : `<button type="button" class="lv-btn" data-test>Перевірити на історії</button>` + (S.LIVE_IDS.includes(x.id)
+                ? `<label class="st-live"><input type="checkbox" data-live${isLive(x.id) ? ' checked' : ''}> Торгувати на Bybit Demo</label>`
+                : '<p class="st-note">Торгівля на сервері — пізніше: драбина ордерів потребує окремого супроводу.</p>')
+            + (msgs[x.id] ? `<p class="st-note" role="status">${esc(msgs[x.id])}</p>` : '');
         return `<article class="st-card" data-id="${x.id}" data-fam="${x.family}">
 <header><span class="st-fam"><span aria-hidden="true">${fam.icon}</span> ${esc(fam.title)}</span>${badge(x)}</header>
-<h4>${esc(t.name)}</h4><p class="st-short">${esc(t.short)}</p>
+<h4>${esc(x.name)}</h4><p class="st-short">${esc(t.short)}</p>
 <span class="st-seg" role="radiogroup" aria-label="Профіль ризику">${seg}</span>
 <ul class="st-facts">${facts}</ul>
 <details class="st-how"><summary>Як працює</summary><ol>${t.how.map(h => `<li>${esc(h)}</li>`).join('')}</ol></details>
@@ -59,7 +68,7 @@ ${act}<div class="st-out">${resHtml(x.id)}</div></article>`;
         const box = $('stGrid');
         if (!box) return;
         box.innerHTML = S.LIST.map(card).join('') + `<article class="st-card" data-fam="bos">
-<header><span class="st-fam"><span aria-hidden="true">🏗️</span> Структура</span><span class="st-badge" data-k="live">Торгує на Bybit Demo</span></header>
+<header><span class="st-fam"><span aria-hidden="true">🏗️</span> Структура</span><span class="st-badge" data-k="check">Конструктор нижче</span></header>
 <h4>Злам структури</h4><p class="st-short">Каскад рівнів і вхід на підході до першого з них. Повний конструктор з усіма налаштуваннями — нижче.</p>
 <button type="button" class="lv-btn" data-bos>Відкрити конструктор</button></article>`;
     }
@@ -119,12 +128,34 @@ ${act}<div class="st-out">${resHtml(x.id)}</div></article>`;
             if (b.dataset.prof) {
                 prof = { ...prof, [id]: b.dataset.prof };
                 try { localStorage.setItem(STORE, JSON.stringify(prof)); } catch (err) { /* лише зручність цього браузера */ }
+                if (isLive(id)) save(id, { p: b.dataset.prof, live: true }, 'Профіль збережено: бот торгує з ним.');
                 render(); return;
             }
             if (b.dataset.test !== undefined) test(id);
         });
+        box.addEventListener('change', e => {
+            const el = e.target.closest('[data-live]'), card = el && el.closest('.st-card');
+            if (!card) return;
+            const id = card.dataset.id, on = el.checked, name = (S.LIST.find(x => x.id === id) || {}).name;
+            if (on && !confirm(`Увімкнути торгівлю стратегією «${name}» (профіль «${T.PROFILE_TXT[profOf(id)].title}»)? Бот сам відкриватиме й закриватиме угоди на Bybit Demo на парах із налаштувань бота, до 100 $ на угоду, сума — за вашим ризиком. Працює лише при увімкненому боті. Профілі не перевірені на довгій історії — це спостереження на демо-рахунку.`)) {
+                el.checked = false; return;
+            }
+            save(id, { p: profOf(id), live: on }, on ? 'Збережено. Бот торгує цією стратегією на Bybit Demo (якщо бот увімкнено).' : 'Збережено. Бот цією стратегією більше не входить; відкриті угоди доведе до кінця.');
+        });
         render();
     }
+
+    async function save(id, v, ok) {
+        if (typeof window.botSaveStrat !== 'function') return;
+        const next = { ...saved, [id]: v };
+        msgs[id] = 'Зберігаю…'; render();
+        try { await window.botSaveStrat(next); saved = S.normLive(next); msgs[id] = ok; }
+        catch (e) { msgs[id] = 'Не збережено: ' + (e && e.message ? e.message : e); }
+        render();
+    }
+
+    // bot.js викликає після читання налаштувань із бази
+    window.botStratFill = raw => { saved = S.normLive(raw); render(); };
 
     window.addEventListener('DOMContentLoaded', () => { if ($('stGrid') && S && T) bind(); });
 })();

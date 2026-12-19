@@ -13,15 +13,15 @@
 
     // needs: 'candles' — є перевірка на історії; 'book' — потрібен стакан (лише опис)
     const LIST = Object.freeze([
-        { id: 'denBounce', family: 'book', needs: 'book' },
-        { id: 'denBreak', family: 'book', needs: 'book' },
-        { id: 'lvlBounce', family: 'level', needs: 'candles' },
-        { id: 'lvlBreak', family: 'level', needs: 'candles' },
-        { id: 'trBounce', family: 'trend', needs: 'candles' },
-        { id: 'trBreak', family: 'trend', needs: 'candles' },
-        { id: 'impFade', family: 'impulse', needs: 'candles' },
-        { id: 'impCont', family: 'impulse', needs: 'candles' },
-        { id: 'dca', family: 'dca', needs: 'candles' },
+        { id: 'denBounce', name: 'Відскок від плотності', family: 'book', needs: 'book' },
+        { id: 'denBreak', name: 'Пробій плотності', family: 'book', needs: 'book' },
+        { id: 'lvlBounce', name: 'Відскок від рівня', family: 'level', needs: 'candles' },
+        { id: 'lvlBreak', name: 'Пробій рівня', family: 'level', needs: 'candles' },
+        { id: 'trBounce', name: 'Відскок від похилої', family: 'trend', needs: 'candles' },
+        { id: 'trBreak', name: 'Пробій похилої', family: 'trend', needs: 'candles' },
+        { id: 'impFade', name: 'Затухання імпульсу', family: 'impulse', needs: 'candles' },
+        { id: 'impCont', name: 'Продовження імпульсу', family: 'impulse', needs: 'candles' },
+        { id: 'dca', name: 'Усереднення (DCA)', family: 'dca', needs: 'candles' },
     ].map(Object.freeze));
 
     // Числа профілів. Одиниці: zone/back/brk/sl/mv — у NATR; rr — тейк у стопах; tmr, pause — хв; pivot/pr/maxAge/win — свічки 1 хв;
@@ -63,10 +63,24 @@
     const FEES = { takerPct: 0.05, makerPct: 0.02, slipPct: 0.02 };
     const VOL_BASE = 60;         // хв — «звичайний» обсяг рахуємо за годину перед вікном
 
+    // Стратегії, якими сервер уміє торгувати наживо (сигнал на закритій свічці). DCA і стакан — ще ні.
+    const LIVE_IDS = Object.freeze(['lvlBounce', 'lvlBreak', 'trBounce', 'trBreak', 'impFade', 'impCont']);
+
     const normProfile = p => (PROFS.includes(p) ? p : 'mid');
     const find = id => LIST.find(x => x.id === id) || null;
     const profile = (id, p) => (PROFILES[id] ? PROFILES[id][normProfile(p)] : null);
     const canRun = id => !!find(id) && find(id).needs === 'candles';
+
+    // Налаштування торгівлі каталогом із бази (settings.strat): { id: { p, live } }; невідоме відкидається, live — лише строго true
+    function normLive(raw) {
+        const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}, out = {};
+        for (const id of LIVE_IDS) {
+            const x = o[id];
+            if (x && typeof x === 'object') out[id] = { p: normProfile(x.p), live: x.live === true };
+        }
+        return out;
+    }
+    const liveList = raw => Object.entries(normLive(raw)).filter(([, x]) => x.live).map(([id, x]) => ({ id, p: x.p }));
 
     // Параметри ведення угоди для BosCore.tradeStep: усе, чого профіль не вмикає, вимкнено
     function mgOpt(pr) {
@@ -344,7 +358,7 @@
     // Підсумки перевірки: як у «Зламі структури» (сума на угоду stake, депозит deposit)
     const summary = (trades, stake = 100, deposit = 1000) => core().stats(trades, stake, deposit);
 
-    const api = { LIST, PROFILES, PROFS, STOP_CAP, normProfile, profile, canRun, run, scan, liveSignal, plan, summary, columns, dcaLadder, signals: SIG };
+    const api = { LIST, LIVE_IDS, PROFILES, PROFS, STOP_CAP, normLive, liveList, mgOpt, normProfile, profile, canRun, run, scan, liveSignal, plan, summary, columns, dcaLadder, signals: SIG };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.StratCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

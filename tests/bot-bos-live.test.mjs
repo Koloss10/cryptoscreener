@@ -178,7 +178,7 @@ function world({ live = true, enabled = true, exchange = 'bybit', at = SIG, clos
         },
         listUsers: async () => [{ user_id: 'u1', settings: { enabled, exchange, symbols: ['ETHUSDT'], deposit: 1000, riskPct: 1, lev: 3, bos: { ...CFG, live, ...cfg } } }],
         openTrades: async () => db.trades.filter(t => t.status === 'opening' || t.status === 'open').map(t => ({ ...t })),
-        bosTrades: async () => db.trades.filter(t => t.strategy === 'bos').map(t => ({ ...t })),
+        stratTrades: async () => db.trades.filter(t => t.strategy).map(t => ({ ...t })),
         closedToday: async () => [], lastOpenAt: async () => null,
         secretsFor: async () => ({ key: 'k', secret: 's', status: 'active' }),
         makeExchange: () => ex,

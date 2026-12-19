@@ -8,8 +8,9 @@
 // 4) ринкові дані → decide() → спершу закриття, потім щонайбільше один вхід;
 // 5) вхід: запис «opening» у базу ДО ордера (з ідентифікатором), ордер один раз, без повторів;
 //    на Bybit Demo — ще й стоп і тейк на біржі (на Binance Testnet бот закриває сам за ціною);
-// 6) стратегія «Злам структури» (bos-runner.mjs): свої угоди (strategy = 'bos') веде лише вона; коли вона торгує
-//    (bos.live), звичайний сигнал помічника нових угод не відкриває.
+// 6) стратегії (bos-runner.mjs): «Злам структури» (strategy = 'bos') і стратегії каталогу (strat-core.js, strategy = id).
+//    Угоди зі стратегією веде лише bos-runner; коли торгує будь-яка стратегія (bos.live або settings.strat[id].live),
+//    звичайний сигнал помічника нових угод не відкриває.
 // Пауза на просадці: закриті угоди від dd_from просіли від піку на ddPausePct % депозиту → bot_pause (нових угод немає,
 // відкриті супроводжуються); зняти паузу може лише власник («Відновити», bot_resume з 2FA). Входи, виходи й збої → bot_events.
 import { decide, normalizeBot, newLink, pnlUsd, ddLimitHit, drawdownUsd } from './core.mjs';
@@ -21,7 +22,7 @@ export const OPENING_TIMEOUT_MS = 120e3;
 export const LOCK_MS = 180e3;
 const short = e => (e && e.message ? String(e.message).slice(0, 200) : 'error');
 const filled = f => f && f.qty > 0 && /fill/i.test(String(f.status || ''));
-const isBos = t => t.strategy === 'bos';
+const hasStrat = t => !!t.strategy;
 const roundTick = (v, tick) => (tick > 0 ? Math.round(v / tick) * tick : v);
 const SYM_HEAD = /^([A-Z0-9]{2,20}USDT): /;
 
@@ -81,8 +82,8 @@ export async function runUser(u, deps) {
         else if (now - Date.parse(t.created_at) > OPENING_TIMEOUT_MS) { await deps.updateTrade(t.id, { status: 'failed', note: 'ордер не знайдено на біржі' }); log.push(`${t.symbol}: вхід не відбувся`); }
     }
     trades = (await deps.openTrades(uid));
-    const bosSyms = trades.filter(isBos).map(t => t.symbol);
-    trades = trades.filter(t => !isBos(t));
+    const stratSyms = trades.filter(hasStrat).map(t => t.symbol);
+    trades = trades.filter(t => !hasStrat(t));
     const pending = trades.filter(t => t.status === 'opening');
     const open = trades.filter(t => t.status === 'open');
 
@@ -99,8 +100,8 @@ export async function runUser(u, deps) {
         log.push(`${t.symbol}: позиції на біржі вже немає (закрито стопом біржі або вручну)`);
     }
     const mine = new Set([...live, ...pending].map(t => t.symbol));
-    const busySymbols = [...withPos].filter(x => !mine.has(x)).concat(pending.map(t => t.symbol), bosSyms);
-    const bosLive = !!(u.settings && u.settings.bos && u.settings.bos.live === true);
+    const busySymbols = [...withPos].filter(x => !mine.has(x)).concat(pending.map(t => t.symbol), stratSyms);
+    const bosLive = !!(u.settings && u.settings.bos && u.settings.bos.live === true) || !!(deps.SC && deps.SC.liveList(u.settings && u.settings.strat).length);
 
     // 4) рішення (коли торгує «Злам структури», помічник лише супроводжує свої відкриті угоди)
     const dec = decide({
@@ -142,7 +143,7 @@ export async function runUser(u, deps) {
         }
     }
 
-    // 6) «Злам структури»
+    // 6) стратегії: «Злам структури» і каталог
     if (deps.B && deps.BC) {
         try { await runBos(u, deps, { ex, s: gate, paused: !!paused, positions, log, notes }); }
         catch (e) { log.push('«Злам структури»: збій запуску: ' + short(e)); }

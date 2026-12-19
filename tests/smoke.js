@@ -1013,6 +1013,45 @@ async function run(name, fn, browser) {
         assert.deepEqual(saved, [{ resume: true }]);
     }, browser);
 
+    await run('bot tab: catalogue strategy can be switched to live trading — confirm, bot_save once with settings.strat, bos kept', async page => {
+        await tradeSetup(page);
+        const saved = await botRoutes(page, {
+            row: { enabled: true, settings: { exchange: 'bybit', symbols: ['ETHUSDT'], deposit: 1000, bos: { side: 'long', usd: 150 }, strat: { impFade: { p: 'calm', live: true } } }, last_run_at: null, last_note: null },
+        });
+        const dialogs = [];
+        page.on('dialog', d => { dialogs.push(d.message()); d.accept(); });
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForFunction(() => !document.getElementById('boMain').hidden && document.querySelector('#stGrid [data-id="impFade"] [data-k="live"]'));
+        // збережене на сервері: «Затухання імпульсу» торгує, профіль «Спокійний»
+        assert.equal(await page.isChecked('#stGrid [data-id="impFade"] [data-live]'), true);
+        assert.equal(await page.getAttribute('#stGrid [data-id="impFade"] [data-prof="calm"]', 'aria-checked'), 'true');
+        assert.equal(await page.locator('#stGrid [data-id="dca"] [data-live]').count(), 0);
+        assert.equal(await page.locator('#stGrid [data-id="denBreak"] [data-live]').count(), 0);
+        // вмикаємо «Пробій рівня» з профілем «Агресивний»
+        await page.click('#stGrid [data-id="lvlBreak"] [data-prof="agro"]');
+        assert.equal(saved.length, 0);                                   // профіль стратегії, що не торгує, на сервер не йде
+        await page.check('#stGrid [data-id="lvlBreak"] [data-live]');
+        await page.waitForFunction(() => /Бот торгує цією стратегією/.test(document.querySelector('#stGrid [data-id="lvlBreak"]').textContent));
+        assert.match(dialogs[0], /Увімкнути торгівлю стратегією «Пробій рівня» \(профіль «Агресивний»\)/);
+        assert.equal(saved.length, 1);
+        assert.deepEqual(saved[0].p_settings.strat, { impFade: { p: 'calm', live: true }, lvlBreak: { p: 'agro', live: true } });
+        assert.deepEqual(saved[0].p_settings.bos, { side: 'long', usd: 150 });
+        assert.equal(saved[0].p_enabled, true);
+        assert.match(await page.textContent('#stGrid [data-id="lvlBreak"] .st-badge'), /Торгує на Bybit Demo/);
+        // зміна профілю стратегії, що торгує, — одразу на сервер, без питання
+        await page.click('#stGrid [data-id="impFade"] [data-prof="mid"]');
+        await page.waitForFunction(() => /Профіль збережено/.test(document.querySelector('#stGrid [data-id="impFade"]').textContent));
+        assert.equal(saved.length, 2); assert.equal(dialogs.length, 1);
+        assert.deepEqual(saved[1].p_settings.strat.impFade, { p: 'mid', live: true });
+        // вимкнення — без питання; основне «Зберегти» бота не губить стратегії
+        await page.uncheck('#stGrid [data-id="impFade"] [data-live]');
+        await page.waitForFunction(() => /більше не входить/.test(document.querySelector('#stGrid [data-id="impFade"]').textContent));
+        assert.equal(saved[2].p_settings.strat.impFade.live, false);
+        await page.click('#boSave');
+        await page.waitForFunction(n => document.getElementById('boMsg').textContent.includes('Збережено'), 3);
+        assert.deepEqual(saved.at(-1).p_settings.strat.lvlBreak, { p: 'agro', live: true });
+    }, browser);
+
     await run('bot tab: strategy «Злам структури» — same sections as the video, saves into settings.bos without touching the bot', async page => {
         await tradeSetup(page);
         const saved = await botRoutes(page, {

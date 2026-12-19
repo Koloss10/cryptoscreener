@@ -84,6 +84,7 @@
             state.row = (r.data && r.data[0]) || null;
             fillForm(state.row && state.row.settings);
             if (window.botBosFill) window.botBosFill(state.row && state.row.settings && state.row.settings.bos);
+            if (window.botStratFill) window.botStratFill(state.row && state.row.settings && state.row.settings.strat, true);
             const t = await c.from('bot_trades').select('symbol,side,status,notional,lev,entry,sl,tp,exit,pnl,reason,created_at').order('created_at', { ascending: false }).limit(20);
             if (t.error) throw new Error(t.error.message);
             state.trades = t.data || [];
@@ -117,19 +118,19 @@
         finally { state.busy = false; $('boSave').disabled = false; render(); }
     }
 
-    // Збережена стратегія «Злам структури» (bot-bos.js) не губиться, коли зберігають основні налаштування
+    // Збережені стратегії («Злам структури» — bot-bos.js, каталог — bot-strat.js) не губляться, коли зберігають основні налаштування
     function withBos(o) {
-        const bos = state.row && state.row.settings && state.row.settings.bos;
-        return bos ? { ...o, bos } : o;
+        const st = (state.row && state.row.settings) || {};
+        return { ...o, ...(st.bos ? { bos: st.bos } : {}), ...(st.strat ? { strat: st.strat } : {}) };
     }
 
-    // Зберегти лише стратегію «Злам структури»: решта налаштувань і стан «увімкнено» — як збережено на сервері
-    window.botSaveBos = async cfg => {
+    // Зберегти лише одну частину налаштувань (bos або strat): решта і стан «увімкнено» — як збережено на сервері
+    const savePart = key => async cfg => {
         const c = sb();
         if (!c || state.busy) throw new Error('спершу увійдіть і підтвердіть 2FA');
         const enabled = !!(state.row && state.row.enabled);
         const base = state.row && state.row.settings ? state.row.settings : readForm();
-        const settings = { ...base, bos: cfg };
+        const settings = { ...base, [key]: cfg };
         state.busy = true;
         try {
             const r = await c.rpc('bot_save', { p_enabled: enabled, p_settings: settings });
@@ -137,6 +138,8 @@
             state.row = { ...(state.row || {}), enabled, settings };
         } finally { state.busy = false; }
     };
+    window.botSaveBos = savePart('bos');
+    window.botSaveStrat = savePart('strat');
 
     // Зняти паузу на просадці (сервер вимагає 2FA і починає відлік просадки заново)
     async function resume() {
