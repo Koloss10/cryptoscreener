@@ -27,7 +27,7 @@ function bybitList(last) {
     return out.reverse();
 }
 
-function world({ strat = { lvlBreak: { p: 'agro', live: true } }, enabled = true, exchange = 'bybit', at = SIG, trades = [], maxOpen = 1, bos = undefined } = {}) {
+function world({ strat = { lvlBreak: { p: 'agro', live: true } }, enabled = true, exchange = 'bybit', at = SIG, trades = [], maxOpen = 1, bos = undefined, last = '102.8' } = {}) {
     const db = { trades: trades.map((t, i) => ({ id: i + 1, ...t })), status: null, nextId: 100, events: [] };
     const calls = { orders: [], closes: [], stops: [], limits: [], cancels: [] };
     let pos = [];
@@ -44,7 +44,7 @@ function world({ strat = { lvlBreak: { p: 'agro', live: true } }, enabled = true
         A, Metrics, B, BC, SC, now: () => nowAt(at), rand: n => new Uint8Array(n).fill(171),
         fetchJson: async url => {
             if (url.includes('/kline')) return { retCode: 0, result: { list: url.includes('end=') || !url.includes('ZZZUSDT') ? [] : bybitList(at) } };
-            return { retCode: 0, result: { list: [{ symbol: 'ZZZUSDT', lastPrice: '102.8', turnover24h: '9e8', lowPrice24h: '99', highPrice24h: '103', price24hPcnt: '0.01' }] } };
+            return { retCode: 0, result: { list: [{ symbol: 'ZZZUSDT', lastPrice: last, turnover24h: '9e8', lowPrice24h: '99', highPrice24h: '103', price24hPcnt: '0.01' }] } };
         },
         listUsers: async () => [{ user_id: 'u1', settings: { enabled, exchange, symbols: ['ZZZUSDT'], deposit: 1000, riskPct: 1, lev: 3, maxOpen, strat, ...(bos ? { bos } : {}) } }],
         openTrades: async () => db.trades.filter(t => t.status === 'opening' || t.status === 'open').map(t => ({ ...t })),
@@ -123,6 +123,20 @@ test('супровід: помічник не чіпає угоду страте
     assert.equal(w.calls.closes.length, 1); assert.equal(w.calls.closes[0].link, t.link + 'x');
     assert.equal(t.pnl, 0.3);
     assert.equal(w.calls.orders.length, 1);             // після виходу — пауза, нового входу на тих самих свічках немає
+});
+
+test('ціна відкотилась після сигналу: наступний запуск не «виконує» тейки за закриттям свічки сигналу', async () => {
+    // сигнал закрився на 102,6, а входимо за 102,05: тейк від нижчої ціни входу нижчий за це закриття.
+    // Свічка входу — наступна після сигналу; поки вона не закрилась, модель угоди нічого не вирішує.
+    const w = world({ last: '102.05' });
+    await runAll(w.deps);
+    assert.equal(w.calls.orders.length, 1, w.db.status);
+    const t = w.db.trades[0];
+    assert.ok(t.plan.target < 102.6, 'тейк нижчий за закриття свічки сигналу: ' + t.plan.target);
+    await runAll(w.deps);                               // той самий час, свічка входу ще формується
+    assert.equal(t.status, 'open', w.db.status);
+    assert.equal(w.calls.closes.length, 0);
+    assert.equal(t.plan.t, M0 + SIG + 1, 'свічка входу — наступна після сигналу');
 });
 
 test('коли торгує стратегія каталогу, сигнал помічника нових угод не відкриває', async () => {
