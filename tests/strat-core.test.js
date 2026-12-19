@@ -180,3 +180,23 @@ test('торгівля каталогом: лише відомі стратег�
     for (const v of [null, [], 'x', 5]) assert.deepEqual(S.normLive(v), {});
     assert.deepEqual([...S.LIVE_IDS].sort(), S.LIST.filter(x => x.needs === 'candles' && x.id !== 'dca').map(x => x.id).sort());
 });
+
+test('вікно сервера (2000 свічок) дає ті самі сигнали, що й повна історія', () => {
+    const cut = (c, a, b) => { const o = {}; for (const k of Object.keys(c)) o[k] = c[k].slice(a, b); return o; };
+    let n = 0;
+    for (const id of S.LIVE_IDS) {
+        const c = id === 'impCont' ? walk(4000, 7, 0.0003) : walk(4000);
+        for (const p of S.PROFS) {
+            const { out } = S.scan(id, c, p);
+            for (let k = 2100; k < 4000; k++) {
+                if (!out[k] && k % 9) continue;
+                const L = S.liveSignal(id, cut(c, k - 1999, k + 1), p);
+                // NATR рахується з іншого початку — числа можуть відрізнятися в останніх знаках
+                const near = (a, b) => (a && b ? Object.keys(b).every(q => typeof b[q] === 'number' ? Math.abs(a[q] - b[q]) <= 1e-9 * Math.abs(b[q]) : a[q] === b[q]) : a === b);
+                assert.ok(near(L && L.sig, out[k]), `${id}/${p} @${k}: ${JSON.stringify(L && L.sig)} ≠ ${JSON.stringify(out[k])}`);
+                if (out[k]) n++;
+            }
+        }
+    }
+    assert.ok(n > 50, `перевірено сигналів: ${n}`);
+});
