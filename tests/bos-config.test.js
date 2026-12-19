@@ -74,3 +74,15 @@ test('збережений конфіг вміщується в налаштув
     const big = C.normalize({ ...C.BASE, bl: Array.from({ length: 30 }, (_, i) => 'COIN' + i), flt: Array(4).fill({ m: 'vol24', from: 123456789, to: 987654321 }) });
     assert.ok(JSON.stringify(big).length < 1500, JSON.stringify(big).length);
 });
+
+// Знімок параметрів рушія для набору «як на знімках»: нові поля конструктора за замовчуванням вимкнені й нічого тут не змінюють
+test('toEngine(BASE): нові налаштування за замовчуванням не змінюють поведінку рушія', () => {
+    const snap = '{"opt":{"side":"short","minNatr":0.8,"maxNatr":"Inf","minVol24":5000000,"maxVol24":"Inf","zakol":0.3,"firstMax":2,"stepMax":8,"merge":0.3,"minLevels":2,"maxLevels":4,"targetOff":0,"entry":"approach","entryNatr":0.3,"againstCandles":1,"nearPrev":1,"pauseMin":60,"coinBlockN":0,"coinBlockMin":60,"dayLimit":0,"grid":6,"gridPct":80,"stopMode":"retest","stopOff":0.2,"stopReserve":4,"stopCap":5,"timerMin":"Inf","beAfter":2,"beOff":0.05,"trailNatr":1.5,"trailFrom":3,"trailAfterTp":false,"fakeNatr":1.5,"fakeMin":10},"pf":{"maxOpen":2,"lossN":3,"lossWin":1440,"lossPause":60},"stake":200,"bl":[],"tradfi":false}';
+    const { opt, pf, stake, bl, tradfi } = C.toEngine(C.BASE);
+    const base = { ...B.DEFAULTS, ...opt };
+    const want = JSON.parse(snap, (k, v) => (v === 'Inf' ? Infinity : v));
+    for (const [k, v] of Object.entries(want.opt)) assert.equal(base[k], v, k);
+    // ключі, яких знімок не має, мають значення рушія за замовчуванням (тобто вимкнено)
+    for (const k of Object.keys(opt)) if (!(k in want.opt)) assert.deepEqual(opt[k], B.DEFAULTS[k], `${k} має бути вимкнено`);
+    assert.deepEqual({ pf, stake, bl, tradfi }, { pf: want.pf, stake: want.stake, bl: want.bl, tradfi: want.tradfi });
+});
