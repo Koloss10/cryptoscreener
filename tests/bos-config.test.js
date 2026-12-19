@@ -20,12 +20,12 @@ test('набір «як на знімках»: остаточні налашту
 });
 
 test('normalize: числа обрізано до меж, невідомі ключі й заборонені варіанти відкинуто', () => {
-    const c = C.normalize({ usd: 1e9, gridN: -3, side: 'sideways', how: 'retest', hack: 1, zk: 'yes',
+    const c = C.normalize({ usd: 1e9, gridN: -3, side: 'sideways', how: 'jump', hack: 1, zk: 'yes',
         bl: ['btc', 'ETHUSDT', 'bad coin!', 'btc'], flt: [{ m: 'natr', from: '2', to: 4 }, { m: 'rsi', from: 1 }] });
     assert.equal(c.usd, 5000);
     assert.equal(c.gridN, 1);
     assert.equal(c.side, 'short');                    // невідомий напрям → як у наборі
-    assert.equal(c.how, 'break');                     // «Ретест» рушій поки не вміє
+    assert.equal(c.how, 'break');                     // невідомий режим входу → як у наборі
     assert.equal(c.zk, true);
     assert.equal('hack' in c, false);
     assert.deepEqual(c.bl, ['BTCUSDT', 'ETHUSDT']);
@@ -70,9 +70,16 @@ test('summary: короткий підсумок кожного розділу',
     assert.match(s.money, /^200 \$ на угоду, не більше 2 одночасно/);
 });
 
-test('збережений конфіг вміщується в налаштування бота (bot_save приймає до 2000 символів)', () => {
-    const big = C.normalize({ ...C.BASE, bl: Array.from({ length: 30 }, (_, i) => 'COIN' + i), flt: Array(4).fill({ m: 'vol24', from: 123456789, to: 987654321 }) });
-    assert.ok(JSON.stringify(big).length < 1500, JSON.stringify(big).length);
+test('збережений конфіг вміщується в налаштування бота (bot_save приймає до 8000 символів)', () => {
+    const big = C.normalize({ ...C.BASE, mode: 'one', coin: '1000PEPE', bl: Array.from({ length: 30 }, (_, i) => 'COINXYZABCD' + i),
+        flt: Array(4).fill({ m: 'vol24', from: 123456789.5, to: 987654321.5 }), win: [{ a: 1, b: 2 }, { a: 3, b: 4 }, { a: 5, b: 6 }],
+        shares: Array(20).fill(5), days: 'own' });
+    const j = JSON.stringify(big), asJsonb = j.length + (j.match(/[:,]/g) || []).length;   // jsonb::text додає пробіли
+    assert.ok(asJsonb < 4000, asJsonb);
+    const fs = require('node:fs'), path = require('node:path');
+    const dir = path.join(__dirname, '../supabase/migrations');
+    const last = fs.readdirSync(dir).filter(f => fs.readFileSync(path.join(dir, f), 'utf8').includes('function public.bot_save')).sort().pop();
+    assert.match(fs.readFileSync(path.join(dir, last), 'utf8'), /length\(p_settings::text\) > 8000/);
 });
 
 // Знімок параметрів рушія для набору «як на знімках»: нові поля конструктора за замовчуванням вимкнені й нічого тут не змінюють

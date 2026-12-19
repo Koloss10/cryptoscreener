@@ -954,7 +954,20 @@ async function run(name, fn, browser) {
         await page.click('#bcForm [data-sec="money"] > summary');
         await page.fill('#bcForm [data-k="usd"]', '99999'); await page.press('#bcForm [data-k="usd"]', 'Enter');
         assert.equal(await page.inputValue('#bcForm [data-k="usd"]'), '5000');
-        assert.equal(await page.isDisabled('#bcForm [data-seg="how"][data-v="retest"]'), true);   // рушій поки не вміє
+        // етап 2: ретест, свої години, таймфрейми, одна монета, розклад сіткою 7 × 24
+        await page.click('#bcForm [data-sec="entry"] > summary');
+        assert.equal(await page.$$eval('#bcForm [data-k="rtZ"]', els => els.length), 0);           // рядок ретесту схований
+        await page.click('#bcForm [data-seg="how"][data-v="retest"]');
+        await page.fill('#bcForm [data-k="rtZ"]', '0.4'); await page.press('#bcForm [data-k="rtZ"]', 'Enter');
+        assert.match(await page.textContent('#bcForm [data-sec="entry"] .bc-sum'), /на ретесті.*±0,4 NATR/);
+        await page.click('#bcForm [data-seg="mode"][data-v="one"]');
+        await page.fill('#bcForm [data-k="coin"]', 'sol'); await page.press('#bcForm [data-k="coin"]', 'Enter');
+        await page.click('#bcForm [data-seg="days"][data-v="wd"]');
+        await page.click('#bcForm [data-addwin]');
+        assert.match(await page.textContent('#bcForm [data-sec="where"] .bc-sum'), /^Лише SOL · .* · будні · 18–22 UTC$/);
+        assert.equal(await page.$$eval('#bcForm .bc-sched i.on', els => els.length), 5 * 4);
+        await page.check('#bcForm [data-k="tfs"][data-v="60"]');
+        assert.match(await page.textContent('#bcForm [data-sec="cascade"] .bc-sum'), /на 1 хв, 1 год/);
         await page.$$eval('#bcForm details', els => els.forEach(e => { e.open = true; }));
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));   // усі розділи відкрито
         if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: true });
@@ -966,7 +979,11 @@ async function run(name, fn, browser) {
         assert.equal(saved[0].p_settings.bos.side, 'both');
         assert.equal(saved[0].p_settings.bos.usd, 5000);
         assert.equal(saved[0].p_settings.bos.flt.length, 3);
-        assert.ok(JSON.stringify(saved[0].p_settings).length < 2000);
+        assert.equal(saved[0].p_settings.bos.how, 'retest');
+        assert.equal(saved[0].p_settings.bos.coin, 'SOLUSDT');
+        assert.deepEqual(saved[0].p_settings.bos.win, [{ a: 18, b: 22 }]);
+        assert.deepEqual(saved[0].p_settings.bos.tfs, [1, 60]);
+        assert.ok(JSON.stringify(saved[0].p_settings).length < 8000);
         // основне «Зберегти» не губить стратегію
         await page.click('#boSave');
         await page.waitForFunction(() => /Збережено/.test(document.getElementById('boMsg').textContent));

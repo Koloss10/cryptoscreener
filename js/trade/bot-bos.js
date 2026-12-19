@@ -1,6 +1,7 @@
 // Вкладка «Бот»: конструктор стратегії «Злам структури» з тими самими розділами, що й у конструкторі з відео.
 // Схема, межі й готові набори — js/trade/bos-config.js. Зберігається в налаштуваннях бота (bot_settings.settings.bos)
 // через bot.js → RPC bot_save (2FA). Серверний бот за цими налаштуваннями ще не торгує — так і написано у формі.
+// Рядки з when показуються лише тоді, коли потрібні; розклад показано сіткою 7 × 24 год (UTC).
 (function () {
     'use strict';
 
@@ -15,6 +16,15 @@
         const v = cfg[x.k];
         if (x.t === 'num') return `<input class="bc-num" type="number" data-k="${x.k}" min="${x.min}" max="${x.max}" step="${x.step}" inputmode="decimal" value="${esc(v)}" aria-label="${esc(x.k)}">`;
         if (x.t === 'chk') return `<input class="bc-chk" type="checkbox" data-k="${x.k}"${v ? ' checked' : ''} aria-label="${esc(x.k)}">`;
+        if (x.t === 'sym') return `<input class="bc-syms bc-one" type="text" data-k="${x.k}" autocomplete="off" placeholder="Напр. BTC" value="${esc(v.replace(/USDT$/, ''))}" aria-label="Монета">`;
+        if (x.t === 'nums') return `<input class="bc-syms" type="text" data-k="${x.k}" autocomplete="off" inputmode="decimal" placeholder="Напр. 30, 30, 20" value="${esc(v.join(', '))}" aria-label="Частки">`;
+        if (x.t === 'days') return `<span class="bc-tags">${C.DAYS.map((d, i) => `<label class="bc-tag"><input type="checkbox" data-k="${x.k}" data-i="${i}"${v[i] ? ' checked' : ''}>${d}</label>`).join('')}</span>`;
+        if (x.t === 'tfs') return `<span class="bc-tags">${C.TFS.map(([m, l]) => `<label class="bc-tag"><input type="checkbox" data-k="${x.k}" data-v="${m}"${v.includes(m) ? ' checked' : ''}>${esc(l)}</label>`).join('')}</span>`;
+        if (x.t === 'wins') return `<span class="bc-wins">${v.map((w, i) => `<span class="bc-win" data-i="${i}"><span class="bc-t">з</span>` +
+            `<input class="bc-num bc-h" type="number" data-w="a" min="0" max="23" step="1" inputmode="numeric" value="${w.a}" aria-label="з години">` +
+            `<span class="bc-t">до</span><input class="bc-num bc-h" type="number" data-w="b" min="1" max="24" step="1" inputmode="numeric" value="${w.b}" aria-label="до години">` +
+            `<span class="bc-t">UTC</span><button type="button" class="bc-x" data-delwin="${i}" aria-label="Прибрати вікно">×</button></span>`).join('')}` +
+            `${v.length < 3 ? '<button type="button" class="lv-btn bc-add" data-addwin>+ Додати вікно</button>' : ''}</span>`;
         if (x.t === 'syms') return `<input class="bc-syms" type="text" data-k="${x.k}" autocomplete="off" placeholder="Виберіть монети, напр. PEPE, WIF" value="${esc(v.map(s => s.replace(/USDT$/, '')).join(', '))}">`;
         if (x.t === 'seg') return `<span class="bc-seg" role="radiogroup">${x.o.map(([val, label, dis]) =>
             `<button type="button" role="radio" data-seg="${x.k}" data-v="${val}" aria-checked="${v === val}"${dis ? ' disabled title="Поки не підтримується"' : ''}>${esc(label)}</button>`).join('')}</span>`;
@@ -32,9 +42,19 @@
 ${cfg.flt.length < C.MAX_FILTERS ? '<button type="button" class="lv-btn bc-add" data-add>+ Додати фільтр</button>' : ''}</div>`;
     }
 
+    // Сітка «Коли бот може входити»: дні тижня × години UTC
+    function schedGrid() {
+        const m = C.schedMask(cfg);
+        const hours = Array.from({ length: 24 }, (_, h) => `<span class="bc-hh">${h % 6 ? '' : h}</span>`).join('');
+        const rows = C.DAYS.map((d, i) => `<span class="bc-dd">${d}</span>` +
+            Array.from({ length: 24 }, (_, h) => `<i class="${!m || m[i * 24 + h] ? 'on' : ''}"></i>`).join('')).join('');
+        return `<div class="bc-sched" role="img" aria-label="Коли бот може входити: ${esc(C.summary(cfg).where.split(' · ').pop())}"><span></span>${hours}${rows}</div>`;
+    }
+
     function row(r) {
-        const body = r.filters ? filters() : r.p.map(part).join(' ');
-        return `<div class="bc-row${r.off ? ' bc-off' : ''}"><span class="bc-l">${esc(r.l)}</span><div class="bc-p">${body}${r.off ? ' <em class="bc-soon">поки не працює</em>' : ''}</div></div>`;
+        if (r.when && !r.when(cfg)) return '';
+        const body = r.filters ? filters() : r.sched ? schedGrid() : r.p.map(part).join(' ');
+        return `<div class="bc-row${r.off ? ' bc-off' : ''}"><span class="bc-l">${esc(r.l)}</span><div class="bc-p">${body}${r.off ? ` <em class="bc-soon">${esc(r.soon)}</em>` : ''}</div></div>`;
     }
 
     function render() {
@@ -57,10 +77,16 @@ ${s.groups.map(g => `<div class="bc-grp">${g.title ? `<h4>${esc(g.title)}</h4>` 
     // Форма → конфіг; числа поза межами одразу виправляються і показуються вже виправленими
     function read() {
         const raw = { ...cfg, flt: readFilters() };
+        const multi = {};
         document.querySelectorAll('#bcForm [data-k]').forEach(el => {
             const k = el.dataset.k;
-            raw[k] = el.type === 'checkbox' ? el.checked : k === 'bl' ? el.value.split(/[\s,;]+/).filter(Boolean) : el.value;
+            if (el.dataset.i !== undefined && el.type === 'checkbox') { (multi[k] = multi[k] || cfg[k].slice())[+el.dataset.i] = el.checked; return; }
+            if (el.dataset.v !== undefined) { if (!multi[k]) multi[k] = []; if (el.checked) multi[k].push(+el.dataset.v); return; }
+            raw[k] = el.type === 'checkbox' ? el.checked : k === 'bl' || k === 'shares' ? el.value.split(/[\s,;]+/).filter(Boolean).map(x => (k === 'shares' ? x.replace(',', '.') : x)) : el.value;
         });
+        Object.assign(raw, multi);
+        const wins = [...document.querySelectorAll('#bcForm .bc-win')].map(el => ({ a: el.querySelector('[data-w="a"]').value, b: el.querySelector('[data-w="b"]').value }));
+        if (document.querySelector('#bcForm .bc-wins')) raw.win = wins;
         cfg = C.normalize(raw);
     }
 
@@ -77,6 +103,8 @@ ${s.groups.map(g => `<div class="bc-grp">${g.title ? `<h4>${esc(g.title)}</h4>` 
             if (b.dataset.seg) cfg = C.normalize({ ...cfg, [b.dataset.seg]: b.dataset.v });
             else if (b.dataset.add !== undefined) cfg = C.normalize({ ...cfg, flt: [...cfg.flt, { m: 'natr', from: null, to: null }] });
             else if (b.dataset.del !== undefined) cfg = C.normalize({ ...cfg, flt: cfg.flt.filter((_, i) => i !== +b.dataset.del) });
+            else if (b.dataset.addwin !== undefined) cfg = C.normalize({ ...cfg, win: [...cfg.win, { a: 18, b: 22 }] });
+            else if (b.dataset.delwin !== undefined) cfg = C.normalize({ ...cfg, win: cfg.win.filter((_, i) => i !== +b.dataset.delwin) });
             render();
         });
         $('bcPreset').innerHTML = Object.entries(C.PRESETS).map(([k, p]) => `<option value="${k}">${esc(p.label)}</option>`).join('');

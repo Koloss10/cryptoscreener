@@ -34,3 +34,18 @@
 .bc-x:hover { border-color: var(--dn); color: var(--dn); }
 .bc-add { align-self: flex-start; }
 @media (max-width: 520px) { .bc-row { grid-template-columns: 1fr; } }
+/* Етап 2: монета, дні, таймфрейми, свої години й сітка розкладу */
+.bc-one { flex: 0 1 9rem; }
+.bc-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.bc-tag { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 9px; border: 1px solid var(--ln); border-radius: 999px; font-size: 12px; color: var(--mu); cursor: pointer; }
+.bc-tag input { width: 14px; height: 14px; margin: 0; accent-color: var(--ac); }
+.bc-tag:has(input:checked) { color: var(--tx); border-color: color-mix(in srgb, var(--ac) 55%, var(--ln)); background: color-mix(in srgb, var(--ac) 12%, transparent); }
+.bc-tag:has(input:focus-visible) { outline: 2px solid var(--ac); outline-offset: 1px; }
+.bc-wins { display: flex; flex-direction: column; gap: 6px; }
+.bc-win { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.bc-h { width: 4rem; }
+.bc-sched { display: grid; grid-template-columns: 1.6rem repeat(24, minmax(0, 1fr)); gap: 2px; width: 100%; max-width: 30rem; align-items: center; }
+.bc-sched i { display: block; height: 11px; border-radius: 2px; background: color-mix(in srgb, var(--ln) 70%, transparent); }
+.bc-sched i.on { background: linear-gradient(135deg, var(--ac), var(--ac2)); }
+.bc-dd, .bc-hh { font: 500 10px 'JetBrains Mono', monospace; color: var(--mu); }
+.bc-hh { white-space: nowrap; overflow: visible; }

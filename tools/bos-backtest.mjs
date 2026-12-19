@@ -3,7 +3,7 @@
 // 2026-01-01 UTC, float32 open, high, low, close, обсяг у $). Завантажувач: tools/bos-download.py.
 // Запуск: node tools/bos-backtest.mjs <dir> [out.json]
 // Варіанти — VARIANTS нижче; BOS_CONFIG=файл.json — перевірити лише свою стратегію з конструктора вкладки «Бот»
-// (вміст settings.bos: монети чорного списку, TradFi, портфель і сума угоди беруться з неї); BOS_NATR_TF — таймфрейм NATR у хв (5 за замовчуванням). Періоди: до періоду автора (поза вибіркою),
+// (вміст settings.bos або масив таких; монети чорного списку, «одна монета», TradFi, портфель і сума угоди — з першого); BOS_NATR_TF — таймфрейм NATR у хв (5 за замовчуванням). Періоди: до періоду автора (поза вибіркою),
 // період автора 13.09–11.12 (на ньому він підбирав налаштування), після (12–16.12, поза вибіркою).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -25,7 +25,11 @@ export const PERIODS = [
 // (так він казав у відео; розподіл його угод на знімках «Что влияет» — NATR 2,0–2,5, обсяг 120–450 млн $).
 const NATR_TF = +(process.env.BOS_NATR_TF || 5);
 export const AUTHOR = { side: 'short', entry: 'approach', entryNatr: 0.3, minNatr: 2, maxNatr: 4, minVol24: 75e6, natrTf: NATR_TF };
-const OWN = process.env.BOS_CONFIG ? BC.toEngine(JSON.parse(fs.readFileSync(process.env.BOS_CONFIG, 'utf8'))) : null;
+// BOS_CONFIG — один конфіг або масив конфігів (кожен — окремий варіант; портфель, сума й монети — з першого)
+const OWN_LIST = process.env.BOS_CONFIG ? [].concat(JSON.parse(fs.readFileSync(process.env.BOS_CONFIG, 'utf8'))).map(x => BC.toEngine(x)) : null;
+const OWN = OWN_LIST ? OWN_LIST[0] : null;
+// t = 0 у файлах — 2026-01-01 00:00 UTC (для розкладу входів)
+const T0 = Date.parse('2026-01-01T00:00:00Z') / 60000;
 const ALL_VARIANTS = [
     { key: 'author', name: 'як у автора (Short)', opt: AUTHOR },
     { key: 'author-long', name: 'те саме, лише Long', opt: { ...AUTHOR, side: 'long' } },
@@ -37,7 +41,8 @@ const ALL_VARIANTS = [
     { key: 'screens', name: 'фільтри зі знімків (NATR ≥ 0,8, 5 млн $), закол 0,3', opt: { ...AUTHOR, minNatr: 0.8, maxNatr: Infinity, minVol24: 5e6, zakol: 0.3 } },
     { key: 'constructor', name: 'Short, фільтри конструктора (NATR ≥ 0,8, 5 млн $)', opt: { ...AUTHOR, minNatr: 0.8, maxNatr: Infinity, minVol24: 5e6 } },
 ];
-export const VARIANTS = OWN ? [{ key: 'config', name: 'своя стратегія з конструктора', opt: { ...OWN.opt, natrTf: NATR_TF } }] : ALL_VARIANTS;
+export const VARIANTS = (OWN_LIST ? OWN_LIST.map((o, k) => ({ key: k ? 'config' + k : 'config', name: 'своя стратегія з конструктора' + (k ? ' №' + (k + 1) : ''),
+    opt: { ...o.opt, natrTf: NATR_TF } })) : ALL_VARIANTS).map(v => ({ ...v, opt: { ...v.opt, t0: T0 } }));
 const PF = OWN ? OWN.pf : { maxOpen: 2, lossN: 3, lossWin: 1440, lossPause: 60 };
 const STAKE = OWN ? OWN.stake : 200;
 
@@ -90,7 +95,7 @@ function summary(all) {
 
 if (isMainThread && process.argv[1] && import.meta.url.endsWith(path.basename(process.argv[1]))) {
     const dir = process.argv[2], outFile = process.argv[3] || 'bos-result.json';
-    const skip = s => (OWN ? (OWN.tradfi ? false : TRADFI.has(s)) || OWN.bl.includes(s) : TRADFI.has(s));
+    const skip = s => (OWN ? (OWN.tradfi ? false : TRADFI.has(s)) || OWN.bl.includes(s) || (OWN.coin !== null && s !== OWN.coin) : TRADFI.has(s));
     const files = fs.readdirSync(dir).filter(f => f.endsWith('.bin') && !skip(f.slice(0, -4))).map(f => path.join(dir, f));
     const all = Object.fromEntries(VARIANTS.map(v => [v.key, []]));
     const nW = Math.max(1, os.cpus().length);
