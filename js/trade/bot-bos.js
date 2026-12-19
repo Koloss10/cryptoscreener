@@ -1,6 +1,7 @@
 // Вкладка «Бот»: конструктор стратегії «Злам структури» з тими самими розділами, що й у конструкторі з відео.
 // Схема, межі й готові набори — js/trade/bos-config.js. Зберігається в налаштуваннях бота (bot_settings.settings.bos)
-// через bot.js → RPC bot_save (2FA). Серверний бот за цими налаштуваннями ще не торгує — так і написано у формі.
+// через bot.js → RPC bot_save (2FA). Позначка «Торгувати на Bybit Demo» (cfg.live) вмикає стратегію на серверному боті
+// (supabase/functions/bot/bos-runner.mjs) — лише з підтвердженням.
 // Рядки з when показуються лише тоді, коли потрібні; розклад показано сіткою 7 × 24 год (UTC).
 (function () {
     'use strict';
@@ -9,6 +10,7 @@
     const $ = id => document.getElementById(id);
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
     let cfg = C.normalize(C.PRESETS.screens.cfg);
+    let saved = { live: false };           // що збережено на сервері: підтвердження потрібне лише при вмиканні
     const open = new Set(['where']);
 
     function part(x) {
@@ -115,8 +117,16 @@ ${s.groups.map(g => `<div class="bc-grp">${g.title ? `<h4>${esc(g.title)}</h4>` 
         $('bcSave').addEventListener('click', async () => {
             read(); render();
             if (typeof window.botSaveBos !== 'function') return;
+            const live = $('bcLive').checked;
+            if (live && !saved.live && !confirm('Увімкнути торгівлю стратегією «Злам структури»? Бот сам відкриватиме й закриватиме угоди на Bybit Demo (до 100 $ на угоду) на монетах, що проходять ваші фільтри. Працює лише при увімкненому боті. На історії стратегія дала збиток — це спостереження на демо-рахунку.')) {
+                $('bcLive').checked = false; return;
+            }
+            cfg = C.normalize({ ...cfg, live });
             $('bcSave').disabled = true; msg('Зберігаю…');
-            try { await window.botSaveBos(cfg); msg('Стратегію збережено. Бот за нею ще не торгує.'); }
+            try {
+                await window.botSaveBos(cfg); saved = { live: cfg.live };
+                msg(cfg.live ? 'Збережено. Бот торгує цією стратегією на Bybit Demo (якщо бот увімкнено).' : 'Стратегію збережено. Бот за нею не торгує.');
+            }
             catch (e) { msg('Не збережено: ' + (e.message || e)); }
             finally { $('bcSave').disabled = false; }
         });
@@ -124,7 +134,11 @@ ${s.groups.map(g => `<div class="bc-grp">${g.title ? `<h4>${esc(g.title)}</h4>` 
     }
 
     // bot.js викликає після читання налаштувань із бази
-    window.botBosFill = saved => { cfg = C.normalize(saved || C.PRESETS.screens.cfg); render(); };
+    window.botBosFill = raw => {
+        cfg = C.normalize(raw || C.PRESETS.screens.cfg); saved = { live: cfg.live };
+        if ($('bcLive')) $('bcLive').checked = cfg.live;
+        render();
+    };
     window.botBosRead = () => { read(); return cfg; };
     window.addEventListener('DOMContentLoaded', () => { if ($('bcForm') && C) bind(); });
 })();

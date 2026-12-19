@@ -428,6 +428,25 @@
         }
     }
 
+    // Наживо (серверний бот): чи є вхід на останній закритій свічці c (n−1). c — лише закриті свічки.
+    // Рівні будуються за свічками до n−2, як на історії. Стан монети (пауза, минулий вхід, входи за добу, серія стопів) —
+    // з угод бота ctx.trades [{ t, tx, ret, p }] (tx немає — угода ще відкрита), а не з прогону вікна: на ньому могли бути
+    // угоди, яких бот не відкривав. ctx.vol24 — обіг за 24 год з тікера біржі (вікно свічок коротше за добу).
+    // Ретест, реакція й очікування обсягу між запусками не зберігаються — сервер їх не вмикає (сигнал тут — null).
+    function liveSignal(c, userOpt = {}, ctx = {}) {
+        const opt = Object.assign({}, DEFAULTS, userOpt), n = c.t.length;
+        if (n < 3) return null;
+        const st = { natr: natrSeries(c, 14, opt.natrTf), levels: makeLevels(opt), vol24: +ctx.vol24 || 0, pauseUntil: -Infinity,
+            lastEntry: null, lossRow: 0, entries: [], setup: null };
+        for (const tr of (ctx.trades || []).slice().sort((a, b) => a.t - b.t)) {
+            st.lastEntry = { t: tr.t, p: tr.p };
+            if (tr.tx === undefined || tr.tx === null) st.pauseUntil = Infinity;
+            else afterTrade(st, tr, opt);
+        }
+        for (let i = 0; i < n - 1; i++) st.levels.update(c, i, st.natr[i]);
+        return signal(c, n - 1, st, opt);
+    }
+
     // Стан монети після угоди: пауза, серія стопів підряд (блок монети), входи за останню добу.
     function afterTrade(st, tr, opt) {
         st.pauseUntil = tr.tx + opt.pauseMin;
@@ -480,7 +499,7 @@
     }
 
     const api = { DEFAULTS, natrSeries, makeLevels, cascade, signal, setupStep, manage, openTrade, tradeStep, closeTrade,
-        runSymbol, afterTrade, dayFull, portfolio, stats, weekHour };
+        runSymbol, liveSignal, afterTrade, dayFull, portfolio, stats, weekHour };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.BosCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

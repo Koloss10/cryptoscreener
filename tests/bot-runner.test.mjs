@@ -157,6 +157,8 @@ test('bot function folder has byte-identical copies of the shared modules', () =
     same('js/shell/metrics.js', 'supabase/functions/bot/metrics.js');
     same('supabase/functions/exchange/exchanges.ts', 'supabase/functions/bot/exchanges.ts');
     same('supabase/functions/exchange/sign.js', 'supabase/functions/bot/sign.js');
+    same('js/trade/bos-core.js', 'supabase/functions/bot/bos-core.js');
+    same('js/trade/bos-config.js', 'supabase/functions/bot/bos-config.js');
 });
 
 test('bot migration: off by default, RLS on, writes only via bot_save with 2FA, secrets only for the server', () => {

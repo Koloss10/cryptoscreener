@@ -49,3 +49,5 @@
 .bc-sched i.on { background: linear-gradient(135deg, var(--ac), var(--ac2)); }
 .bc-dd, .bc-hh { font: 500 10px 'JetBrains Mono', monospace; color: var(--mu); }
 .bc-hh { white-space: nowrap; overflow: visible; }
+.bc-live { display: flex; align-items: center; gap: 8px; margin: 12px 0 2px; font-weight: 600; }
+.bc-live input { width: 18px; height: 18px; accent-color: var(--accent, #c06cff); }

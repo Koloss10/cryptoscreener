@@ -49,3 +49,21 @@ export async function marketRows(exchange, symbols, fetchJson, Metrics) {
     }
     return { rows: out, errors };
 }
+
+// «Злам структури»: вікно хвилинних свічок Bybit (дві сторінки по 1000 — більше біржа за раз не віддає) у сирому вигляді
+// (bos-live.mjs toColumns сам відкидає свічку, що формується) і тікери всього ринку для вибору монет.
+export const KLINE_PAGE = 1000;
+export async function bybitWindow(sym, fetchJson, pages = 2) {
+    const host = HOSTS.bybit, all = [];
+    let end = null;
+    for (let k = 0; k < pages; k++) {
+        const list = bybitResult(await fetchJson(`${host}/v5/market/kline?category=linear&symbol=${sym}&interval=1&limit=${KLINE_PAGE}${end ? `&end=${end}` : ''}`)).list || [];
+        all.push(...list);
+        if (list.length < KLINE_PAGE) break;
+        end = Math.min(...list.map(x => +x[0])) - 1;
+    }
+    return all;
+}
+export async function bybitTickers(fetchJson) {
+    return bybitResult(await fetchJson(`${HOSTS.bybit}/v5/market/tickers?category=linear`)).list || [];
+}

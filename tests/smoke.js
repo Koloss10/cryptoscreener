@@ -988,6 +988,17 @@ async function run(name, fn, browser) {
         await page.click('#boSave');
         await page.waitForFunction(() => /Збережено/.test(document.getElementById('boMsg').textContent));
         assert.equal(saved[1].p_settings.bos.side, 'both');
+        assert.equal(saved[0].p_settings.bos.live, false);
+        // «Торгувати на Bybit Demo»: лише з підтвердженням; відмова — нічого не збережено
+        await page.check('#bcLive');
+        page.once('dialog', d => d.dismiss());
+        await page.click('#bcSave');
+        assert.equal(saved.length, 2); assert.equal(await page.isChecked('#bcLive'), false);
+        await page.check('#bcLive');
+        page.once('dialog', d => { assert.match(d.message(), /Bybit Demo.*100 \$/); d.accept(); });
+        await page.click('#bcSave');
+        await page.waitForFunction(() => /торгує цією стратегією/.test(document.getElementById('bcMsg').textContent));
+        assert.equal(saved[2].p_settings.bos.live, true);
         // 360 px: показано найбільше умовних рядків одразу
         for (const [k, v] of [['how', 'reaction'], ['days', 'own'], ['tgt', 'n'], ['shareMode', 'own'], ['size', 'pct']])
             await page.click(`#bcForm [data-seg="${k}"][data-v="${v}"]`);

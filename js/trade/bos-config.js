@@ -206,6 +206,7 @@
             }
         }
         cfg.flt = o.flt === undefined ? BASE.flt.map(f => ({ ...f })) : normFilters(o.flt);
+        cfg.live = o.live === true;   // торгувати стратегією на сервері (Bybit Demo) — лише строго true
         return cfg;
     }
 
@@ -273,7 +274,7 @@
         };
         // % балансу: на історії — від депозиту DEPOSIT $ без реінвестування; наживо сервер мусить обмежити суму жорсткою стелею в $
         return { opt, pf, stake: pct ? DEPOSIT * c.pct / 100 : c.usd, sizePct: pct ? c.pct : null, bl: c.bl, tradfi: !c.tf,
-            coin: c.mode === 'one' && c.coin ? c.coin : null };
+            coin: c.mode === 'one' && c.coin ? c.coin : null, size: c.size, live: c.live };
     }
 
     const nf = (v, d = 2) => String(+(+v).toFixed(d)).replace('.', ',');
@@ -325,7 +326,22 @@
         };
     }
 
-    const api = { SECTIONS, METRICS, MAX_FILTERS, BASE, PRESETS, CONTROLS, TFS, DAYS, normalize, toEngine, summary, schedMask };
+    // Акції, фонди, індекси, валюти й сировина (TradFi) — автор їх виключав; список складено вручну за назвами контрактів Binance.
+    // Потрібен і перевірці на історії (tools/bos-backtest.mjs), і серверному боту (вибір монет наживо).
+    const TRADFI = Object.freeze((
+        'AAOI AAPL ABBV ACN ADBE AKAM ALAB AMAT AMC AMDL AMD AMGN AMZN ANET ANTHROPIC APLD ARM ASML ASTS AVGO AXTI' + ' ' +
+        'BABA BAC BITO BMNR BRKB BYD CCJ CEG CIEN COHR COIN COST CRCL CRDO CRM CRML CRWD CRWV CSCO CSOPSAMSUNG2L' + ' ' +
+        'CSOPSKHYNIX2L CVNA CXMT DDOG DELL DIS DJT DKNG EBAY EWJ EWY EWZS EWZ FLNC GDX GEV GLW GME GOOGL GTLB HANA' + ' ' +
+        'HANMI HIMS HK0625 HK0700 HK0992 HK1810 HK1888 HOOD HPE HUT HYUNDAI IBIT IBKR IBM IGV INTC IONQ IREN IWM JNJ' + ' ' +
+        'JPM KLAC KODEX200 KUAISHOU LGELECTRONICS LITE LLY LRCX MARA MCD MDB MELI MEITUAN META MRK MRNA MRVL MSFT' + ' ' +
+        'MSTR MSTU MU MUU NATGAS NAVER NBIS NFLX NIO NKE NOK NOW NVDA NVDL NVO OKLO OPENAI ORCL OXY PANW PDD PFE PLTR' + ' ' +
+        'POPMART PYPL QCOM QQQ RDDT RDW RIVN RKLB SAMSUNGEM SAMSUNG SHOP SKHYNIX SKHY SLX SMCI SMH SMR SNDK SNOW SNPS' + ' ' +
+        'SOFI SONY SOXL SOXS SOXX SPY SQQQ TEM TENCENT TMF TQQQ TSLA TSLL TSM TTWO TXN TZA UBER UNH UNITREE URNM UVXY' + ' ' +
+        'VKTX WDC WMT XBI XIAOMI XLE XOM ZHIPU MINIMAX ZHONGJI CL COPPER BZ XAU XAG XAUT XPT XPD PAXG USDBRL USDC' + ' ' +
+        'BTCDOM DEFI'
+    ).split(' ').map(x => x + 'USDT'));
+
+    const api = { SECTIONS, TRADFI, METRICS, MAX_FILTERS, BASE, PRESETS, CONTROLS, TFS, DAYS, normalize, toEngine, summary, schedMask };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.BosConfig = api;
 })(typeof window !== 'undefined' ? window : globalThis);
