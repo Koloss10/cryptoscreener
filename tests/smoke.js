@@ -158,7 +158,7 @@ async function run(name, fn, browser) {
         await page.waitForTimeout(300);
         const syms = () => page.$$eval('#chGrid .ch-card', cs => cs.map(c => c.dataset.sym));
         assert.equal((await syms()).length, 3);                                     // лише крипто (як у «Скринері»): без акції NVDA
-        assert.equal(await page.locator('#chSpaces .ch-space:not(.ch-add)').count(), 3);
+        assert.equal(await page.locator('#chSpaces .ch-space:not(.ch-add)').count(), 2);     // як у Digash: «Топ росту» і «Угоди»
         assert.match(await page.textContent('#chCount'), /3 з 3 монет/);
         // сплеск обсягу: ETH має ×9 за останні 5 хв
         await openSpaces(page);
@@ -170,7 +170,13 @@ async function run(name, fn, browser) {
         // шапка картки в один рядок: тикер з .F, метрики за 24 год на графіку, внизу — простір і таймфрейм
         assert.match(await page.textContent('#chGrid .ch-card[data-sym="ETHUSDT"] .ch-sym'), /^ETH\.F$/);
         assert.match(await page.textContent('#chGrid .ch-card[data-sym="ETHUSDT"] [data-m="vol24"]'), /\$/);
-        assert.equal(await page.textContent('#chSpaceName'), 'Ріст');
+        assert.equal(await page.textContent('#chSpaceName'), 'Топ росту');
+        assert.match(await page.textContent('#chSpaceSub'), /Binance · ф'ючерси/);
+        // метрики за добу, як у Digash: угоди й кореляція — з 5-хвилинних свічок біржі
+        assert.match(await page.textContent('#chGrid .ch-card[data-sym="ETHUSDT"] .ch-stats'), /Уг \(24г\):.*Кор \(24г\):/s);
+        // таймфрейми картки кирилицею, кнопки помічника на картці немає
+        assert.equal(await page.textContent('#chGrid .ch-card[data-sym="BTCUSDT"] [data-ctf="1h"]'), '1г');
+        assert.equal(await page.locator('#chGrid [data-assist]').count(), 0);
         assert.equal(await page.isVisible('#chDock'), true);
         assert.equal(await page.isVisible('#mNav'), true);
         assert.equal(await page.isVisible('.sc-nav'), false);
@@ -202,22 +208,24 @@ async function run(name, fn, browser) {
         await page.click('#chSpaces [data-space-add]');                          // відкривається майстер простору
         assert.equal(await page.isVisible('#chWiz'), true);
         await page.click('#wzSave');
-        assert.equal(await page.locator('#chSpaces .ch-space:not(.ch-add)').count(), 4);
+        assert.equal(await page.locator('#chSpaces .ch-space:not(.ch-add)').count(), 3);
         assert.equal(await page.inputValue('#chSort'), 'vol24');
         await openSpaces(page);
         await page.click('#chMore summary');
         await page.fill('#chName', 'Мій набір'); await page.dispatchEvent('#chName', 'change');
         assert.match(await page.textContent('#chSpaces .ch-on'), /Мій набір/);
         const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('okavo_scope_charts_v1')));
-        assert.equal(saved.spaces.length, 4); assert.deepEqual(saved.favs, ['1000PEPEUSDT']);
+        assert.equal(saved.spaces.length, 3); assert.deepEqual(saved.favs, ['1000PEPEUSDT']);
         // компактний режим ховає метрики
         await page.check('#chCompact');
         assert.equal(await page.isVisible('#chGrid .ch-card .ch-stats'), false);
         // на телефоні сторінка не прокручується вбік
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
-        // назва монети відкриває великий графік у «Монетах»
+        // назва монети копіює тикер (як у Digash), ⤢ відкриває великий графік у «Монетах»
         await closeSpaces(page);
-        await page.click('#chGrid .ch-card[data-sym="ETHUSDT"] [data-open]');
+        await page.click('#chGrid .ch-card[data-sym="ETHUSDT"] [data-copy]');
+        assert.ok(['0', '1'].includes(await page.getAttribute('#chGrid .ch-card[data-sym="ETHUSDT"] [data-copy]', 'data-copied')));
+        await page.click('#chGrid .ch-card[data-sym="ETHUSDT"] [data-coin]');
         assert.equal(await page.$eval('#view-coins', e => e.classList.contains('hidden')), false);
     }, browser);
 
@@ -232,10 +240,11 @@ async function run(name, fn, browser) {
             return [t, close - 0.1, close + 0.2, close - 0.2, close, 10, t + 59999, i >= 125 ? 9000 : 1000];
         });
         await liveSetup(page, { kl: sym => sym === 'ETHUSDT' ? rising() : null });
-        await page.evaluate(() => window.openTab('charts', document.getElementById('nav-charts')));
-        await page.waitForTimeout(300);
+        // помічник — кнопка «🤖 Помічник» над графіком у «Монетах» (на картці скринера її немає, як у Digash)
+        const assistFor = async sym => { await page.evaluate(s => window.openCoin(s), sym); await page.waitForTimeout(200); await page.click('#coDraw [data-act="assist"]'); };
+        await page.evaluate(() => window.openCoin('ETHUSDT')); await page.waitForTimeout(300);
         assert.equal(await page.isVisible('#asPanel'), false);
-        await page.click('#chGrid .ch-card[data-sym="ETHUSDT"] [data-assist]');
+        await assistFor('ETHUSDT');
         assert.equal(await page.isVisible('#asPanel'), true);
         assert.match(await page.textContent('#asSignal'), /Сигнал: LONG/);
         assert.match(await page.textContent('#asPlan'), /Стоп/);
@@ -245,10 +254,10 @@ async function run(name, fn, browser) {
         assert.ok(+notional >= 5 && +notional <= 5000, notional);
         assert.equal(JSON.parse(await page.evaluate(() => localStorage.getItem('okavo_scope_assist_v1'))).riskPct, 0.5);
         // монета без сигналу: кнопка вимкнена
-        await page.click('#chGrid .ch-card[data-sym="BTCUSDT"] [data-assist]');
+        await assistFor('BTCUSDT');
         assert.match(await page.textContent('#asSignal'), /Сигналу немає/);
         assert.equal(await page.isDisabled('#asGo'), true);
-        await page.click('#chGrid .ch-card[data-sym="ETHUSDT"] [data-assist]');
+        await assistFor('ETHUSDT');
         await page.click('#asGo');
         assert.equal(await page.$eval('#view-trade', e => e.classList.contains('hidden')), false);
         const ts = await page.evaluate(() => ({ symbol: window.tradeState.symbol, notional: window.tradeState.notional, lev: window.tradeState.lev, hint: window.tradeState.hint }));
@@ -423,7 +432,7 @@ async function run(name, fn, browser) {
         assert.match(await page.textContent('#chGrid .ch-card[data-sym="ETHUSDT"] [data-badge]'), /Сплеск обсягу/);
         assert.equal(await page.$eval('#chGrid .ch-card[data-sym="BTCUSDT"]', c => c.classList.contains('ch-form')), false);
         // нові метрики на картці
-        assert.match(await page.textContent('#chGrid .ch-card[data-sym="ETHUSDT"] [data-m="corrBtc"]'), /%|—/);
+        assert.match(await page.textContent('#chGrid .ch-card[data-sym="ETHUSDT"] [data-m="corr24"]'), /%|—/);
     }, browser);
 
     await run('coins: big chart with the coin list, keyboard to switch coins and timeframes, open interest under the chart', async page => {
@@ -621,7 +630,7 @@ async function run(name, fn, browser) {
         assert.equal(await page.isVisible('#chPanel'), true);
         await page.click('#chSpaces [data-space="1"]');
         assert.equal(await page.isVisible('#chPanel'), false);
-        assert.equal(await page.textContent('#chSpaceName'), 'Обсяг');
+        assert.equal(await page.textContent('#chSpaceName'), 'Угоди');
         // «Ще» на телефоні: розділ і теми
         await page.click('#mNav [data-more]');
         assert.equal(await page.locator('#moreThemes [data-theme-id]').count(), 12);
@@ -639,10 +648,33 @@ async function run(name, fn, browser) {
         await page.click('#nav-charts');
         assert.equal(await page.isVisible('#chDock'), false);
         assert.equal(await page.isVisible('#chSpaces'), true);
-        await page.click('#chHeads');
+        // як у Digash: шапки карток видно одразу, ☰ їх ховає; спільний хрестик увімкнено одразу
         assert.equal(await page.$eval('#chGrid', g => g.classList.contains('ch-heads')), true);
+        assert.equal(await page.getAttribute('#chSync', 'aria-pressed'), 'true');
+        await page.click('#chHeads');
+        assert.equal(await page.$eval('#chGrid', g => g.classList.contains('ch-heads')), false);
+        await page.click('#chHeads');
         await page.click('#chSync');
-        assert.equal((await page.evaluate(() => JSON.parse(localStorage.getItem('okavo_scope_charts_v1')))).sync, true);
+        assert.equal((await page.evaluate(() => JSON.parse(localStorage.getItem('okavo_scope_charts_v1')))).crossSync, false);
+        // панель над сіткою — один рядок: простори й кнопки на одній висоті, таймфрейм — випадним списком
+        const tops = await page.evaluate(() => ['chSpaces', 'chTf', 'chSync'].map(id => Math.round(document.getElementById(id).getBoundingClientRect().top / 10)));
+        assert.ok(Math.max(...tops) - Math.min(...tops) <= 1, JSON.stringify(tops));
+        assert.equal(await page.isVisible('#chSort'), false);
+        await page.click('#chTf [data-tf-open]');
+        await page.click('#chTf [data-tf="15m"]');
+        assert.equal(await page.textContent('#chTf [data-tf-open]'), '15м ▾');
+        assert.equal(await page.isVisible('#chTf [data-tf="1m"]'), false);
+        // замок: замкнений простір не змінюється й не видаляється
+        await page.click('#chSpaces [data-sp-lock]');
+        assert.equal(await page.locator('#chSpaces [data-sp-edit]').count(), 0);
+        assert.equal(await page.isDisabled('#chSort'), true);
+        await page.click('#chSpaces [data-sp-lock]');
+        assert.equal(await page.locator('#chSpaces [data-sp-edit]').count(), 1);
+        // меню розділів — у шапці поруч із лого; «?» відкриває документацію
+        assert.equal(await page.$eval('#nav-charts', b => !!b.closest('header')), true);
+        await page.click('#chSpaces [data-space-help]');
+        assert.equal(await page.isVisible('#view-docs'), true);
+        await page.click('#nav-charts');
         await page.click('#chFold');
         assert.equal(await page.isVisible('#chSpaces'), false);
         await page.click('#chFold');

@@ -113,9 +113,29 @@
     function parseKlines(source, json) {
         const list = source === 'bybit' ? (json && json.retCode === 0 && json.result && json.result.list) : json;
         if (!Array.isArray(list)) return [];
-        return list.map(k => ({ time: +k[0], open: +k[1], high: +k[2], low: +k[3], close: +k[4], vol: +k[5], quote: +(source === 'bybit' ? k[6] : k[7]) }))
+        // Binance віддає ще й кількість угод у свічці (k[8]) — для «Уг 24г» на картці; у Bybit її немає
+        return list.map(k => {
+            const c = { time: +k[0], open: +k[1], high: +k[2], low: +k[3], close: +k[4], vol: +k[5], quote: +(source === 'bybit' ? k[6] : k[7]) };
+            if (source !== 'bybit' && k[8] !== undefined && Number.isFinite(+k[8])) c.trades = +k[8];
+            return c;
+        })
             .filter(c => Number.isFinite(c.time) && [c.open, c.high, c.low, c.close].every(v => Number.isFinite(v) && v > 0))
             .sort((a, b) => a.time - b.time);
+    }
+    // Підписи таймфреймів кирилицею, як у Digash (1м, 5м, 15м, 1г…); ключі лишаються латиницею (сховище, адреси бірж)
+    const TF_LABELS = { '1m': '1м', '5m': '5м', '15m': '15м', '1h': '1г', '4h': '4г', '1d': '1д' };
+    const tfLabel = tf => TF_LABELS[tf] || String(tf);
+    // Метрики картки за добу (як «Сд (24h)» і «Кор (24h)» у Digash) з 5-хвилинних свічок біржі: 288 свічок = 24 год.
+    // trades — сума угод (лише якщо біржа дала їх у кожній свічці, інакше null); corr — кореляція з BTC (corrFn з row-extras.js).
+    const DAY_5M = 288;
+    function stats24(cs, btc, corrFn, isBtc) {
+        const day = (cs || []).slice(-DAY_5M);
+        let trades = null;
+        if (day.length && day.every(c => Number.isFinite(c.trades))) trades = day.reduce((s, c) => s + c.trades, 0);
+        let corr = null;
+        if (isBtc) corr = day.length ? 100 : null;
+        else if (day.length && btc && btc.length && typeof corrFn === 'function') corr = corrFn(day, btc.slice(-DAY_5M));
+        return { trades, corr };
     }
     const COLS = [1, 2, 3, 4, 5, 6];
     const LIMITS = [4, 6, 9, 12, 16, 20, 24, 40];
@@ -342,15 +362,15 @@
             search: String(o.search || '').slice(0, 16),
             minVol1h: Math.max(0, num(o.minVol1h) || 0),
             minNatr: Math.max(0, num(o.minNatr) || 0),
-            favOnly: !!o.favOnly
+            favOnly: !!o.favOnly,
+            locked: !!o.locked                                           // 🔒 — простір не змінюється й не видаляється (як замок у Digash)
         };
     }
 
     function defaultSpaces() {
         return [
-            normalizeSpace({ name: 'Ріст', sort: 'gain24' }, 0),
-            normalizeSpace({ name: 'Обсяг', sort: 'vol1h', tf: '1m' }, 1),
-            normalizeSpace({ name: 'Волатильні', sort: 'natr', tf: '5m' }, 2)
+            normalizeSpace({ name: 'Топ росту', sort: 'gain24', tf: '5m' }, 0),
+            normalizeSpace({ name: 'Угоди', sort: 'trades', tf: '5m' }, 1)
         ];
     }
 
@@ -360,9 +380,10 @@
         const spaces = Array.isArray(o.spaces) && o.spaces.length ? o.spaces.slice(0, MAX_SPACES).map(normalizeSpace) : defaultSpaces();
         const active = Number.isInteger(o.active) && o.active >= 0 && o.active < spaces.length ? o.active : 0;
         const favs = Array.isArray(o.favs) ? [...new Set(o.favs.filter(x => typeof x === 'string' && /^[A-Z0-9]{2,20}$/.test(x)))].slice(0, 100) : [];
-        // heads — шапки карток завжди видно (інакше на компʼютері — при наведенні), sync — спільний хрестик на всіх графіках,
-        // alertsOnly — лише монети з серверних алертів, folded — панель над сіткою згорнута (з 17.12.2026, як у Digash)
-        return { spaces, active, favs, compact: !!o.compact, heads: !!o.heads, sync: !!o.sync, alertsOnly: !!o.alertsOnly, folded: !!o.folded };
+        // Як у Digash (з 20.12.2026): шапки карток видно завжди, ☰ їх ховає (hideHeads — тоді на компʼютері шапка при наведенні);
+        // спільний хрестик на всіх графіках увімкнено одразу (crossSync). Старі поля heads і sync (типово вимкнені) не читаємо,
+        // щоб усі отримали нові типові. alertsOnly — лише монети з серверних алертів, folded — панель над сіткою згорнута.
+        return { spaces, active, favs, compact: !!o.compact, hideHeads: !!o.hideHeads, crossSync: o.crossSync === undefined ? true : !!o.crossSync, alertsOnly: !!o.alertsOnly, folded: !!o.folded };
     }
 
     function addSpace(state, name) {
@@ -386,7 +407,7 @@
 
     const api = {
         SORTS, MAX_SORTS, RESORTS, FILTERS, MAX_FILTERS, FORMATIONS, EMAS, GRIDS, rankRows, keepOrder, passFilter, formationMarks, emaLine, vola24,
-        TFS, HTF, isHtf, klineUrl, parseKlines, mergeCandles, MAX_HISTORY, COLS, LIMITS, BARS, MAX_SPACES, MIN_BARS,
+        TFS, TF_LABELS, tfLabel, stats24, DAY_5M, HTF, isHtf, klineUrl, parseKlines, mergeCandles, MAX_HISTORY, COLS, LIMITS, BARS, MAX_SPACES, MIN_BARS,
         pickRows, candlesFor, layout, priceAtY, indexAtX, scaleRange, panRange, xAtTime, timeAtX, normalizeDrawings, MAX_DRAWINGS, clampView, zoomView, panView, sliceView, atOldest,
         normalizeSpace, normalizeState, defaultSpaces, addSpace, removeSpace, toggleFav
     };

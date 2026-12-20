@@ -35,8 +35,34 @@
                     <p class="text-[11px] text-slate-400 hdr-sub">Скринер графіків • Плотності • Алерти</p>
                 </div>
             </div>
-            <div class="flex items-center gap-2.5">
-            <div class="text-right">
+            <!-- телефон: назва відкритого розділу посередині шапки, як у Digash (shell.js) -->
+            <b id="hdrTitle" class="hdr-title">Скринер</b>
+            <!-- НАВІГАЦІЯ (компʼютер — у шапці поруч із лого, як у Digash): розділи в один рядок, що гортається (shell.js). «Бот» — окремо виділена кнопка; торгівля — у меню профілю. -->
+            <nav class="sc-nav hdr-nav" aria-label="Розділи">
+                <div class="sc-main">
+                    <button type="button" id="nav-charts" data-tab="charts" class="t-btn gold-btn">📊 Скринер</button>
+                    <button type="button" id="nav-bot" data-tab="bot" class="t-btn nav-bot" title="Боти стратегій на демо-рахунку">🤖 Бот</button>
+                    <button type="button" id="nav-cons" data-tab="cons" class="t-btn">🧩 Конструктор</button>
+                    <button type="button" id="nav-coins" data-tab="coins" class="t-btn">🪙 Монети</button>
+                    <button type="button" id="nav-dens" data-tab="dens" class="t-btn">🧱 Плотності</button>
+                    <button type="button" id="nav-alerts" data-tab="alerts" class="t-btn">🔔 Алерти</button>
+                    <button type="button" id="nav-listings" data-tab="listings" class="t-btn">🆕 Лістинги</button>
+                    <button type="button" id="nav-form" data-tab="form" class="t-btn">🎯 Формації</button>
+                    <div class="sc-more">
+                        <button type="button" id="navMore" class="t-btn" aria-haspopup="true" aria-expanded="false" aria-controls="navMoreMenu">Ще ▾</button>
+                        <div id="navMoreMenu" class="sc-more-menu panel" role="menu" hidden>
+                            <button type="button" id="nav-cmp" data-tab="cmp" role="menuitem">⚖️ Арбітраж</button>
+                            <button type="button" id="nav-psych" data-tab="psych" role="menuitem">🧠 Психологія</button>
+                            <button type="button" id="nav-sim" data-tab="sim" role="menuitem">⏪ Симулятор</button>
+                            <button type="button" id="nav-updates" data-tab="updates" role="menuitem">📣 Оновлення</button>
+                            <button type="button" id="nav-docs" data-tab="docs" role="menuitem">📖 Документація</button>
+                        </div>
+                    </div>
+                </div>
+            </nav>
+            <div class="flex items-center gap-2.5 hdr-right">
+            <button type="button" id="hdrSearch" class="hdr-search" title="Пошук монети за тикером" aria-label="Пошук монети">⌕</button>
+            <div class="text-right hdr-btc">
                 <div class="text-lg font-black text-white" id="topPrice" title="BTC/USDT">—</div>
                 <div class="text-[11px] font-bold text-slate-400" id="topChange"></div>
             </div>
@@ -76,29 +102,6 @@
         </div>
     </header>
 
-    <!-- НАВІГАЦІЯ: розділи в один рядок, що гортається (shell.js). «Бот» — окремо виділена кнопка; торгівля — у меню профілю. -->
-    <nav class="sc-nav mb-2.5" aria-label="Розділи">
-        <div class="sc-main">
-            <button type="button" id="nav-charts" data-tab="charts" class="t-btn gold-btn">📊 Скринер</button>
-            <button type="button" id="nav-bot" data-tab="bot" class="t-btn nav-bot" title="Боти стратегій на демо-рахунку">🤖 Бот</button>
-            <button type="button" id="nav-cons" data-tab="cons" class="t-btn">🧩 Конструктор</button>
-            <button type="button" id="nav-coins" data-tab="coins" class="t-btn">🪙 Монети</button>
-            <button type="button" id="nav-dens" data-tab="dens" class="t-btn">🧱 Плотності</button>
-            <button type="button" id="nav-alerts" data-tab="alerts" class="t-btn">🔔 Алерти</button>
-            <button type="button" id="nav-listings" data-tab="listings" class="t-btn">🆕 Лістинги</button>
-            <button type="button" id="nav-form" data-tab="form" class="t-btn">🎯 Формації</button>
-            <div class="sc-more">
-                <button type="button" id="navMore" class="t-btn" aria-haspopup="true" aria-expanded="false" aria-controls="navMoreMenu">Ще ▾</button>
-                <div id="navMoreMenu" class="sc-more-menu panel" role="menu" hidden>
-                    <button type="button" id="nav-cmp" data-tab="cmp" role="menuitem">⚖️ Арбітраж</button>
-                    <button type="button" id="nav-psych" data-tab="psych" role="menuitem">🧠 Психологія</button>
-                    <button type="button" id="nav-sim" data-tab="sim" role="menuitem">⏪ Симулятор</button>
-                    <button type="button" id="nav-updates" data-tab="updates" role="menuitem">📣 Оновлення</button>
-                    <button type="button" id="nav-docs" data-tab="docs" role="menuitem">📖 Документація</button>
-                </div>
-            </div>
-        </div>
-    </nav>
 
     <!-- ВКЛАДКА «МОНЕТИ»: великий графік монети й список монет з метриками (coins.js, coins-core.js) -->
     <section id="view-coins" class="tab-view panel p-3.5 hidden">
@@ -110,6 +113,21 @@
                 <div class="ch-group co-tfs" id="coTf" role="group" aria-label="Таймфрейм"></div>
                 <dl class="ch-stats co-stats" id="coStats"></dl>
                 <div id="coDraw" class="ch-group co-draw" role="toolbar" aria-label="Інструменти графіка"></div>
+                <!-- торговий помічник монети (assist.js): кнопка «🤖 Помічник» у панелі інструментів графіка -->
+                <div id="asPanel" class="as-panel" role="region" aria-labelledby="asTitle" hidden>
+                    <div class="as-head"><h3 id="asTitle">🤖 Помічник</h3><button type="button" id="asClose" class="pf-x" aria-label="Закрити помічника">✕</button></div>
+                    <div id="asSignal"></div>
+                    <div class="lv-filters as-set">
+                        <label>Депозит, USDT<input id="as_deposit" type="number" min="10" step="10" inputmode="decimal"></label>
+                        <label>Ризик на угоду, %<input id="as_riskPct" type="number" min="0.1" max="5" step="0.1" inputmode="decimal"></label>
+                        <label>Стоп, × NATR<input id="as_slNatr" type="number" min="0.5" max="5" step="0.1" inputmode="decimal"></label>
+                        <label>Тейк / стоп (R:R)<input id="as_rr" type="number" min="0.5" max="10" step="0.5" inputmode="decimal"></label>
+                        <label>Плече, ×<input id="as_lev" type="number" min="1" max="10" step="1" inputmode="numeric"></label>
+                    </div>
+                    <div id="asPlan"></div>
+                    <button type="button" id="asGo" class="lv-btn lv-on" disabled>Заповнити ордер у «Торгівлі»</button>
+                    <p class="lv-note">Помічник нічого не надсилає на біржу: кнопка лише заповнює форму у «Торгівлі» (Bybit Demo / Binance Testnet), ордер ви надсилаєте самі після входу, 2FA і підтвердження. Стоп і тейк ордер Scope на біржу не ставить — їх треба виставити вручну. Сигнал простий (рух 15 хв + сплеск обсягу) і не перевірений на історії.</p>
+                </div>
                 <div id="coInd" class="co-ind panel" role="group" aria-label="Індикатори графіка" hidden></div>
                 <div id="coCharts" class="co-charts"></div>
                 <div id="coOiWrap" class="co-oi">
@@ -133,13 +151,15 @@
     <section id="view-charts" class="tab-view panel p-3.5">
         <h2 class="sr-only">📊 Скринер графіків</h2>
         <!-- над сіткою, як у Digash: пошук за тикером і швидкі фільтри; на компʼютері ще шапки карток і спільний хрестик -->
+        <!-- компʼютер: простори ліворуч, таймфрейм і кнопки праворуч — один рядок, як у Digash; телефон: пошук угорі, простори аркушем -->
+        <div class="ch-row" id="chRow">
         <div class="ch-top" id="chTop" role="toolbar" aria-label="Пошук і фільтри сітки">
             <label class="ch-find"><span aria-hidden="true">⌕</span><input id="chSearch" type="search" placeholder="Пошук за тикером…" autocomplete="off" aria-label="Пошук за тикером"></label>
             <button type="button" id="chAlertsOnly" class="ch-ico" aria-pressed="false" title="Лише монети з ваших алертів">🔔</button>
             <button type="button" id="chFavOnly" class="ch-ico" aria-pressed="false" title="Лише обране">🔖</button>
             <button type="button" id="chResort" class="ch-ico" title="Оновити сортування монет">↻</button>
-            <button type="button" id="chHeads" class="ch-ico ch-desk" aria-pressed="false" title="Шапки карток завжди видно">☰</button>
-            <button type="button" id="chSync" class="ch-ico ch-desk" aria-pressed="false" title="Спільний хрестик на всіх графіках">⌖</button>
+            <button type="button" id="chHeads" class="ch-ico ch-desk" aria-pressed="false" title="Сховати шапки карток (зʼявляються при наведенні)">☰</button>
+            <button type="button" id="chSync" class="ch-ico ch-desk" aria-pressed="true" title="Спільний хрестик на всіх графіках">⌖</button>
             <button type="button" id="chFold" class="ch-ico ch-desk" aria-pressed="false" title="Сховати панель просторів">‹</button>
             <span id="chCount" class="lv-mu ch-count"></span>
         </div>
@@ -155,7 +175,7 @@
                 <button type="button" id="chEdit" class="lv-btn ch-tool" title="Майстер простору: сітка, формації, фільтри, сортування, графік, індикатори">✎ Налаштувати простір</button>
             </div>
         <details class="ch-more" id="chMore">
-            <summary>⚙ Фільтри і вигляд</summary>
+            <summary title="Фільтри і вигляд">⚙<span class="ch-more-txt"> Фільтри і вигляд</span></summary>
             <div class="lv-filters">
                 <label>Монет у сітці<select id="chLimit"></select></label>
                 <label>Свічок на картці<select id="chBars"></select></label>
@@ -170,24 +190,11 @@
             </div>
         </details>
         </div>
+        </div>
         <!-- телефон: плаваюча панель знизу — простір і таймфрейм -->
         <div id="chDock" class="ch-dock" role="toolbar" aria-label="Простір і таймфрейм">
             <button type="button" id="chSpaceBtn" class="ch-space-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="chPanel"><b id="chSpaceName"></b><small id="chSpaceSub" class="lv-mu"></small><span aria-hidden="true">⌃</span></button>
             <span class="ch-group" id="chDockTf" role="group" aria-label="Таймфрейм простору"></span>
-        </div>
-        <div id="asPanel" class="as-panel" role="region" aria-labelledby="asTitle" hidden>
-            <div class="as-head"><h3 id="asTitle">🤖 Помічник</h3><button type="button" id="asClose" class="pf-x" aria-label="Закрити помічника">✕</button></div>
-            <div id="asSignal"></div>
-            <div class="lv-filters as-set">
-                <label>Депозит, USDT<input id="as_deposit" type="number" min="10" step="10" inputmode="decimal"></label>
-                <label>Ризик на угоду, %<input id="as_riskPct" type="number" min="0.1" max="5" step="0.1" inputmode="decimal"></label>
-                <label>Стоп, × NATR<input id="as_slNatr" type="number" min="0.5" max="5" step="0.1" inputmode="decimal"></label>
-                <label>Тейк / стоп (R:R)<input id="as_rr" type="number" min="0.5" max="10" step="0.5" inputmode="decimal"></label>
-                <label>Плече, ×<input id="as_lev" type="number" min="1" max="10" step="1" inputmode="numeric"></label>
-            </div>
-            <div id="asPlan"></div>
-            <button type="button" id="asGo" class="lv-btn lv-on" disabled>Заповнити ордер у «Торгівлі»</button>
-            <p class="lv-note">Помічник нічого не надсилає на біржу: кнопка лише заповнює форму у «Торгівлі» (Bybit Demo / Binance Testnet), ордер ви надсилаєте самі після входу, 2FA і підтвердження. Стоп і тейк ордер Scope на біржу не ставить — їх треба виставити вручну. Сигнал простий (рух 15 хв + сплеск обсягу) і не перевірений на історії.</p>
         </div>
         <div id="chGrid" class="ch-grid"></div>
         <dialog id="chWiz" class="ch-wiz" aria-labelledby="wzTitle">
@@ -297,6 +304,7 @@
     <section id="view-updates" class="tab-view hidden panel p-3.5">
         <div class="lv-top"><h2>📣 Оновлення</h2></div>
         <ol class="up-list">
+            <li><time>20.12.2026</time><b>Скринер ще ближче до Digash.</b> Меню в шапці, панель над сіткою в один рядок, шапки карток видно одразу, спільний хрестик увімкнено, угоди й кореляція за добу, тикер копіюється, замок простору, помічник — у «Монетах».</li>
             <li><time>17.12.2026</time><b>Скринер як у Digash.</b> Панель знизу на телефоні, нижнє меню, шапки карток в один рядок, метрики на графіку, спільний хрестик, 12 тем.</li>
             <li><time>17.12.2026</time><b>Графік монети.</b> Лінії, тренд, алерт з графіка, масштаб шкали ціни, індикатори SMA, EMA, Боллінджер, VWAP, RSI, MACD, ATR.</li>
             <li><time>17.12.2026</time><b>Лише розділи Digash.</b> Старі дубльовані вкладки прибрано, торгівля й бот — у меню профілю.</li>
