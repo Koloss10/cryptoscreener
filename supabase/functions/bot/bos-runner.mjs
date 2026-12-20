@@ -238,18 +238,18 @@ export async function runBos(u, deps, ctx) {
             if (!(price > 0)) continue;
             const F = await ex.filt(sym);
             if (!F) continue;
-            const z = dcaEntrySize(SC, p, s, F, price, BOS_MAX_USD);
+            const z = dcaEntrySize(SC, p, s, F, price);
             if (z.skip) { small.push(`${sym}: ${z.skip}`); continue; }
             const plan = dcaNewPlan(SC, p, nowMin, z.first);
             await enter(sym, { ...plan, stop: price * (1 - plan.dir * plan.slPct / 100), target: price * (1 + plan.dir * plan.tpPct / 100) }, price,
-                { strategy: SC.DCA_ID, notional: z.first, label: 'Усереднення', budget: z.budget });
+                { strategy: SC.DCA_ID, notional: z.first, label: 'Усереднення', budget: z.budget, loss: z.loss, over: z.over });
             return true;
         }
         notes.push(small.length ? `«Усереднення» не входить — ${small.join('; ')}.` : '«Усереднення»: вільної пари немає або триває пауза після угоди.');
         return false;
     }
 
-    async function enter(sym, plan, price, { strategy, notional, label, budget }) {
+    async function enter(sym, plan, price, { strategy, notional, label, budget, loss, over }) {
         const lev = s.lev;
         const side = plan.dir > 0 ? 'long' : 'short', link = newLink(deps.rand);
         const id = await deps.insertTrade({ user_id: uid, exchange: 'bybit', symbol: sym, side, notional, lev, sl: plan.stop, tp: plan.target,
@@ -263,7 +263,7 @@ export async function runBos(u, deps, ctx) {
         }
         const t = { id, symbol: sym, link, qty: f.qty, plan };
         await deps.updateTrade(id, { status: 'open', entry: f.price || price, qty: f.qty, opened_at: new Date(nowMs).toISOString() });
-        log.push(`${sym}: «${label}» — вхід ${side === 'long' ? 'LONG' : 'SHORT'} на ${notional} USDT` + (budget ? ` (усього до ${Math.floor(budget)} USDT з докупівлями)` : ''));
+        log.push(`${sym}: «${label}» — вхід ${side === 'long' ? 'LONG' : 'SHORT'} на ${notional} USDT` + (budget ? ` (усього до ${Math.floor(budget)} USDT з докупівлями, найбільший збиток до ${Math.ceil(loss)} USDT${over ? ' — більше за ризик бота' : ''})` : ''));
         posBy.set(sym, { symbol: sym });
         if (plan.kind === 'dca') {
             const pos = (await ex.positions(sym)).find(x => x.symbol === sym && x.amt !== 0) || { symbol: sym, amt: plan.dir * f.qty, entry: f.price || price, sl: 0 };

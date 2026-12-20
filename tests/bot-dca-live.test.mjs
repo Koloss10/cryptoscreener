@@ -102,16 +102,16 @@ test('вхід: запис до ордера, перший ордер ринко
     assert.equal(w.calls.orders.length, 1, w.db.status);
     const t = w.db.trades[0], pr = SC.profile('dca', 'calm');
     assert.equal(t.strategy, 'dca'); assert.equal(t.status, 'open'); assert.equal(t.plan.kind, 'dca');
-    assert.equal(w.calls.orders[0].notional, 18.62); assert.equal(w.calls.orders[0].side, 'BUY');
+    assert.equal(w.calls.orders[0].notional, 23.27); assert.equal(w.calls.orders[0].side, 'BUY');
     assert.deepEqual(w.calls.stops.map(x => x.sl), [r2(100 * (1 - pr.sl / 100))]);
     const rungs = w.calls.limits.filter(x => !x.ro);
     assert.deepEqual(rungs.map(x => x.link), [1, 2, 3].map(k => t.link + 'd' + k));
     assert.deepEqual(rungs.map(x => x.px), [98, 95.4, 92.02]);
     assert.ok(rungs.every(x => x.side === 'BUY' && x.px > 88));
-    assert.equal(rungs[0].qty, Math.floor(18.62 * 1.2 / 98 * 1000) / 1000);
+    assert.equal(rungs[0].qty, Math.floor(23.27 * 1.2 / 98 * 1000) / 1000);
     const tp = w.calls.limits.filter(x => x.ro);
-    assert.deepEqual(tp.map(x => [x.side, x.px, x.qty, x.link]), [['SELL', 101.5, 0.186, t.link + 'p1']]);
-    assert.match(w.db.status, /«Усереднення» — вхід LONG на 18.62 USDT \(усього до 100 USDT/);
+    assert.deepEqual(tp.map(x => [x.side, x.px, x.qty, x.link]), [['SELL', 101.5, 0.232, t.link + 'p1']]);
+    assert.match(w.db.status, /«Усереднення» — вхід LONG на 23.27 USDT \(усього до 124 USDT з докупівлями, найбільший збиток до 10 USDT\)/);
     // наступний запуск нічого не повторює
     await runAll(w.deps);
     assert.equal(w.calls.limits.length, 4); assert.equal(w.calls.stops.length, 1); assert.equal(w.calls.orders.length, 1);
@@ -126,8 +126,8 @@ test('після докупівлі тейк переставляється на
     await runAll(w.deps);
     assert.deepEqual(w.calls.cancels, [t.link + 'p1']);
     const tp = w.calls.limits.filter(x => x.ro).at(-1);
-    const avg = (0.186 * 100 + 0.228 * 98) / (0.186 + 0.228);
-    assert.deepEqual([tp.link, tp.qty, tp.px], [t.link + 'p2', 0.414, r2(avg * 1.015)]);
+    const avg = (0.232 * 100 + 0.284 * 98) / (0.232 + 0.284);
+    assert.deepEqual([tp.link, tp.qty, tp.px], [t.link + 'p2', 0.516, r2(avg * 1.015)]);
     assert.equal(t.status, 'open');
 });
 
@@ -234,7 +234,7 @@ test('одна угода DCA за раз; профіль із замалим п
     // пара з великим мінімальним лотом пропускається, вхід — на наступній
     const w3 = world({ symbols: ['BIGUSDT', 'ZZZUSDT'] });
     const filt = w3.ex.filt;
-    w3.ex.filt = async s => (s === 'BIGUSDT' ? { step: 1, minQty: 1, minN: 5, tick: 0.01 } : filt(s));
+    w3.ex.filt = async s => (s === 'BIGUSDT' ? { step: 1, minQty: 10, minN: 5, tick: 0.01 } : filt(s));
     await runAll(w3.deps);
     assert.deepEqual(w3.calls.orders.map(o => o.symbol), ['ZZZUSDT'], w3.db.status);
     // поруч з іншою стратегією при «Угод одночасно» = 1 DCA не займає єдине місце
@@ -243,10 +243,36 @@ test('одна угода DCA за раз; профіль із замалим п
     await runAll(w4.deps);
     assert.equal(w4.calls.orders.length, 0);
     assert.match(w4.db.status, /«Усереднення» чекає/);
-    const w2 = world({ p: 'mid' });
-    await runAll(w2.deps);
-    assert.equal(w2.calls.orders.length, 0);
-    assert.match(w2.db.status, /«Усереднення» не входить — ZZZUSDT: сума першого ордера 3.69 USDT менша за мінімум біржі/);
+    const w5 = world({ symbols: ['BIGUSDT'] });
+    w5.ex.filt = w3.ex.filt;
+    await runAll(w5.deps);
+    assert.equal(w5.calls.orders.length, 0);
+    assert.match(w5.db.status, /BIGUSDT: для мінімуму біржі вся угода вийшла б 5\d{3} USDT — більше за стелю 1000 USDT/);
+});
+
+test('замалий за ризиком перший ордер піднімається до мінімуму біржі; уся угода — не більше 1000 $ і не більше депозиту', async () => {
+    // «Помірний»: за ризиком 1 % перший ордер 3.69 $ < мінімуму 5.1 $ → 5.1 $, уся угода 5.1 × 23.85 ≈ 121 $
+    const w = world({ p: 'mid' });
+    await runAll(w.deps);
+    assert.deepEqual(w.calls.orders.map(o => o.notional), [5.1], w.db.status);
+    const pr = SC.profile('dca', 'mid'), z = SC.dcaSize(pr, 1000, 1, Infinity), budget = 5.1 * z.sumV;
+    assert.match(w.db.status, new RegExp(`вхід LONG на 5.1 USDT \\(усього до ${Math.floor(budget)} USDT з докупівлями, найбільший збиток до ${Math.ceil(budget * z.lossFrac)} USDT — більше за ризик бота\\)`));
+    // «Агресивний»: 5.1 × 112.87 ≈ 576 $ — входить при депозиті 1000, не входить при депозиті 300
+    const wa = world({ p: 'agro' });
+    await runAll(wa.deps);
+    assert.deepEqual(wa.calls.orders.map(o => o.notional), [5.1], wa.db.status);
+    const wb = world({ p: 'agro' });
+    const lu = wb.deps.listUsers;
+    wb.deps.listUsers = async () => (await lu()).map(u => ({ ...u, settings: { ...u.settings, deposit: 300 } }));
+    await runAll(wb.deps);
+    assert.equal(wb.calls.orders.length, 0);
+    assert.match(wb.db.status, /«Усереднення» не входить — ZZZUSDT: для мінімуму біржі вся угода вийшла б 57\d USDT — більше за стелю 300 USDT/);
+});
+
+test('стеля DCA окрема: «Злам структури» й каталог лишаються до 100 $', () => {
+    assert.equal(SC.DCA_MAX_USD, 1000);
+    const src = fs.readFileSync(path.join(ROOT, 'supabase/functions/bot/bos-live.mjs'), 'utf8');
+    assert.match(src, /export const BOS_MAX_USD = 100;/);
 });
 
 test('функція bot: dca-live.mjs у переліку файлів, відкриті угоди читаються незалежно від віку, міграція дозволяє dca', () => {

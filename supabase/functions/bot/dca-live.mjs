@@ -20,12 +20,22 @@ export const rungLink = (link, k) => `${link}d${k}`;
 export const tpLink = (link, n) => `${link}p${n}`;
 const filledAll = f => !!f && /^filled$/i.test(String(f.status || ''));
 
-// Розмір угоди перед входом: { first, budget } або { skip: текст }
-export function dcaEntrySize(SC, prof, s, F, price, cap) {
-    const pr = SC.profile(SC.DCA_ID, prof), z = SC.dcaSize(pr, s.deposit, s.riskPct, cap);
+// Розмір угоди перед входом: { first, budget, loss, over } або { skip: текст }.
+// Бюджет — за ризиком бота (dcaSize); якщо перший ордер виходить меншим за мінімум біржі, він піднімається до мінімуму
+// (власник дозволив 20.12.2026), але вся угода — не більше стелі min(DCA_MAX_USD, депозит). loss — найгірший випадок
+// (усі докупівлі, потім стоп), $; over — збиток більший за ризик бота.
+export function dcaEntrySize(SC, prof, s, F, price) {
+    const pr = SC.profile(SC.DCA_ID, prof), cap = Math.min(SC.DCA_MAX_USD, s.deposit);
+    const z = SC.dcaSize(pr, s.deposit, s.riskPct, cap);
     const min = Math.max(F.minN || 0, (F.minQty || 0) * price) * DCA_MIN_PAD;
-    if (!(z.first >= min)) return { skip: `сума першого ордера ${z.first.toFixed(2)} USDT менша за мінімум біржі ${min.toFixed(2)} USDT (увесь бюджет угоди ${z.budget.toFixed(0)} USDT ділиться на ${z.rungs.length + 1} ордерів)` };
-    return { first: z.first, budget: z.budget, pr, z };
+    let first = z.first, budget = z.budget;
+    if (!(first >= min)) {
+        first = Math.ceil(min * 100) / 100;
+        budget = first * z.sumV;
+        if (!(budget <= cap)) return { skip: `для мінімуму біржі вся угода вийшла б ${Math.floor(budget)} USDT — більше за стелю ${Math.floor(cap)} USDT (перший ордер ${first.toFixed(2)} USDT, усього ${z.rungs.length + 1} ордерів)` };
+    }
+    const loss = budget * z.lossFrac;
+    return { first, budget, loss, over: loss > s.deposit * s.riskPct / 100 + 1e-9, pr, z };
 }
 
 // План угоди при записі в базу (до ордера): параметри профілю фіксуються в угоді

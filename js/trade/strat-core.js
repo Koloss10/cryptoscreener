@@ -68,6 +68,9 @@
 
     // DCA торгує окремим шляхом (без сигналу, драбина лімітних ордерів на біржі): settings.strat.dca = { p, live }
     const DCA_ID = 'dca';
+    // Стеля всієї угоди DCA разом із докупівлями, $ (і не більше депозиту бота). Власник дозволив 20.12.2026, щоб «Помірний»
+    // і «Агресивний» проходили мінімум біржі: тоді перший ордер піднімається до мінімуму, і збиток може бути більшим за ризик бота.
+    const DCA_MAX_USD = 1000;
     const SAVE_IDS = Object.freeze([...LIVE_IDS, DCA_ID]);
 
     const normProfile = p => (PROFS.includes(p) ? p : 'mid');
@@ -349,6 +352,7 @@
 
     // Угода DCA наживо: страхувальні ордери лише до стопу (як у runDca), бюджет усієї угоди — за ризиком бота:
     // найгірший випадок (добрано всі ордери, потім стоп) коштує не більше deposit × riskPct %, і не більше cap $.
+    // Сервер (dca-live.mjs, dcaEntrySize) може підняти бюджет до мінімуму біржі в межах DCA_MAX_USD — тоді збиток більший.
     // Повертає { rungs: [{ k, dev, v }], sumV, lossFrac, budget, first } (first — сума першого ордера, $).
     function dcaSize(pr, deposit, riskPct, cap) {
         const sl = pr.sl / 100, rungs = dcaLadder(pr).map((x, j) => ({ k: j + 1, dev: x.dev, v: x.v })).filter(x => !(pr.sl > 0) || x.dev < pr.sl);
@@ -374,7 +378,7 @@
     // Підсумки перевірки: як у «Зламі структури» (сума на угоду stake, депозит deposit)
     const summary = (trades, stake = 100, deposit = 1000) => core().stats(trades, stake, deposit);
 
-    const api = { LIST, LIVE_IDS, DCA_ID, SAVE_IDS, dcaSize, PROFILES, PROFS, STOP_CAP, normLive, liveList, mgOpt, normProfile, profile, canRun, run, scan, liveSignal, plan, summary, columns, dcaLadder, signals: SIG };
+    const api = { LIST, LIVE_IDS, DCA_ID, DCA_MAX_USD, SAVE_IDS, dcaSize, PROFILES, PROFS, STOP_CAP, normLive, liveList, mgOpt, normProfile, profile, canRun, run, scan, liveSignal, plan, summary, columns, dcaLadder, signals: SIG };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.StratCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
