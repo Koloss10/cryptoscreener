@@ -2,9 +2,9 @@
 // Викликається розкладом pg_cron раз на хвилину (міграція *_bot_schedule.sql) із секретом у заголовку x-bot-secret;
 // секрет лежить у Vault і перевіряється RPC bot_cron_ok. verify_jwt = false (розклад не має JWT користувача).
 // Уся логіка — у runner.mjs / core.mjs / market.mjs (тестуються без Deno); тут лише зʼєднання.
-// Розгортати ВСІ файли теки разом (14): index.ts, runner.mjs, core.mjs, market.mjs, exchanges.ts, sign.js, assist-core.js, metrics.js,
-// bos-runner.mjs, bos-live.mjs, dca-live.mjs (усереднення), bos-core.js, bos-config.js (стратегія «Злам структури»), strat-core.js (каталог стратегій;
-// три останні — копії з js/trade/, strat-core.js імпортується після bos-core.js).
+// Розгортати ВСІ файли теки разом (16): index.ts, runner.mjs, core.mjs, market.mjs, exchanges.ts, sign.js, assist-core.js, metrics.js,
+// bos-runner.mjs, bos-live.mjs, dca-live.mjs (усереднення), den-live.mjs (плотності), bos-core.js, bos-config.js (стратегія «Злам структури»),
+// strat-core.js (каталог стратегій; копії з js/trade/, strat-core.js імпортується після bos-core.js), density.js (копія з js/density/).
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { binance, bybit, closePosition, marketNotional } from "./exchanges.ts";
 import { runAll } from "./runner.mjs";
@@ -13,12 +13,14 @@ import "./metrics.js";
 import "./bos-core.js";
 import "./bos-config.js";
 import "./strat-core.js";
+import "./density.js";
 
 const A = (globalThis as any).AssistCore;
 const Metrics = (globalThis as any).Metrics;
 const B = (globalThis as any).BosCore;
 const BC = (globalThis as any).BosConfig;
 const SC = (globalThis as any).StratCore;
+const D = (globalThis as any).Density;
 const noSession = { persistSession: false, autoRefreshToken: false };
 const env = (name: string): string => { const v = Deno.env.get(name); if (!v) throw new Error(`missing env ${name}`); return v; };
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -37,7 +39,7 @@ Deno.serve(async (req: Request) => {
     return await r.json();
   };
   const result = await runAll({
-    A, Metrics, B, BC, SC, fetchJson, now: () => Date.now(),
+    A, Metrics, B, BC, SC, D, fetchJson, now: () => Date.now(),
     rand: (n: number) => crypto.getRandomValues(new Uint8Array(n)),
     listUsers: async () => must(await db.rpc("bot_due_users")) ?? [],
     openTrades: async (uid: string) => must(await db.from("bot_trades").select("*").eq("user_id", uid).in("status", ["opening", "open"]).order("id")) ?? [],
@@ -78,6 +80,9 @@ Deno.serve(async (req: Request) => {
     },
     closedSince: async (uid: string, since: string) => must(await db.from("bot_trades").select("pnl,closed_at").eq("user_id", uid).eq("status", "closed").gte("closed_at", since)) ?? [],
     pauseBot: async (uid: string, note: string) => { must(await db.rpc("bot_pause", { p_uid: uid, p_note: note })); },
+    // Пам'ять заявок для «Пробою плотності» (міграція 20261220210000_bot_density.sql): пише лише сервер, bot_save її не чіпає
+    loadWalls: async (uid: string) => ((must(await db.from("bot_settings").select("walls").eq("user_id", uid).limit(1)) as { walls: unknown }[])[0]?.walls ?? {}),
+    saveWalls: async (uid: string, walls: unknown) => { must(await db.from("bot_settings").update({ walls }).eq("user_id", uid)); },
   });
   return json(200, { ok: true, users: result.length });
 });

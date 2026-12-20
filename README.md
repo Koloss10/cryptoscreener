@@ -37,7 +37,7 @@ python3 -m http.server 8080   # потім відкрити http://localhost:808
 | `js/compare/` | вкладка «Арбітраж»: ціна й фандинг однієї монети на кількох біржах |
 | `js/alerts/` | `alert-rules.js` — правила алертів (та сама логіка на сервері), `server-alerts.js` — вкладка «Алерти» 24/7 і Telegram |
 | `js/listings/`, `js/psych/`, `js/cons/`, `js/sim/` | вкладки «Лістинги», «Психологія», «Конструктор», «Симулятор» |
-| `js/trade/` | торгівля (лише Demo/Testnet): `trade-core.js`, `trade.js` (вхід, 2FA, ключі у Vault, функція `exchange`), помічник `assist-core.js`/`assist.js`, серверний бот `bot.js`, стратегія «Злам структури» `bos-core.js` і її конструктор `bos-config.js`/`bot-bos.js` (`docs/BOS.md`), каталог стратегій `strat-core.js` (сигнали, профілі, перевірка на історії), `strat-catalog.js` (тексти), `bot-strat.js` (картки) |
+| `js/trade/` | торгівля (лише Demo/Testnet): `trade-core.js`, `trade.js` (вхід, 2FA, ключі у Vault, функція `exchange`), помічник `assist-core.js`/`assist.js`, серверний бот `bot.js`, стратегія «Злам структури» `bos-core.js` і її конструктор `bos-config.js`/`bot-bos.js` (`docs/BOS.md`), каталог стратегій `strat-core.js` (сигнали, профілі, перевірка на історії), `strat-catalog.js` (тексти), `bot-strat.js` (картки), `strat-stats.js` (підсумки угод кожної стратегії на Bybit Demo за 30 днів) |
 | `js/profile/` | меню профілю й теми |
 | `vendor/supabase.js` | supabase-js 2.45.4 (UMD), sha256 звірено з опублікованим jsDelivr |
 | `collector/*.mjs` | збирачі публічних даних OKX, Bitget, Gate, MEXC для GitHub Actions (`run.mjs` — запуск, `common.mjs` — спільне) |

@@ -12,7 +12,7 @@
 export const SYMBOLS_MAX = 10;
 export const DEFAULT_SYMBOLS = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'];
 export const EXCHANGES = ['bybit', 'binance'];
-const BOUNDS = { maxOpen: [1, 3], dailyLossPct: [0.5, 10], cooldownMin: [1, 240], maxHoldH: [1, 72], ddPausePct: [2, 50] };
+const BOUNDS = { maxOpen: [1, 10], dailyLossPct: [0.5, 10], cooldownMin: [1, 240], maxHoldH: [1, 72], ddPausePct: [2, 50] };
 const DEFAULTS = { maxOpen: 1, dailyLossPct: 3, cooldownMin: 15, maxHoldH: 24, ddPausePct: 10 };
 const SYM = /^[A-Z0-9]{2,20}USDT$/;
 
