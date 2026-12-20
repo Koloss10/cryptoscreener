@@ -820,10 +820,14 @@
             btn.title = ok ? `Скопійовано: ${sym}` : `Не вдалося скопіювати ${sym}`;
             clearTimeout(btn._t); btn._t = setTimeout(() => { btn.classList.remove('ch-copied'); btn.title = `Скопіювати тикер ${sym}`; }, 1500);
         };
+        // браузер може не відповісти на запит до буфера обміну (без дозволу) — тоді за 2 с кажемо, що не вдалося
+        let settled = false;
+        const finish = ok => { if (!settled) { settled = true; done(ok); } };
+        setTimeout(() => finish(false), 2000);
         try {
-            if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(sym).then(() => done(true), () => done(false)); return; }
+            if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(sym).then(() => finish(true), () => finish(false)); return; }
         } catch (e) { /* без буфера обміну */ }
-        done(false);
+        finish(false);
     }
 
     function rebuild() { shown = []; renderSpaces(); renderControls(); render(); }

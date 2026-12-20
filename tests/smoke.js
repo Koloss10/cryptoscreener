@@ -224,7 +224,8 @@ async function run(name, fn, browser) {
         // назва монети копіює тикер (як у Digash), ⤢ відкриває великий графік у «Монетах»
         await closeSpaces(page);
         await page.click('#chGrid .ch-card[data-sym="ETHUSDT"] [data-copy]');
-        assert.ok(['0', '1'].includes(await page.getAttribute('#chGrid .ch-card[data-sym="ETHUSDT"] [data-copy]', 'data-copied')));
+        // буфер обміну в headless-браузері може бути без дозволу: важливо, що натиск оброблено (скопійовано або «не вдалося»)
+        await page.waitForSelector('#chGrid .ch-card[data-sym="ETHUSDT"] [data-copy][data-copied]', { state: 'attached', timeout: 3000 });
         await page.click('#chGrid .ch-card[data-sym="ETHUSDT"] [data-coin]');
         assert.equal(await page.$eval('#view-coins', e => e.classList.contains('hidden')), false);
     }, browser);
