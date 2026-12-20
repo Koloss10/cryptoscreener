@@ -45,10 +45,11 @@
     // Головні числа профілю короткими фразами (для картки)
     function facts(id, pr) {
         if (!pr) return [];
-        if (id === 'denBounce') return [`заявка від ${usd(pr.minUsd)}, стоїть від ${pr.age} хв`, `вхід за ${nf(pr.off)} % до заявки`, `тейк ${nf(pr.tp)} NATR`, `стоп ${pr.ticks} ${pr.ticks > 1 ? 'тіки' : 'тік'} за заявкою`];
-        if (id === 'denBreak') return [`заявка від ${usd(pr.minUsd)}, стоїть від ${pr.age} хв`, `вхід, коли лишилось ${pr.left} %`, `тейк ${nf(pr.tp)} NATR, стоп ${nf(pr.sl)} NATR від входу`];
-        if (id === 'dca') return [`${pr.so} страхувальних, перший крок ${nf(pr.step)} %`, `обсяг ×${nf(pr.volX)} на кожен`, `тейк ${nf(pr.tp)} % від середньої`, pr.sl > 0 ? `стоп ${nf(pr.sl)} % від першого входу` : 'без стопу'];
         const f = [], part = pr.part ? ` закриває ${pr.part} %` : '';
+        const den = () => [`стоп ${nf(pr.sl, 2)} % за заявкою`, `тейк ${nf(pr.rr)} стопа`, `таймер ${mins(pr.tmr)}`, `пауза ${mins(pr.pause)}`];
+        if (id === 'denBounce') return [`заявка ≥ ×${pr.wallX} до сусідніх і ≥ 50 тис. $`, `вхід за ${nf(pr.dist)} % до заявки`, ...den(), 'заявка зникла — вихід'];
+        if (id === 'denBreak') return [`заявка ≥ ×${pr.wallX} до сусідніх і ≥ 50 тис. $`, `вхід, коли виконано ${pr.eat} %`, ...den()];
+        if (id === 'dca') return [`${pr.so} страхувальних, перший крок ${nf(pr.step)} %`, `обсяг ×${nf(pr.volX)} на кожен`, `тейк ${nf(pr.tp)} % від середньої`, pr.sl > 0 ? `стоп ${nf(pr.sl)} % від першого входу` : 'без стопу'];
         if (pr.touch > 1) f.push(`рівень з ${pr.touch} дотиків`);
         if (pr.zone !== undefined) f.push(`дотик у межах ${nf(pr.zone)} %`);
         if (pr.brk !== undefined) f.push(`пробій ≥ ${nf(pr.brk)} NATR`);

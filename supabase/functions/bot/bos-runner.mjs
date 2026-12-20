@@ -7,14 +7,18 @@
 //    не вдалося поставити — позицію закриваємо (без стопа не тримаємо). Тейки — лімітні reduceOnly один раз.
 // 2) Входи «Зламу структури»: лише bos.live === true, бот увімкнено, налаштування підтримуються наживо.
 // 3) Входи каталогу: лише live === true, бот увімкнено, монети — свої монети стратегії (не вибрано — пари бота), сума — за ризиком бота (≤ BOS_MAX_USD), пауза профілю.
-// 4) Усереднення (DCA, dca-live.mjs): вхід без сигналу, коли угоди DCA немає (одна угода DCA за раз), — після інших стратегій.
+// 3а) Плотності (den-live.mjs): той самий шлях, що й каталог, але сигнал — зі стакану Bybit (раз на запуск); «Відскок» виходить,
+//    коли заявка зникла; «Пробій» пам'ятає заявки між запусками (deps.loadWalls / saveWalls → bot_settings.walls).
+// 4) Усереднення (DCA, dca-live.mjs): вхід без сигналу на вільній монеті, — після інших стратегій; кілька угод на різних монетах,
+//    усі разом — не більше min(DCA_MAX_USD, депозит).
 // Разом щонайбільше один вхід за запуск, сигнал — на останній закритій свічці (пропущені запуски не наздоганяємо),
 // одна спроба на монету й свічку для кожної стратегії; угод одночасно (усіх стратегій) — не більше maxOpen бота.
 import { BOS_MAX_USD, BOS_HOLD_MIN, liveIssues, pickUniverse, toColumns, tradeCtx, seriesPausedUntil, entryFor,
     takeLegs, legLink, exitLink, manage, roundTick, REASON_UA } from './bos-live.mjs';
 import { bybitWindow, bybitTickers } from './market.mjs';
 import { newLink } from './core.mjs';
-import { manageDca, dcaEntrySize, dcaNewPlan } from './dca-live.mjs';
+import { manageDca, dcaEntrySize, dcaNewPlan, dcaBudgetOf } from './dca-live.mjs';
+import * as DN from './den-live.mjs';
 
 const MIN = 60e3;
 const DUP = 110072;   // Bybit: ордер з таким orderLinkId уже є
@@ -41,6 +45,12 @@ export async function runBos(u, deps, ctx) {
     const posBy = new Map(positions.map(p => [p.symbol, p]));
     const candles = new Map();
     let tickCache = null;
+    const books = new Map();
+    const bookOf = async sym => {
+        if (!books.has(sym)) books.set(sym, await DN.bybitBook(sym, deps.fetchJson, deps.D));
+        return books.get(sym);
+    };
+    let walls = null, wallsDirty = false, wallsBad = false;
     const win = async sym => {
         if (!candles.has(sym)) candles.set(sym, toColumns(await bybitWindow(sym, deps.fetchJson), nowMs));
         return candles.get(sym);
@@ -82,6 +92,11 @@ export async function runBos(u, deps, ctx) {
         const plan = t.plan || {};
         if (plan.kind === 'dca') return dcaOne(t, pos);
         if (!pos) return finish(t, 'exchange', 'позиції на біржі вже немає (стоп або тейки біржі)');
+        if (plan.strat === 'denBounce' && plan.wall && deps.D && await wallLeft(t, plan)) {
+            try { await deps.closePosition(ex, t.symbol, exitLink(t.link)); }
+            catch (e) { if (e && e.code !== DUP) throw e; }
+            return finish(t, 'wall', 'закрито: заявка, від якої входили, зникла');
+        }
         const meng = { opt: unpackOpt(plan.opt) };
         const holdMin = Math.min(BOS_HOLD_MIN, s.maxHoldH * 60);
         const res = nowMin - plan.t > holdMin ? { plan, done: true, reason: 'hold' } : manage(deps.B, await win(t.symbol), plan, meng, nowMin);
@@ -93,6 +108,27 @@ export async function runBos(u, deps, ctx) {
         const next = await protect(t, res.plan);
         await deps.updateTrade(t.id, { plan: next });
     }
+
+    // «Відскок від плотності»: чи зникла заявка, від якої входили (стакан не прочитано — перевіримо наступного запуску)
+    async function wallLeft(t, plan) {
+        try { return DN.wallGone(await bookOf(t.symbol), plan.wall); }
+        catch (e) { notes.push(`${t.symbol}: стакан не отримано (${short(e)}), заявку перевірю наступного запуску`); return false; }
+    }
+
+    // «Пробій плотності»: пам'ять заявок між запусками; не прочиталась — не перезаписуємо
+    async function wallMem() {
+        if (walls) return walls;
+        try { const w = deps.loadWalls ? await deps.loadWalls(uid) : null; walls = w && typeof w === 'object' && !Array.isArray(w) ? { ...w } : {}; }
+        catch (e) { walls = {}; wallsBad = true; notes.push(`«Пробій плотності»: пам'ять заявок не прочитано (${short(e)})`); }
+        return walls;
+    }
+    async function saveWalls() {
+        if (!wallsDirty || wallsBad || !deps.saveWalls) return;
+        const x = lives.find(q => q.id === 'denBreak'), keep = new Set(x ? SC_symsFor(x) : []);
+        const out = Object.fromEntries(Object.entries(walls).filter(([k, v]) => keep.has(k) && Array.isArray(v) && v.length));
+        try { await deps.saveWalls(uid, out); } catch (e) { notes.push(`«Пробій плотності»: пам'ять заявок не збережено (${short(e)})`); }
+    }
+    function SC_symsFor(x) { return deps.SC.symsFor(x, s.symbols); }
 
     // Стоп позиції на біржі = стоп моделі; тейки — лімітні reduceOnly (один раз). Повертає оновлений план.
     async function protect(t, plan) {
@@ -180,6 +216,9 @@ export async function runBos(u, deps, ctx) {
     // Стратегії каталогу: сигнал на останній закритій свічці своїх монет стратегії (не вибрано — пар бота);
     // SC.liveSignal — той самий, що й у перевірці на історії. Монета з відкритою угодою чи позицією зайнята для всіх стратегій.
     async function tryStrats() {
+        try { return await scanStrats(); } finally { await saveWalls(); }
+    }
+    async function scanStrats() {
         const SC = deps.SC, active = rows.filter(r => r.status === 'open' || r.status === 'opening');
         const busy = new Set([...posBy.keys(), ...active.map(r => r.symbol)]);
         const tick = await tickers();
@@ -199,7 +238,7 @@ export async function runBos(u, deps, ctx) {
             if (c.t.length < 200) continue;
             const lastT = c.t[c.t.length - 1];
             if (mine.some(r => r.plan && r.plan.sig === lastT)) continue;      // на цій свічці вже пробували
-            const L = SC.liveSignal(id, c, p);
+            const L = SC.BOOK_IDS && SC.BOOK_IDS.includes(id) ? await bookSignal(id, sym, c, pr) : SC.liveSignal(id, c, p);
             if (!L) continue;
             const price = +(tick.get(sym) || {}).lastPrice;
             const pl = SC.plan(0, L.sig, price, L.natr, pr);
@@ -208,12 +247,30 @@ export async function runBos(u, deps, ctx) {
             if (notional < 5) { notes.push(`${sym}: сигнал «${name}» пропущено — сума за ризиком менша за 5 USDT`); continue; }
             const opt = SC.mgOpt(pr);
             const plan = { v: 1, t: lastT + 1, sig: lastT, dir: pl.dir, entry: pl.entry, stop: pl.stop, target: pl.target, takes: pl.takes,
-                level: pl.level, cas: [], natr: pl.natr, u: pl.u, opt: packOpt(opt), shares: deps.B.openTrade(pl, opt).shares, strat: id, prof: p };
+                level: pl.level, cas: [], natr: pl.natr, u: pl.u, opt: packOpt(opt), shares: deps.B.openTrade(pl, opt).shares, strat: id, prof: p,
+                ...(L.sig.wall ? { wall: L.sig.wall } : {}) };
             await enter(sym, plan, price, { strategy: id, notional, label: name });
             return true;
         }
         notes.push(queue.length ? `Стратегії каталогу: сигналу немає (${lives.length} стратегій, ${checked} перевірок монет).` : 'Стратегії: усі вибрані монети зайняті.');
         return false;
+    }
+
+    // Сигнал плотностей зі стакану: { sig, natr } або null. NATR — зі свічок (для ведення угоди, як в інших стратегій)
+    async function bookSignal(id, sym, c, pr) {
+        if (!deps.D) return null;
+        let bk;
+        try { bk = await bookOf(sym); } catch (e) { notes.push(`${sym}: стакан не отримано (${short(e)})`); return null; }
+        const px = +((tickCache && tickCache.get(sym)) || {}).lastPrice;
+        if (!(px > 0)) return null;
+        let sg;
+        if (id === 'denBreak') {
+            const mem = await wallMem(), r = DN.breakStep(deps.D, bk, px, pr, mem[sym], nowMin);
+            mem[sym] = r.list; wallsDirty = true; sg = r.sig;
+        } else sg = DN.bounceSig(deps.D, bk, px, pr);
+        if (!sg) return null;
+        const ns = deps.B.natrSeries(c, 14, 5), natr = ns[ns.length - 1];
+        return natr > 0 ? { sig: sg, natr } : null;
     }
 
     function dcaEnv(t, pos) {
@@ -222,11 +279,12 @@ export async function runBos(u, deps, ctx) {
     }
     function dcaOne(t, pos) { return manageDca(t, dcaEnv(t, pos)); }
 
-    // Усереднення: вхід без сигналу на першій вільній зі своїх монет (не вибрано — пар бота) після паузи профілю; одна угода DCA за раз
+    // Усереднення: вхід без сигналу на першій вільній зі своїх монет (не вибрано — пар бота) після паузи профілю;
+    // кілька угод на різних монетах, бюджети всіх угод DCA разом — у межах спільної стелі (dcaEntrySize, used)
     async function tryDca() {
         const SC = deps.SC, { p } = dcaLive, pr = SC.profile(SC.DCA_ID, p);
         const active = rows.filter(r => r.status === 'open' || r.status === 'opening');
-        if (active.some(r => r.strategy === SC.DCA_ID)) return false;
+        const used = active.filter(r => r.strategy === SC.DCA_ID).reduce((a, r) => a + dcaBudgetOf(SC, r.plan), 0);
         // DCA входить без сигналу: коли торгують і інші стратегії, лишаємо їм хоча б одне місце
         if ((bosOn || lives.length) && active.length + 1 >= s.maxOpen) {
             notes.push(`«Усереднення» чекає: поруч з іншими стратегіями йому потрібне вільне місце понад одне («Угод одночасно» зараз ${s.maxOpen}).`);
@@ -243,10 +301,10 @@ export async function runBos(u, deps, ctx) {
             if (!(price > 0)) continue;
             const F = await ex.filt(sym);
             if (!F) continue;
-            const z = dcaEntrySize(SC, p, s, F, price);
+            const z = dcaEntrySize(SC, p, s, F, price, used);
             if (z.skip) { small.push(`${sym}: ${z.skip}`); continue; }
             const plan = dcaNewPlan(SC, p, nowMin, z.first);
-            await enter(sym, { ...plan, stop: plan.slPct > 0 ? price * (1 - plan.dir * plan.slPct / 100) : null, target: price * (1 + plan.dir * plan.tpPct / 100) }, price,
+            await enter(sym, { ...plan, budget: z.budget, stop: plan.slPct > 0 ? price * (1 - plan.dir * plan.slPct / 100) : null, target: price * (1 + plan.dir * plan.tpPct / 100) }, price,
                 { strategy: SC.DCA_ID, notional: z.first, label: 'Усереднення', budget: z.budget, loss: z.loss, over: z.over });
             return true;
         }

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { runAll } from '../supabase/functions/bot/runner.mjs';
+import * as DL from '../supabase/functions/bot/dca-live.mjs';
 const require = createRequire(import.meta.url);
 const A = require('../js/trade/assist-core.js');
 const Metrics = require('../js/shell/metrics.js');
@@ -235,10 +236,13 @@ test('стоп біржі зник (позицію відкрито заново
     assert.equal(t.status, 'closed'); assert.equal(t.reason, 'hold'); assert.equal(w.calls.closes.length, 1);
 });
 
-test('одна угода DCA за раз; профіль із замалим першим ордером не входить і пояснює чому', async () => {
-    const w = world({ symbols: ['ZZZUSDT', 'QQQUSDT'], sl: 12 });
+test('кілька угод DCA на різних монетах (у межах «Угод одночасно»), один вхід за запуск; профіль із замалим першим ордером не входить і пояснює чому', async () => {
+    const w = world({ symbols: ['ZZZUSDT', 'QQQUSDT', 'WWWUSDT'], sl: 12 });
+    await runAll(w.deps);
+    assert.equal(w.calls.orders.length, 1, 'один вхід за запуск');
     await runAll(w.deps); await runAll(w.deps);
-    assert.equal(w.calls.orders.length, 1);
+    assert.deepEqual(w.calls.orders.map(o => o.symbol), ['ZZZUSDT', 'QQQUSDT'], 'друга угода — на іншій монеті; третьої немає: «Угод одночасно» = 2');
+    assert.ok(w.db.trades.filter(t => t.strategy === 'dca').every(t => t.plan.budget > 0), 'бюджет угоди записано в план');
     // пара з великим мінімальним лотом пропускається, вхід — на наступній
     const w3 = world({ symbols: ['BIGUSDT', 'ZZZUSDT'], sl: 12 });
     const filt = w3.ex.filt;
@@ -285,7 +289,7 @@ test('стеля DCA окрема: «Злам структури» й катал
 
 test('функція bot: dca-live.mjs у переліку файлів, відкриті угоди читаються незалежно від віку, міграція дозволяє dca', () => {
     const ts = fs.readFileSync(path.join(ROOT, 'supabase/functions/bot/index.ts'), 'utf8');
-    assert.match(ts, /\(14\):.*\n.*dca-live\.mjs/);
+    assert.match(ts, /\(16\):.*\n.*dca-live\.mjs/);
     assert.match(ts, /\.in\("status", \["opening", "open"\]\)/);
     const sql = fs.readFileSync(path.join(ROOT, 'supabase/migrations/20261220090000_bot_dca.sql'), 'utf8');
     for (const id of ['bos', 'dca', ...SC.LIVE_IDS]) assert.ok(sql.includes(`'${id}'`), id);
@@ -313,4 +317,20 @@ test('без стопу (профілі за замовчуванням): сто
     w.later(2 * 3600e3 + 60e3);
     await runAll(w.deps);
     assert.equal(t.status, 'closed'); assert.equal(t.reason, 'hold');
+});
+
+test('стеля DCA спільна: усі угоди «Усереднення» разом — не більше 1000 $ і не більше депозиту', async () => {
+    // «Агресивний» без стопу: одна угода ≈ 583 $ (5,1 $ × 114,3); друга вже не вміщається в 1000 $
+    const w = world({ p: 'agro', symbols: ['ZZZUSDT', 'QQQUSDT'], maxOpen: 3 });
+    await runAll(w.deps); await runAll(w.deps);
+    assert.deepEqual(w.calls.orders.map(o => o.symbol), ['ZZZUSDT'], w.db.status);
+    assert.match(w.db.status, /QQQUSDT: усі угоди «Усереднення» разом вийшли б \d+ USDT — більше за стелю 1000 USDT \(уже зайнято 58\d USDT\)/);
+    // «Спокійний» без стопу (≈ 72 $ за угоду) — обидві вміщаються
+    const c = world({ p: 'calm', symbols: ['ZZZUSDT', 'QQQUSDT'], maxOpen: 3 });
+    await runAll(c.deps); await runAll(c.deps);
+    assert.deepEqual(c.calls.orders.map(o => o.symbol), ['ZZZUSDT', 'QQQUSDT']);
+    // стара угода без budget у плані рахується з first і кроків
+    const pr = SC.profile('dca', 'agro'), z = SC.dcaSize(pr, 1, 1, Infinity);
+    assert.equal(Math.round(DL.dcaBudgetOf(SC, { first: 5.1, steps: z.rungs })), Math.round(5.1 * z.sumV));
+    assert.equal(DL.dcaBudgetOf(SC, { first: 5.1, steps: z.rungs, budget: 77 }), 77);
 });

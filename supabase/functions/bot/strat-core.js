@@ -34,10 +34,11 @@
     const P = (calm, mid, agro) => Object.freeze({ calm: Object.freeze(calm), mid: Object.freeze(mid), agro: Object.freeze(agro) });
     const LV = { tf: 5, pause: 1.5, trail: 1.5, trailFrom: 1 };                  // спільне для рівнів і похилих
     const PROFILES = Object.freeze({
-        denBounce: P({ minUsd: 300000, age: 5, dist: 2, off: 0.1, tp: 1.5, ticks: 1 }, { minUsd: 100000, age: 5, dist: 2, off: 0.1, tp: 2, ticks: 1 },
-            { minUsd: 50000, age: 5, dist: 2, off: 0.1, tp: 3, ticks: 2 }),
-        denBreak: P({ minUsd: 300000, age: 5, dist: 2, left: 30, tp: 2, sl: 0.7 }, { minUsd: 100000, age: 5, dist: 2, left: 30, tp: 3, sl: 1 },
-            { minUsd: 50000, age: 5, dist: 2, left: 30, tp: 4, sl: 1.5 }),
+        // плотності: sl — % за рівнем заявки, rr — тейк у стопах; лише наживо (den-live.mjs), на історії не перевірити
+        denBounce: P({ wallX: 5, dist: 0.5, sl: 0.15, rr: 2, tmr: 120, pause: 60 }, { wallX: 4, dist: 0.8, sl: 0.2, rr: 1.5, tmr: 90, pause: 30 },
+            { wallX: 3, dist: 1.2, sl: 0.25, rr: 1.2, tmr: 60, pause: 15 }),
+        denBreak: P({ wallX: 5, eat: 70, sl: 0.3, rr: 2, tmr: 120, pause: 60 }, { wallX: 4, eat: 60, sl: 0.3, rr: 1.5, tmr: 90, pause: 30 },
+            { wallX: 3, eat: 50, sl: 0.4, rr: 1.2, tmr: 60, pause: 15 }),
         lvlBounce: P(
             { ...LV, touch: 3, zone: 0.1, pierce: 0.15, sl: 0.4, tp: 1.5, part: 50, minNatr: 0.3 },
             { ...LV, touch: 2, zone: 0.1, pierce: 0.15, sl: 0.5, tp: 2, part: 50, minNatr: 0.3 },
@@ -80,7 +81,9 @@
     // Стеля всієї угоди DCA разом із докупівлями, $ (і не більше депозиту бота). Власник дозволив 20.12.2026, щоб «Помірний»
     // і «Агресивний» проходили мінімум біржі: тоді перший ордер піднімається до мінімуму, і збиток може бути більшим за ризик бота.
     const DCA_MAX_USD = 1000;
-    const SAVE_IDS = Object.freeze([...LIVE_IDS, DCA_ID]);
+    // Стратегії від плотностей: торгують лише наживо за стаканом (сервер, den-live.mjs); перевірки на історії немає
+    const BOOK_IDS = Object.freeze(['denBounce', 'denBreak']);
+    const SAVE_IDS = Object.freeze([...LIVE_IDS, ...BOOK_IDS, DCA_ID]);
 
     const normProfile = p => (PROFS.includes(p) ? p : 'mid');
     const find = id => LIST.find(x => x.id === id) || null;
@@ -275,14 +278,15 @@
 
     // Сигнал + ціна входу → план угоди у формі BosCore (або null: стоп чи тейк уже позаду).
     // u — одиниця відстаней ведення угоди (трейлінг, хибний пробій): NATR у ціні, а в профілях з unit: 'pct' — 1 % ціни входу.
-    // Стоп: stopPct % від входу, slE NATR від входу або готова ціна stop; тейк: tpPct % або tp NATR від входу (сітка — рівно до нього).
+    // Стоп: stopPct % від входу, slE NATR від входу або готова ціна stop; тейк: tpPct % або tp NATR від входу, або rr стопів
+    // (плотності, den-live.mjs); сітка — рівно до тейка.
     function plan(i, sg, entry, natr, pr) {
         if (!(entry > 0)) return null;
         const d = sg.dir, un = natr / 100 * entry, u = pr.unit === 'pct' ? entry / 100 : un, cap = pr.cap || STOP_CAP;
         let stop = sg.stopPct ? entry * (1 - d * sg.stopPct / 100) : sg.slE !== undefined ? entry - d * sg.slE * un : sg.stop;
         if (!isFinite(stop) || (entry - stop) * d <= 0) return null;
         if (Math.abs(entry - stop) > cap / 100 * entry) stop = entry - d * cap / 100 * entry;
-        const target = sg.tpPct ? entry * (1 + d * sg.tpPct / 100) : entry + d * sg.tp * un;
+        const target = sg.tpPct ? entry * (1 + d * sg.tpPct / 100) : sg.tp !== undefined ? entry + d * sg.tp * un : entry + d * sg.rr * Math.abs(entry - stop);
         if (!isFinite(target) || (target - entry) * d <= 0) return null;
         const n = pr.grid || 1, takes = [];
         for (let q = 1; q <= n; q++) takes.push(entry + (target - entry) * q / n);
@@ -419,7 +423,7 @@
     // Підсумки перевірки: як у «Зламі структури» (сума на угоду stake, депозит deposit)
     const summary = (trades, stake = 100, deposit = 1000) => core().stats(trades, stake, deposit);
 
-    const api = { LIST, LIVE_IDS, DCA_ID, DCA_MAX_USD, SAVE_IDS, STRAT_SYMS_MAX, normSyms, symsFor, dcaSize, PROFILES, PROFS, STOP_CAP, normLive, liveList, mgOpt, normProfile, profile, canRun, run, scan, liveSignal, plan, summary, columns, dcaLadder, signals: SIG };
+    const api = { LIST, LIVE_IDS, BOOK_IDS, DCA_ID, DCA_MAX_USD, SAVE_IDS, STRAT_SYMS_MAX, normSyms, symsFor, dcaSize, PROFILES, PROFS, STOP_CAP, normLive, liveList, mgOpt, normProfile, profile, canRun, run, scan, liveSignal, plan, summary, columns, dcaLadder, signals: SIG };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.StratCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

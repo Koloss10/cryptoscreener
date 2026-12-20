@@ -21,19 +21,29 @@ export const rungLink = (link, k) => `${link}d${k}`;
 export const tpLink = (link, n) => `${link}p${n}`;
 const filledAll = f => !!f && /^filled$/i.test(String(f.status || ''));
 
+// Бюджет угоди DCA разом із докупівлями, $: записаний у плані або (старі угоди) перший ордер × сума обсягів
+export function dcaBudgetOf(SC, plan) {
+    if (plan && +plan.budget > 0) return +plan.budget;
+    return (+(plan && plan.first) || 0) * (1 + ((plan && plan.steps) || []).reduce((a, x) => a + (+x.v || 0), 0));
+}
+
 // Розмір угоди перед входом: { first, budget, loss, over } або { skip: текст }.
 // Бюджет — за ризиком бота (dcaSize); якщо перший ордер виходить меншим за мінімум біржі, він піднімається до мінімуму
-// (власник дозволив 20.12.2026), але вся угода — не більше стелі min(DCA_MAX_USD, депозит). loss — найгірший випадок
-// (усі докупівлі, потім стоп), $; over — збиток більший за ризик бота.
-export function dcaEntrySize(SC, prof, s, F, price) {
-    const pr = SC.profile(SC.DCA_ID, prof), cap = Math.min(SC.DCA_MAX_USD, s.deposit);
+// (власник дозволив 20.12.2026). Стеля спільна для ВСІХ угод «Усереднення»: разом не більше min(DCA_MAX_USD, депозит);
+// used — бюджети вже відкритих угод DCA. loss — найгірший випадок (усі докупівлі, потім стоп), $; over — більше за ризик бота.
+export function dcaEntrySize(SC, prof, s, F, price, used = 0) {
+    const pr = SC.profile(SC.DCA_ID, prof), total = Math.min(SC.DCA_MAX_USD, s.deposit), cap = total - used;
+    const busy = `уже зайнято ${Math.floor(used)} USDT`;
+    if (!(cap > 0)) return { skip: `усі угоди «Усереднення» разом уже займають стелю ${Math.floor(total)} USDT (${busy})` };
     const z = SC.dcaSize(pr, s.deposit, s.riskPct, cap);
     const min = Math.max(F.minN || 0, (F.minQty || 0) * price) * DCA_MIN_PAD;
     let first = z.first, budget = z.budget;
     if (!(first >= min)) {
         first = Math.ceil(min * 100) / 100;
         budget = first * z.sumV;
-        if (!(budget <= cap)) return { skip: `для мінімуму біржі вся угода вийшла б ${Math.floor(budget)} USDT — більше за стелю ${Math.floor(cap)} USDT (перший ордер ${first.toFixed(2)} USDT, усього ${z.rungs.length + 1} ордерів)` };
+        if (!(budget <= cap)) return { skip: used > 0
+            ? `усі угоди «Усереднення» разом вийшли б ${Math.floor(used + budget)} USDT — більше за стелю ${Math.floor(total)} USDT (${busy})`
+            : `для мінімуму біржі вся угода вийшла б ${Math.floor(budget)} USDT — більше за стелю ${Math.floor(cap)} USDT (перший ордер ${first.toFixed(2)} USDT, усього ${z.rungs.length + 1} ордерів)` };
     }
     const loss = budget * z.lossFrac;
     return { first, budget, loss, over: loss > s.deposit * s.riskPct / 100 + 1e-9, pr, z };
