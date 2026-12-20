@@ -80,7 +80,7 @@ test('вхід «Пробою рівня»: запис до ордера, сум
 
 test('без live, на Binance, з вимкненим ботом, з непідтримуваною стратегією — входу немає', async () => {
     for (const o of [{ strat: { lvlBreak: { p: 'agro', live: false } } }, { exchange: 'binance' }, { enabled: false },
-        { strat: { dca: { live: true }, denBreak: { live: true } } }, { strat: { lvlBreak: { p: 'agro', live: 'true' } } }]) {
+        { strat: { denBreak: { live: true } } }, { strat: { lvlBreak: { p: 'agro', live: 'true' } } }]) {
         const w = world(o);
         await runAll(w.deps);
         assert.equal(w.calls.orders.length, 0, JSON.stringify(o) + ' ' + w.db.status);

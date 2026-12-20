@@ -7,12 +7,14 @@
 //    не вдалося поставити — позицію закриваємо (без стопа не тримаємо). Тейки — лімітні reduceOnly один раз.
 // 2) Входи «Зламу структури»: лише bos.live === true, бот увімкнено, налаштування підтримуються наживо.
 // 3) Входи каталогу: лише live === true, бот увімкнено, монети — пари бота, сума — за ризиком бота (≤ BOS_MAX_USD), пауза профілю.
+// 4) Усереднення (DCA, dca-live.mjs): вхід без сигналу, коли угоди DCA немає (одна угода DCA за раз), — після інших стратегій.
 // Разом щонайбільше один вхід за запуск, сигнал — на останній закритій свічці (пропущені запуски не наздоганяємо),
 // одна спроба на монету й свічку для кожної стратегії; угод одночасно (усіх стратегій) — не більше maxOpen бота.
 import { BOS_MAX_USD, BOS_HOLD_MIN, liveIssues, pickUniverse, toColumns, tradeCtx, seriesPausedUntil, entryFor,
     takeLegs, legLink, exitLink, manage, roundTick, REASON_UA } from './bos-live.mjs';
 import { bybitWindow, bybitTickers } from './market.mjs';
 import { newLink } from './core.mjs';
+import { manageDca, dcaEntrySize, dcaNewPlan } from './dca-live.mjs';
 
 const MIN = 60e3;
 const DUP = 110072;   // Bybit: ордер з таким orderLinkId уже є
@@ -31,7 +33,9 @@ export async function runBos(u, deps, ctx) {
     const eng = raw ? BC.toEngine(raw) : null;
     const rows = await deps.stratTrades(uid, new Date(nowMs - 3 * 864e5).toISOString());
     const bosRows = rows.filter(r => r.strategy === 'bos');
-    const lives = deps.SC ? deps.SC.liveList(u.settings && u.settings.strat) : [];
+    const allLive = deps.SC ? deps.SC.liveList(u.settings && u.settings.strat) : [];
+    const lives = allLive.filter(x => x.id !== (deps.SC && deps.SC.DCA_ID));
+    const dcaLive = allLive.find(x => x.id === (deps.SC && deps.SC.DCA_ID)) || null;
     const posBy = new Map(positions.map(p => [p.symbol, p]));
     const candles = new Map();
     let tickCache = null;
@@ -43,14 +47,14 @@ export async function runBos(u, deps, ctx) {
     if (s.exchange !== 'bybit') {
         if (rows.some(r => r.status === 'open')) notes.push('«Злам структури»: угоди відкрито на Bybit Demo — поверніть біржу Bybit, щоб бот їх супроводжував.');
         if (eng && eng.live) notes.push('«Злам структури» не торгує: стратегія торгує лише на Bybit Demo.');
-        if (lives.length) notes.push('Стратегії каталогу не торгують: вони працюють лише на Bybit Demo.');
+        if (allLive.length) notes.push('Стратегії каталогу не торгують: вони працюють лише на Bybit Demo.');
         return;
     }
     for (const t of rows.filter(r => r.status === 'open')) {
         try { await manageOne(t); } catch (e) { log.push(`${t.symbol}: супровід не вдався (${short(e)}), повторю наступного запуску`); }
     }
     const bosOn = !!(eng && eng.live);
-    if (!bosOn && !lives.length) return;
+    if (!bosOn && !allLive.length) return;
     if (!s.enabled) { if (!ctx.paused) notes.push('Стратегії: бот вимкнено, нових угод немає.'); return; }
     if (activeCount() >= s.maxOpen) { notes.push(`Стратегії: відкрито ${activeCount()} з ${s.maxOpen} угод.`); return; }
     if (await lossHit()) { notes.push(`Денний ліміт збитку ${s.dailyLossPct}% досягнуто: нових угод до кінця доби немає.`); return; }
@@ -60,7 +64,8 @@ export async function runBos(u, deps, ctx) {
         if (issues.length) notes.push('«Злам структури» не торгує: ' + issues.join('; ') + '.');
         else entered = await tryEntry();
     }
-    if (!entered && lives.length) await tryStrats();
+    if (!entered && lives.length) entered = await tryStrats();
+    if (!entered && dcaLive) await tryDca();
 
     function activeCount() { return rows.filter(r => r.status === 'open' || r.status === 'opening').length; }
     async function lossHit() {
@@ -73,6 +78,7 @@ export async function runBos(u, deps, ctx) {
     async function manageOne(t) {
         const pos = posBy.get(t.symbol);
         const plan = t.plan || {};
+        if (plan.kind === 'dca') return dcaOne(t, pos);
         if (!pos) return finish(t, 'exchange', 'позиції на біржі вже немає (стоп або тейки біржі)');
         const meng = { opt: unpackOpt(plan.opt) };
         const holdMin = Math.min(BOS_HOLD_MIN, s.maxHoldH * 60);
@@ -205,7 +211,39 @@ export async function runBos(u, deps, ctx) {
         return false;
     }
 
-    async function enter(sym, plan, price, { strategy, notional, label }) {
+    function dcaEnv(t, pos) {
+        return { ex, deps, s, nowMs, log, pos, finish,
+            save: async plan => { t.plan = plan; await deps.updateTrade(t.id, { plan }); } };
+    }
+    function dcaOne(t, pos) { return manageDca(t, dcaEnv(t, pos)); }
+
+    // Усереднення: вхід без сигналу на першій вільній парі бота після паузи профілю; одна угода DCA за раз
+    async function tryDca() {
+        const SC = deps.SC, { p } = dcaLive, pr = SC.profile(SC.DCA_ID, p);
+        const active = rows.filter(r => r.status === 'open' || r.status === 'opening');
+        if (active.some(r => r.strategy === SC.DCA_ID)) return false;
+        const busy = new Set([...posBy.keys(), ...active.map(r => r.symbol)]);
+        const tick = await tickers();
+        for (const sym of s.symbols.filter(x => !busy.has(x))) {
+            const mine = rows.filter(r => r.symbol === sym && r.strategy === SC.DCA_ID);
+            const lastExit = Math.max(-Infinity, ...mine.map(r => Date.parse(r.closed_at || r.created_at)));
+            if (nowMs - lastExit < pr.pause * MIN) continue;
+            const price = +(tick.get(sym) || {}).lastPrice;
+            if (!(price > 0)) continue;
+            const F = await ex.filt(sym);
+            if (!F) continue;
+            const z = dcaEntrySize(SC, p, s, F, price, BOS_MAX_USD);
+            if (z.skip) { notes.push(`${sym}: «Усереднення» не входить — ${z.skip}.`); return false; }
+            const plan = dcaNewPlan(SC, p, nowMin, z.first);
+            await enter(sym, { ...plan, stop: price * (1 - plan.dir * plan.slPct / 100), target: price * (1 + plan.dir * plan.tpPct / 100) }, price,
+                { strategy: SC.DCA_ID, notional: z.first, label: 'Усереднення', budget: z.budget });
+            return true;
+        }
+        notes.push('«Усереднення»: вільної пари немає або триває пауза після угоди.');
+        return false;
+    }
+
+    async function enter(sym, plan, price, { strategy, notional, label, budget }) {
         const lev = s.lev;
         const side = plan.dir > 0 ? 'long' : 'short', link = newLink(deps.rand);
         const id = await deps.insertTrade({ user_id: uid, exchange: 'bybit', symbol: sym, side, notional, lev, sl: plan.stop, tp: plan.target,
@@ -219,8 +257,12 @@ export async function runBos(u, deps, ctx) {
         }
         const t = { id, symbol: sym, link, qty: f.qty, plan };
         await deps.updateTrade(id, { status: 'open', entry: f.price || price, qty: f.qty, opened_at: new Date(nowMs).toISOString() });
-        log.push(`${sym}: «${label}» — вхід ${side === 'long' ? 'LONG' : 'SHORT'} на ${notional} USDT`);
+        log.push(`${sym}: «${label}» — вхід ${side === 'long' ? 'LONG' : 'SHORT'} на ${notional} USDT` + (budget ? ` (усього до ${Math.floor(budget)} USDT з докупівлями)` : ''));
         posBy.set(sym, { symbol: sym });
+        if (plan.kind === 'dca') {
+            const pos = (await ex.positions(sym)).find(x => x.symbol === sym && x.amt !== 0) || { symbol: sym, amt: plan.dir * f.qty, entry: f.price || price, sl: 0 };
+            return dcaOne({ ...t, entry: f.price || price, opened_at: new Date(nowMs).toISOString() }, pos);
+        }
         const next = await protect({ ...t, created_at: new Date(nowMs).toISOString(), opened_at: new Date(nowMs).toISOString() }, plan);
         await deps.updateTrade(id, { plan: next });
     }

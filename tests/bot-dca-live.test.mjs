@@ -1,0 +1,229 @@
+// Тести «Усереднення» (DCA) на серверному боті (bos-runner.mjs + dca-live.mjs) з підробленими біржею й базою:
+// node --test tests/
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { runAll } from '../supabase/functions/bot/runner.mjs';
+const require = createRequire(import.meta.url);
+const A = require('../js/trade/assist-core.js');
+const Metrics = require('../js/shell/metrics.js');
+const B = require('../js/trade/bos-core.js');
+const BC = require('../js/trade/bos-config.js');
+const SC = require('../js/trade/strat-core.js');
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const T0 = Date.UTC(2026, 11, 20, 10, 0, 30);
+const r2 = v => Math.round(v * 100) / 100;
+
+function world({ p = 'calm', symbols = ['ZZZUSDT'], trades = [], maxOpen = 2, maxHoldH = 24 } = {}) {
+    const db = { trades: trades.map((t, i) => ({ id: i + 1, ...t })), status: null, nextId: 100, events: [] };
+    const calls = { orders: [], closes: [], stops: [], limits: [], cancels: [] };
+    const orders = new Map();
+    const fail = { cancel: new Set(), limit: null, stop: false };
+    let pos = [], now = T0;
+    const ex = {
+        positions: async () => pos.map(x => ({ ...x })),
+        byLink: async (s, link) => (orders.has(link) ? { ...orders.get(link), link } : null),
+        filt: async () => ({ step: 0.001, minQty: 0.001, minN: 5, tick: 0.01 }),
+        tradingStop: async (s, o) => {
+            calls.stops.push({ s, ...o });
+            if (fail.stop) { const e = new Error('stop rejected'); e.expose = true; throw e; }
+            pos = pos.map(x => (x.symbol === s ? { ...x, sl: o.sl } : x));
+        },
+        limit: async (s, side, qty, px, link, ro) => {
+            calls.limits.push({ s, side, qty, px, link, ro });
+            if (fail.limit === link) { fail.limit = null; throw new Error('network'); }
+            if (orders.has(link)) { const e = new Error('dup'); e.code = 110072; throw e; }
+            orders.set(link, { s, side, qty, price: px, ro, status: 'New' });
+            return { link };
+        },
+        cancel: async (s, link) => {
+            calls.cancels.push(link);
+            if (fail.cancel.has(link)) throw new Error('timeout');
+            const o = orders.get(link);
+            if (o && o.status === 'New') orders.set(link, { ...o, status: 'Cancelled' });
+        },
+        closedPnl: async () => [{ t: now + 1e9, pnl: 1.4, px: 101.5 }],
+    };
+    const deps = {
+        A, Metrics, B, BC, SC, now: () => now, rand: n => new Uint8Array(n).fill(171),
+        fetchJson: async url => {
+            if (url.includes('/kline')) return { retCode: 0, result: { list: [] } };
+            return { retCode: 0, result: { list: symbols.map(symbol => ({ symbol, lastPrice: '100', turnover24h: '9e8', lowPrice24h: '99', highPrice24h: '103', price24hPcnt: '0.01' })) } };
+        },
+        listUsers: async () => [{ user_id: 'u1', settings: { enabled: true, exchange: 'bybit', symbols, deposit: 1000, riskPct: 1, lev: 3, maxOpen, maxHoldH, strat: { dca: { p, live: true } } } }],
+        openTrades: async () => db.trades.filter(t => t.status === 'opening' || t.status === 'open').map(t => ({ ...t })),
+        stratTrades: async () => db.trades.filter(t => t.strategy).map(t => ({ ...t })),
+        closedToday: async () => [], lastOpenAt: async () => null,
+        secretsFor: async () => ({ key: 'k', secret: 's', status: 'active' }),
+        makeExchange: () => ex,
+        marketNotional: async (e, symbol, side, notional, lev, link) => {
+            calls.orders.push({ symbol, side, notional, lev, link });
+            const qty = Math.floor(notional / 100 * 1000 + 1e-9) / 1000;
+            pos = [...pos, { symbol, amt: qty, entry: 100, sl: 0 }];
+            return { qty, price: 100, status: 'Filled', link };
+        },
+        closePosition: async (e, symbol, link) => { calls.closes.push({ symbol, link }); pos = pos.filter(x => x.symbol !== symbol); return { price: 100 }; },
+        insertTrade: async row => { const id = db.nextId++; db.trades.push({ id, ...row, created_at: new Date(now).toISOString() }); return id; },
+        updateTrade: async (id, patch) => { Object.assign(db.trades.find(t => t.id === id), patch); },
+        setStatus: async (uid, note) => { db.status = note; },
+        addEvents: async (uid, list) => { db.events.push(...list); },
+        lockUser: async () => true, unlockUser: async () => {},
+    };
+    // виконати страхувальний ордер k: позиція більшає, середня — за біржею
+    const fillRung = (t, k) => {
+        const link = t.link + 'd' + k, o = orders.get(link);
+        orders.set(link, { ...o, status: 'Filled' });
+        pos = pos.map(x => (x.symbol === t.symbol ? { ...x, amt: +(x.amt + o.qty).toFixed(3), entry: (x.amt * x.entry + o.qty * o.price) / (x.amt + o.qty) } : x));
+    };
+    const fillTp = t => { orders.set(t.plan.tpLink, { ...orders.get(t.plan.tpLink), status: 'Filled' }); pos = pos.filter(x => x.symbol !== t.symbol); };
+    return { db, calls, deps, ex, orders, fail, fillRung, fillTp, setPos: f => { pos = f(pos); }, later: ms => { now += ms; } };
+}
+
+test('розмір угоди: найгірший випадок (усі докупівлі, потім стоп) не більший за ризик бота; ордери лише до стопу', () => {
+    for (const p of SC.PROFS) {
+        const pr = SC.profile('dca', p), z = SC.dcaSize(pr, 1000, 1, 100);
+        assert.ok(z.budget <= 100 + 1e-9);
+        assert.ok(z.rungs.every(r => r.dev < pr.sl), p);
+        // перевірка прямим розрахунком: перший ордер first, страхувальні first × v за своїми цінами, вихід за стопом
+        const e0 = 100, slPx = e0 * (1 - pr.sl / 100), first = z.budget / z.sumV;
+        const loss = first * (1 - slPx / e0) + z.rungs.reduce((a, r) => a + first * r.v * (1 - slPx / (e0 * (1 - r.dev / 100))), 0);
+        assert.ok(loss <= 1000 * 0.01 + 1e-9, `${p}: ${loss}`);
+    }
+    assert.deepEqual(SC.normLive({ dca: { p: 'calm', live: true } }), { dca: { p: 'calm', live: true } });
+    assert.ok(!SC.LIVE_IDS.includes('dca'), 'DCA не за сигналом: окремий шлях');
+});
+
+test('вхід: запис до ордера, перший ордер ринком, стоп від входу, драбина лімітами нижче, тейк reduceOnly від середньої', async () => {
+    const w = world();
+    await runAll(w.deps);
+    assert.equal(w.calls.orders.length, 1, w.db.status);
+    const t = w.db.trades[0], pr = SC.profile('dca', 'calm');
+    assert.equal(t.strategy, 'dca'); assert.equal(t.status, 'open'); assert.equal(t.plan.kind, 'dca');
+    assert.equal(w.calls.orders[0].notional, 18.62); assert.equal(w.calls.orders[0].side, 'BUY');
+    assert.deepEqual(w.calls.stops.map(x => x.sl), [r2(100 * (1 - pr.sl / 100))]);
+    const rungs = w.calls.limits.filter(x => !x.ro);
+    assert.deepEqual(rungs.map(x => x.link), [1, 2, 3].map(k => t.link + 'd' + k));
+    assert.deepEqual(rungs.map(x => x.px), [98, 95.4, 92.02]);
+    assert.ok(rungs.every(x => x.side === 'BUY' && x.px > 88));
+    assert.equal(rungs[0].qty, Math.floor(18.62 * 1.2 / 98 * 1000) / 1000);
+    const tp = w.calls.limits.filter(x => x.ro);
+    assert.deepEqual(tp.map(x => [x.side, x.px, x.qty, x.link]), [['SELL', 101.5, 0.186, t.link + 'p1']]);
+    assert.match(w.db.status, /«Усереднення» — вхід LONG на 18.62 USDT \(усього до 100 USDT/);
+    // наступний запуск нічого не повторює
+    await runAll(w.deps);
+    assert.equal(w.calls.limits.length, 4); assert.equal(w.calls.stops.length, 1); assert.equal(w.calls.orders.length, 1);
+});
+
+test('після докупівлі тейк переставляється на всю позицію від нової середньої (нове покоління ідентифікатора)', async () => {
+    const w = world();
+    await runAll(w.deps);
+    const t = w.db.trades[0];
+    w.fillRung(t, 1);
+    w.later(60e3);
+    await runAll(w.deps);
+    assert.deepEqual(w.calls.cancels, [t.link + 'p1']);
+    const tp = w.calls.limits.filter(x => x.ro).at(-1);
+    const avg = (0.186 * 100 + 0.228 * 98) / (0.186 + 0.228);
+    assert.deepEqual([tp.link, tp.qty, tp.px], [t.link + 'p2', 0.414, r2(avg * 1.015)]);
+    assert.equal(t.status, 'open');
+});
+
+test('тейк виконано: спершу знімаються всі ордери угоди, потім угода закрита з результатом біржі; далі пауза профілю', async () => {
+    const w = world();
+    await runAll(w.deps);
+    const t = w.db.trades[0];
+    w.fillTp(t);
+    w.later(60e3);
+    await runAll(w.deps);
+    assert.equal(t.status, 'closed', w.db.status); assert.equal(t.reason, 'tp'); assert.equal(t.pnl, 1.4);
+    for (const k of [1, 2, 3]) assert.ok(w.calls.cancels.includes(t.link + 'd' + k), 'знято d' + k);
+    assert.equal(w.calls.closes.length, 0);
+    await runAll(w.deps);
+    assert.equal(w.calls.orders.length, 1, 'пауза після угоди: нового входу одразу немає');
+    w.later(61 * 60e3);
+    await runAll(w.deps);
+    assert.equal(w.calls.orders.length, 2, w.db.status);
+});
+
+test('страхувальний ордер не знявся: угода лишається відкритою, доки його не знято (без «осиротілих» ордерів)', async () => {
+    const w = world();
+    await runAll(w.deps);
+    const t = w.db.trades[0];
+    w.fillTp(t);
+    w.fail.cancel.add(t.link + 'd3');
+    await runAll(w.deps);
+    assert.equal(t.status, 'open', 'не закрито, поки d3 висить');
+    assert.match(w.db.status, /не всі ордери знято/);
+    assert.equal(w.calls.orders.length, 1, 'нової угоди немає');
+    w.fail.cancel.clear();
+    await runAll(w.deps);
+    assert.equal(t.status, 'closed'); assert.equal(t.reason, 'tp');
+});
+
+test('тейк і докупівля в ту саму хвилину: угода завершується за тейком, ордери знято, залишок позиції закрито', async () => {
+    const w = world();
+    await runAll(w.deps);
+    const t = w.db.trades[0];
+    w.fillTp(t);
+    w.setPos(() => [{ symbol: 'ZZZUSDT', amt: 0.228, entry: 98, sl: 0 }]);   // після тейка виконався d1
+    await runAll(w.deps);
+    assert.equal(t.status, 'closed', w.db.status); assert.equal(t.reason, 'tp');
+    assert.deepEqual(w.calls.closes.map(x => x.link), [t.link + 'x']);
+    const iClose = w.calls.cancels.length;
+    assert.ok(iClose >= 3, 'спершу зняття ордерів');
+});
+
+test('стоп не поставився — ордери знято, позицію закрито', async () => {
+    const w = world();
+    w.fail.stop = true;
+    await runAll(w.deps);
+    const t = w.db.trades[0];
+    assert.equal(t.status, 'closed', w.db.status); assert.equal(t.reason, 'sl_fail');
+    assert.equal(w.calls.closes.length, 1);
+    assert.equal(w.calls.limits.length, 0, 'без стопа драбину не ставимо');
+});
+
+test('збій мережі на тейку: наступний запуск повторює той самий ідентифікатор', async () => {
+    const w = world();
+    w.fail.limit = 'cb' + 'ab'.repeat(10) + 'p1';
+    await runAll(w.deps);
+    const t = w.db.trades[0];
+    assert.equal(t.plan.tpWait, true);
+    await runAll(w.deps);
+    const tps = w.calls.limits.filter(x => x.ro).map(x => x.link);
+    assert.deepEqual(tps, [t.link + 'p1', t.link + 'p1']);
+    assert.equal(t.plan.tpWait, false);
+});
+
+test('стоп біржі зник (позицію відкрито заново) — ставиться знову; надто довга угода закривається', async () => {
+    const w = world({ maxHoldH: 2 });
+    await runAll(w.deps);
+    const t = w.db.trades[0];
+    w.setPos(ps => ps.map(x => ({ ...x, sl: 0 })));
+    await runAll(w.deps);
+    assert.equal(w.calls.stops.length, 2);
+    w.later(2 * 3600e3 + 60e3);
+    await runAll(w.deps);
+    assert.equal(t.status, 'closed'); assert.equal(t.reason, 'hold'); assert.equal(w.calls.closes.length, 1);
+});
+
+test('одна угода DCA за раз; профіль із замалим першим ордером не входить і пояснює чому', async () => {
+    const w = world({ symbols: ['ZZZUSDT', 'QQQUSDT'] });
+    await runAll(w.deps); await runAll(w.deps);
+    assert.equal(w.calls.orders.length, 1);
+    const w2 = world({ p: 'mid' });
+    await runAll(w2.deps);
+    assert.equal(w2.calls.orders.length, 0);
+    assert.match(w2.db.status, /«Усереднення» не входить — сума першого ордера 3.69 USDT менша за мінімум біржі/);
+});
+
+test('функція bot: dca-live.mjs у переліку файлів, відкриті угоди читаються незалежно від віку, міграція дозволяє dca', () => {
+    const ts = fs.readFileSync(path.join(ROOT, 'supabase/functions/bot/index.ts'), 'utf8');
+    assert.match(ts, /\(14\):.*\n.*dca-live\.mjs/);
+    assert.match(ts, /status\.in\.\(opening,open\)/);
+    const sql = fs.readFileSync(path.join(ROOT, 'supabase/migrations/20261220090000_bot_dca.sql'), 'utf8');
+    for (const id of ['bos', 'dca', ...SC.LIVE_IDS]) assert.ok(sql.includes(`'${id}'`), id);
+});

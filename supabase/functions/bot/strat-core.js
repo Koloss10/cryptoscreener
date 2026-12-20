@@ -63,8 +63,12 @@
     const FEES = { takerPct: 0.05, makerPct: 0.02, slipPct: 0.02 };
     const VOL_BASE = 60;         // хв — «звичайний» обсяг рахуємо за годину перед вікном
 
-    // Стратегії, якими сервер уміє торгувати наживо (сигнал на закритій свічці). DCA і стакан — ще ні.
+    // Стратегії, якими сервер торгує за сигналом на закритій свічці. DCA — окремо (DCA_ID), стакан — ні.
     const LIVE_IDS = Object.freeze(['lvlBounce', 'lvlBreak', 'trBounce', 'trBreak', 'impFade', 'impCont']);
+
+    // DCA торгує окремим шляхом (без сигналу, драбина лімітних ордерів на біржі): settings.strat.dca = { p, live }
+    const DCA_ID = 'dca';
+    const SAVE_IDS = Object.freeze([...LIVE_IDS, DCA_ID]);
 
     const normProfile = p => (PROFS.includes(p) ? p : 'mid');
     const find = id => LIST.find(x => x.id === id) || null;
@@ -74,7 +78,7 @@
     // Налаштування торгівлі каталогом із бази (settings.strat): { id: { p, live } }; невідоме відкидається, live — лише строго true
     function normLive(raw) {
         const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}, out = {};
-        for (const id of LIVE_IDS) {
+        for (const id of SAVE_IDS) {
             const x = o[id];
             if (x && typeof x === 'object') out[id] = { p: normProfile(x.p), live: x.live === true };
         }
@@ -343,6 +347,18 @@
         }
     }
 
+    // Угода DCA наживо: страхувальні ордери лише до стопу (як у runDca), бюджет усієї угоди — за ризиком бота:
+    // найгірший випадок (добрано всі ордери, потім стоп) коштує не більше deposit × riskPct %, і не більше cap $.
+    // Повертає { rungs: [{ k, dev, v }], sumV, lossFrac, budget, first } (first — сума першого ордера, $).
+    function dcaSize(pr, deposit, riskPct, cap) {
+        const sl = pr.sl / 100, rungs = dcaLadder(pr).map((x, j) => ({ k: j + 1, dev: x.dev, v: x.v })).filter(x => !(pr.sl > 0) || x.dev < pr.sl);
+        const sumV = 1 + rungs.reduce((a, x) => a + x.v, 0);
+        const loss = pr.sl > 0 ? sl + rungs.reduce((a, x) => a + x.v * (1 - (1 - sl) / (1 - x.dev / 100)), 0) : sumV;
+        const lossFrac = loss / sumV;
+        const budget = Math.min(cap, deposit * riskPct / 100 / lossFrac);
+        return { rungs, sumV, lossFrac, budget, first: Math.floor(budget / sumV * 100) / 100 };
+    }
+
     // Свічки Bybit v5 ([start, open, high, low, close, volume, turnover], будь-який порядок, кілька сторінок) → масиви для run:
     // t — хвилини Unix, v — обіг у $; свічка, що ще формується (start + 1 хв > now), і дублікати відкидаються
     function columns(list, now) {
@@ -358,7 +374,7 @@
     // Підсумки перевірки: як у «Зламі структури» (сума на угоду stake, депозит deposit)
     const summary = (trades, stake = 100, deposit = 1000) => core().stats(trades, stake, deposit);
 
-    const api = { LIST, LIVE_IDS, PROFILES, PROFS, STOP_CAP, normLive, liveList, mgOpt, normProfile, profile, canRun, run, scan, liveSignal, plan, summary, columns, dcaLadder, signals: SIG };
+    const api = { LIST, LIVE_IDS, DCA_ID, SAVE_IDS, dcaSize, PROFILES, PROFS, STOP_CAP, normLive, liveList, mgOpt, normProfile, profile, canRun, run, scan, liveSignal, plan, summary, columns, dcaLadder, signals: SIG };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.StratCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

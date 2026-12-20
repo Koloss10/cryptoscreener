@@ -1,7 +1,7 @@
 // Вкладка «Бот»: каталог стратегій (картки з профілями «Спокійний / Помірний / Агресивний» і перевіркою на історії).
 // Логіка — js/trade/strat-core.js, тексти — js/trade/strat-catalog.js. Перевірка: хвилинні свічки публічного Bybit
 // (до 5 сторінок по 1000 ≈ 3,5 доби) для однієї монети, усі три профілі одразу. Перемикач «Торгувати на Bybit Demo»
-// (стратегії S.LIVE_IDS) зберігає settings.strat = { id: { p, live } } через bot.js → bot_save (2FA); сервер торгує
+// (стратегії S.SAVE_IDS: за сигналом — S.LIVE_IDS, усереднення — S.DCA_ID) зберігає settings.strat = { id: { p, live } } через bot.js → bot_save (2FA); сервер торгує
 // лише live === true. Профіль стратегії, що торгує, теж зберігається на сервері; решта — лише в цьому браузері.
 (function () {
     'use strict';
@@ -24,7 +24,7 @@
     function badge(x) {
         if (x.needs === 'book') return '<span class="st-badge" data-k="book">Лише опис</span>';
         if (isLive(x.id)) return '<span class="st-badge" data-k="live">Торгує на Bybit Demo</span>';
-        return `<span class="st-badge" data-k="check">${S.LIVE_IDS.includes(x.id) ? 'Перевірка й торгівля' : 'Перевірка на історії'}</span>`;
+        return `<span class="st-badge" data-k="check">${S.SAVE_IDS.includes(x.id) ? 'Перевірка й торгівля' : 'Перевірка на історії'}</span>`;
     }
 
     function resHtml(id) {
@@ -51,9 +51,9 @@
         const facts = T.facts(x.id, S.profile(x.id, p)).map(f => `<li>${esc(f)}</li>`).join('');
         const act = x.needs === 'book'
             ? '<p class="st-note">Потрібна історія стакану, якої в Scope немає, тож ні перевірити на історії, ні торгувати цією стратегією поки не можна.</p>'
-            : `<button type="button" class="lv-btn" data-test>Перевірити на історії</button>` + (S.LIVE_IDS.includes(x.id)
+            : `<button type="button" class="lv-btn" data-test>Перевірити на історії</button>` + (S.SAVE_IDS.includes(x.id)
                 ? `<label class="st-live"><input type="checkbox" data-live${isLive(x.id) ? ' checked' : ''}> Торгувати на Bybit Demo</label>`
-                : '<p class="st-note">Торгівля на сервері — пізніше: драбина ордерів потребує окремого супроводу.</p>')
+                : '')
             + (msgs[x.id] ? `<p class="st-note" role="status">${esc(msgs[x.id])}</p>` : '');
         return `<article class="st-card" data-id="${x.id}" data-fam="${x.family}">
 <header><span class="st-fam"><span aria-hidden="true">${fam.icon}</span> ${esc(fam.title)}</span>${badge(x)}</header>
@@ -137,12 +137,20 @@ ${act}<div class="st-out">${resHtml(x.id)}</div></article>`;
             const el = e.target.closest('[data-live]'), card = el && el.closest('.st-card');
             if (!card) return;
             const id = card.dataset.id, on = el.checked, name = (S.LIST.find(x => x.id === id) || {}).name;
-            if (on && !confirm(`Увімкнути торгівлю стратегією «${name}» (профіль «${T.PROFILE_TXT[profOf(id)].title}»)? Бот сам відкриватиме й закриватиме угоди на Bybit Demo на парах із налаштувань бота, до 100 $ на угоду, сума — за вашим ризиком. Працює лише при увімкненому боті. Профілі не перевірені на довгій історії — це спостереження на демо-рахунку.`)) {
+            if (on && !confirm(confirmText(id, name))) {
                 el.checked = false; return;
             }
             save(id, { p: profOf(id), live: on }, on ? 'Збережено. Бот торгує цією стратегією на Bybit Demo (якщо бот увімкнено).' : 'Збережено. Бот цією стратегією більше не входить; відкриті угоди доведе до кінця.');
         });
         render();
+    }
+
+    const ASSIST = 'Поки торгує будь-яка стратегія, помічник бота власних нових угод не відкриває.';
+    function confirmText(id, name) {
+        const p = profOf(id), title = T.PROFILE_TXT[p].title;
+        if (id !== S.DCA_ID) return `Увімкнути торгівлю стратегією «${name}» (профіль «${title}»)? Бот сам відкриватиме й закриватиме угоди на Bybit Demo на парах із налаштувань бота, до 100 $ на угоду, сума — за вашим ризиком. Працює лише при увімкненому боті. ${ASSIST} Профілі не перевірені на довгій історії — це спостереження на демо-рахунку.`;
+        const pr = S.profile(id, p);
+        return `Увімкнути «${name}» (профіль «${title}»)? Сигналу тут немає: бот одразу купить на першій вільній парі з налаштувань бота на Bybit Demo і поставить докупівлі нижче. Уся угода разом із докупівлями — до 100 $ (за вашим ризиком), стоп на біржі на ${pr.sl} % нижче першої покупки. Одна така угода за раз. Якщо перший ордер виходить меншим за мінімум біржі, бот не входить і пише чому (так буває з профілями «Помірний» і «Агресивний»). ${ASSIST}`;
     }
 
     async function save(id, v, ok) {

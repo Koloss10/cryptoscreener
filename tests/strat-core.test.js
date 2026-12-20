@@ -175,8 +175,9 @@ test('тексти каталогу: усі стратегії описано, �
 
 test('торгівля каталогом: лише відомі стратегії зі свічками, live строго true, профіль за замовчуванням «Помірний»', () => {
     const raw = { lvlBreak: { p: 'agro', live: true }, impFade: { live: 'true' }, dca: { live: true }, denBreak: { live: true }, nope: { live: true }, trBreak: { p: 'x', live: true } };
-    assert.deepEqual(S.normLive(raw), { lvlBreak: { p: 'agro', live: true }, trBreak: { p: 'mid', live: true }, impFade: { p: 'mid', live: false } });
-    assert.deepEqual(S.liveList(raw).map(x => x.id).sort(), ['lvlBreak', 'trBreak']);
+    assert.deepEqual(S.normLive(raw), { lvlBreak: { p: 'agro', live: true }, trBreak: { p: 'mid', live: true }, impFade: { p: 'mid', live: false }, dca: { p: 'mid', live: true } });
+    assert.deepEqual(S.liveList(raw).map(x => x.id).sort(), ['dca', 'lvlBreak', 'trBreak']);
+    assert.deepEqual([...S.SAVE_IDS].sort(), [...S.LIVE_IDS, 'dca'].sort());
     for (const v of [null, [], 'x', 5]) assert.deepEqual(S.normLive(v), {});
     assert.deepEqual([...S.LIVE_IDS].sort(), S.LIST.filter(x => x.needs === 'candles' && x.id !== 'dca').map(x => x.id).sort());
 });

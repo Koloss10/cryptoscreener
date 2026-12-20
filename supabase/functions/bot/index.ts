@@ -2,8 +2,8 @@
 // Викликається розкладом pg_cron раз на хвилину (міграція *_bot_schedule.sql) із секретом у заголовку x-bot-secret;
 // секрет лежить у Vault і перевіряється RPC bot_cron_ok. verify_jwt = false (розклад не має JWT користувача).
 // Уся логіка — у runner.mjs / core.mjs / market.mjs (тестуються без Deno); тут лише зʼєднання.
-// Розгортати ВСІ файли теки разом (13): index.ts, runner.mjs, core.mjs, market.mjs, exchanges.ts, sign.js, assist-core.js, metrics.js,
-// bos-runner.mjs, bos-live.mjs, bos-core.js, bos-config.js (стратегія «Злам структури»), strat-core.js (каталог стратегій;
+// Розгортати ВСІ файли теки разом (14): index.ts, runner.mjs, core.mjs, market.mjs, exchanges.ts, sign.js, assist-core.js, metrics.js,
+// bos-runner.mjs, bos-live.mjs, dca-live.mjs (усереднення), bos-core.js, bos-config.js (стратегія «Злам структури»), strat-core.js (каталог стратегій;
 // три останні — копії з js/trade/, strat-core.js імпортується після bos-core.js).
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { binance, bybit, closePosition, marketNotional } from "./exchanges.ts";
@@ -46,7 +46,8 @@ Deno.serve(async (req: Request) => {
       return must(await db.from("bot_trades").select("pnl,closed_at").eq("user_id", uid).eq("status", "closed").gte("closed_at", d.toISOString())) ?? [];
     },
     // угоди стратегій («Злам структури» і каталог) за останні дні (усі статуси: пауза, серія стопів, одна спроба на свічку)
-    stratTrades: async (uid: string, since: string) => must(await db.from("bot_trades").select("*").eq("user_id", uid).not("strategy", "is", null).gte("created_at", since).order("id")) ?? [],
+    // і всі відкриті незалежно від віку (угода DCA може тривати довше за вікно)
+    stratTrades: async (uid: string, since: string) => must(await db.from("bot_trades").select("*").eq("user_id", uid).not("strategy", "is", null).or(`status.in.(opening,open),created_at.gte."${since}"`).order("id")) ?? [],
     lastOpenAt: async (uid: string) => {
       const r = must(await db.from("bot_trades").select("created_at").eq("user_id", uid).order("created_at", { ascending: false }).limit(1)) as { created_at: string }[];
       return r && r[0] ? Date.parse(r[0].created_at) : null;
