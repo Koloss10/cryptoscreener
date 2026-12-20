@@ -282,3 +282,12 @@ test('функція bot: dca-live.mjs у переліку файлів, від�
     const sql = fs.readFileSync(path.join(ROOT, 'supabase/migrations/20261220090000_bot_dca.sql'), 'utf8');
     for (const id of ['bos', 'dca', ...SC.LIVE_IDS]) assert.ok(sql.includes(`'${id}'`), id);
 });
+
+test('свої монети усереднення: входить на першій вільній з вибраних, а не з пар бота', async () => {
+    const w = world({ symbols: ['ZZZUSDT', 'QQQUSDT'] });
+    w.deps.listUsers = async () => [{ user_id: 'u1', settings: { enabled: true, exchange: 'bybit', symbols: ['ZZZUSDT'], deposit: 1000, riskPct: 1, lev: 3, maxOpen: 2,
+        strat: { dca: { p: 'calm', live: true, syms: ['QQQUSDT'] } } } }];
+    await runAll(w.deps);
+    assert.equal(w.calls.orders.length, 1, w.db.status);
+    assert.equal(w.calls.orders[0].symbol, 'QQQUSDT');
+});

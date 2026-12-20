@@ -1,8 +1,9 @@
 // Вкладка «Бот»: каталог стратегій (картки з профілями «Спокійний / Помірний / Агресивний» і перевіркою на історії).
 // Логіка — js/trade/strat-core.js, тексти — js/trade/strat-catalog.js. Перевірка: хвилинні свічки публічного Bybit
 // (до 5 сторінок по 1000 ≈ 3,5 доби) для однієї монети, усі три профілі одразу. Перемикач «Торгувати на Bybit Demo»
-// (стратегії S.SAVE_IDS: за сигналом — S.LIVE_IDS, усереднення — S.DCA_ID) зберігає settings.strat = { id: { p, live } } через bot.js → bot_save (2FA); сервер торгує
-// лише live === true. Профіль стратегії, що торгує, теж зберігається на сервері; решта — лише в цьому браузері.
+// (стратегії S.SAVE_IDS: за сигналом — S.LIVE_IDS, усереднення — S.DCA_ID) зберігає settings.strat = { id: { p, live, syms } } через bot.js → bot_save (2FA); сервер торгує
+// лише live === true. syms — свої монети стратегії (будь-які пари USDT Bybit, до S.STRAT_SYMS_MAX; не вибрано — пари бота).
+// Профіль і монети стратегії, що торгує, зберігаються на сервері одразу; решта — лише в цьому браузері, доки торгівлю не ввімкнуто.
 (function () {
     'use strict';
 
@@ -11,15 +12,22 @@
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
     const nf = (v, d = 1) => (+v).toLocaleString('uk-UA', { minimumFractionDigits: d, maximumFractionDigits: d });
     const sign = v => (v > 0 ? '+' : v < 0 ? '−' : '') + nf(Math.abs(v));
-    const HOST = 'https://api.bybit.com', PAGES = 5, PAGE = 1000, CACHE_MS = 5 * 60e3, STORE = 'stProf';
+    const HOST = 'https://api.bybit.com', PAGES = 5, PAGE = 1000, CACHE_MS = 5 * 60e3, STORE = 'stProf', SYMS_STORE = 'stSyms';
     const cache = new Map();
     const results = {};                    // id → { sym, res: { calm, mid, agro } } | { err } | { busy }
     let prof = {};
     try { prof = JSON.parse(localStorage.getItem(STORE) || '{}') || {}; } catch (e) { prof = {}; }
-    let saved = {};                        // що збережено на сервері: { id: { p, live } }
+    let coins = {};                        // id → [монети] у цьому браузері (для стратегії, що торгує, — як на сервері)
+    try { coins = JSON.parse(localStorage.getItem(SYMS_STORE) || '{}') || {}; } catch (e) { coins = {}; }
+    let allSyms = null, allLoading = null;  // усі пари USDT Bybit (для підказки й перевірки назви)
+    let saved = {};                        // що збережено на сервері: { id: { p, live, syms } }
     const msgs = {};
     const profOf = id => S.normProfile(saved[id] && saved[id].live ? saved[id].p : prof[id]);
     const isLive = id => !!(saved[id] && saved[id].live);
+    const coinsOf = id => S.normSyms(coins[id]) || [];
+    const base = x => x.replace(/USDT$/, '');
+    const coinsTxt = id => { const l = coinsOf(id); return l.length ? 'монетах ' + l.map(base).join(', ') : 'парах із налаштувань бота'; };
+    const entry = (id, live, p = profOf(id)) => { const l = coinsOf(id); return { p, live, ...(l.length ? { syms: l } : {}) }; };
 
     function badge(x) {
         if (x.needs === 'book') return '<span class="st-badge" data-k="book">Лише опис</span>';
@@ -52,7 +60,7 @@
         const act = x.needs === 'book'
             ? '<p class="st-note">Потрібна історія стакану, якої в Scope немає, тож ні перевірити на історії, ні торгувати цією стратегією поки не можна.</p>'
             : `<button type="button" class="lv-btn" data-test>Перевірити на історії</button>` + (S.SAVE_IDS.includes(x.id)
-                ? `<label class="st-live"><input type="checkbox" data-live${isLive(x.id) ? ' checked' : ''}> Торгувати на Bybit Demo</label>`
+                ? coinsHtml(x) + `<label class="st-live"><input type="checkbox" data-live${isLive(x.id) ? ' checked' : ''}> Торгувати на Bybit Demo</label>`
                 : '')
             + (msgs[x.id] ? `<p class="st-note" role="status">${esc(msgs[x.id])}</p>` : '');
         return `<article class="st-card" data-id="${x.id}" data-fam="${x.family}">
@@ -62,6 +70,52 @@
 <ul class="st-facts">${facts}</ul>
 <details class="st-how"><summary>Як працює</summary><ol>${t.how.map(h => `<li>${esc(h)}</li>`).join('')}</ol></details>
 ${act}<div class="st-out">${resHtml(x.id)}</div></article>`;
+    }
+
+    function coinsHtml(x) {
+        const l = coinsOf(x.id);
+        const chips = l.map(c => `<li><span>${esc(base(c))}</span><button type="button" data-rm="${esc(c)}" aria-label="Прибрати ${esc(base(c))}">×</button></li>`).join('');
+        return `<div class="st-coins"><span class="st-note">${l.length ? `Монети стратегії (${l.length} з ${S.STRAT_SYMS_MAX}):` : 'Монети: не вибрано — бот бере пари з налаштувань бота.'}</span>
+${l.length ? `<ul class="st-chips">${chips}</ul>` : ''}<span class="st-add"><input type="text" list="stAll" data-coin autocomplete="off" spellcheck="false" placeholder="Монета, напр. DOGE" aria-label="Додати монету для «${esc(x.name)}»"><button type="button" class="lv-btn" data-add>Додати</button></span></div>`;
+    }
+
+    // Усі пари USDT Bybit (публічний список, без ключів) — підказка в полі «Монета» і перевірка назви
+    function loadAll() {
+        if (allSyms || allLoading) return allLoading;
+        allLoading = (async () => {
+            const out = [];
+            let cursor = '';
+            for (let k = 0; k < 5; k++) {
+                const r = await fetch(`${HOST}/v5/market/instruments-info?category=linear&limit=1000${cursor ? '&cursor=' + encodeURIComponent(cursor) : ''}`, { signal: AbortSignal.timeout(15000) });
+                const j = r.ok ? await r.json() : null;
+                if (!j || j.retCode !== 0) throw new Error('список монет недоступний');
+                for (const x of (j.result && j.result.list) || []) if (x.quoteCoin === 'USDT' && x.status === 'Trading' && /^[A-Z0-9]{2,20}USDT$/.test(x.symbol)) out.push(x.symbol);
+                cursor = j.result && j.result.nextPageCursor;
+                if (!cursor) break;
+            }
+            allSyms = new Set(out);
+            const dl = $('stAll');
+            if (dl) dl.innerHTML = [...allSyms].sort().map(x => `<option value="${esc(base(x))}"></option>`).join('');
+        })().catch(() => { allLoading = null; });
+        return allLoading;
+    }
+
+    function setCoins(id, list, text) {
+        coins = { ...coins, [id]: list };
+        try { localStorage.setItem(SYMS_STORE, JSON.stringify(coins)); } catch (err) { /* лише зручність цього браузера */ }
+        if (isLive(id)) save(id, entry(id, true), text + ' Бот торгує на них.');
+        else { msgs[id] = text + ' Збережуться на сервері, коли ввімкнете «Торгувати на Bybit Demo».'; render(); }
+    }
+
+    function addCoin(id) {
+        const inp = document.querySelector(`.st-card[data-id="${id}"] [data-coin]`), c = sym(inp && inp.value), l = coinsOf(id);
+        if (!c) { msgs[id] = 'Вкажіть монету, наприклад DOGE.'; render(); return; }
+        if (allSyms && !allSyms.has(c)) { msgs[id] = `${base(c)}: такої пари USDT на Bybit немає.`; render(); return; }
+        if (l.includes(c)) { msgs[id] = `${base(c)} уже вибрано.`; render(); return; }
+        if (l.length >= S.STRAT_SYMS_MAX) { msgs[id] = `Не більше ${S.STRAT_SYMS_MAX} монет на стратегію.`; render(); return; }
+        setCoins(id, [...l, c], `Додано ${base(c)}.`);
+        const again = document.querySelector(`.st-card[data-id="${id}"] [data-coin]`);
+        if (again) again.focus();
     }
 
     function render() {
@@ -128,11 +182,18 @@ ${act}<div class="st-out">${resHtml(x.id)}</div></article>`;
             if (b.dataset.prof) {
                 prof = { ...prof, [id]: b.dataset.prof };
                 try { localStorage.setItem(STORE, JSON.stringify(prof)); } catch (err) { /* лише зручність цього браузера */ }
-                if (isLive(id)) save(id, { p: b.dataset.prof, live: true }, 'Профіль збережено: бот торгує з ним.');
+                if (isLive(id)) save(id, entry(id, true, b.dataset.prof), 'Профіль збережено: бот торгує з ним.');
                 render(); return;
             }
             if (b.dataset.test !== undefined) test(id);
+            if (b.dataset.add !== undefined) addCoin(id);
+            if (b.dataset.rm) setCoins(id, coinsOf(id).filter(c => c !== b.dataset.rm), `Прибрано ${base(b.dataset.rm)}.`);
         });
+        box.addEventListener('keydown', e => {
+            const el = e.target.closest('[data-coin]'), card = el && el.closest('.st-card');
+            if (card && e.key === 'Enter') { e.preventDefault(); addCoin(card.dataset.id); }
+        });
+        document.addEventListener('focusin', e => { if (e.target.closest && e.target.closest('[data-coin], #stSym')) loadAll(); });
         box.addEventListener('change', e => {
             const el = e.target.closest('[data-live]'), card = el && el.closest('.st-card');
             if (!card) return;
@@ -140,7 +201,7 @@ ${act}<div class="st-out">${resHtml(x.id)}</div></article>`;
             if (on && !confirm(confirmText(id, name))) {
                 el.checked = false; return;
             }
-            save(id, { p: profOf(id), live: on }, on ? 'Збережено. Бот торгує цією стратегією на Bybit Demo (якщо бот увімкнено).' : 'Збережено. Бот цією стратегією більше не входить; відкриті угоди доведе до кінця.');
+            save(id, entry(id, on), on ? 'Збережено. Бот торгує цією стратегією на Bybit Demo (якщо бот увімкнено).' : 'Збережено. Бот цією стратегією більше не входить; відкриті угоди доведе до кінця.');
         });
         render();
     }
@@ -148,9 +209,9 @@ ${act}<div class="st-out">${resHtml(x.id)}</div></article>`;
     const ASSIST = 'Поки торгує будь-яка стратегія, помічник бота власних нових угод не відкриває.';
     function confirmText(id, name) {
         const p = profOf(id), title = T.PROFILE_TXT[p].title;
-        if (id !== S.DCA_ID) return `Увімкнути торгівлю стратегією «${name}» (профіль «${title}»)? Бот сам відкриватиме й закриватиме угоди на Bybit Demo на парах із налаштувань бота, до 100 $ на угоду, сума — за вашим ризиком. Працює лише при увімкненому боті. ${ASSIST} Профілі не перевірені на довгій історії — це спостереження на демо-рахунку.`;
+        if (id !== S.DCA_ID) return `Увімкнути торгівлю стратегією «${name}» (профіль «${title}»)? Бот сам відкриватиме й закриватиме угоди на Bybit Demo на ${coinsTxt(id)}, до 100 $ на угоду, на одній монеті — не більше однієї угоди, сума — за вашим ризиком. Працює лише при увімкненому боті. ${ASSIST} Профілі не перевірені на довгій історії — це спостереження на демо-рахунку.`;
         const pr = S.profile(id, p), worst = Math.ceil(S.DCA_MAX_USD * S.dcaSize(pr, 1, 1, Infinity).lossFrac);
-        return `Увімкнути «${name}» (профіль «${title}»)? Сигналу тут немає: бот одразу купить на першій вільній парі з налаштувань бота на Bybit Demo і поставить докупівлі нижче. Сума угоди — за вашим ризиком; якщо перший ордер виходить меншим за мінімум біржі, бот збільшує його до мінімуму, але вся угода разом із докупівлями — не більше ${S.DCA_MAX_USD} $ і не більше депозиту з налаштувань бота. Тоді збиток може бути більшим за ваш ризик: у найгіршому випадку (купив усі докупівлі, потім стоп) — до ${worst} $. Стоп на біржі на ${pr.sl} % нижче першої покупки. Одна така угода за раз; поруч з іншими стратегіями — лише коли «Угод одночасно» більше за 1. Угода, довша за «Макс. час угоди» бота, закривається ринком (можливо, у мінусі). Якщо цієї стелі замало для мінімуму біржі на парі, бот її пропускає і пише чому. ${ASSIST}`;
+        return `Увімкнути «${name}» (профіль «${title}»)? Сигналу тут немає: бот одразу купить на першій вільній з ${coinsOf(id).length ? 'вибраних монет (' + coinsOf(id).map(base).join(', ') + ')' : 'пар із налаштувань бота'} на Bybit Demo і поставить докупівлі нижче. Сума угоди — за вашим ризиком; якщо перший ордер виходить меншим за мінімум біржі, бот збільшує його до мінімуму, але вся угода разом із докупівлями — не більше ${S.DCA_MAX_USD} $ і не більше депозиту з налаштувань бота. Тоді збиток може бути більшим за ваш ризик: у найгіршому випадку (купив усі докупівлі, потім стоп) — до ${worst} $. Стоп на біржі на ${pr.sl} % нижче першої покупки. Одна така угода за раз; поруч з іншими стратегіями — лише коли «Угод одночасно» більше за 1. Угода, довша за «Макс. час угоди» бота, закривається ринком (можливо, у мінусі). Якщо цієї стелі замало для мінімуму біржі на парі, бот її пропускає і пише чому. ${ASSIST}`;
     }
 
     async function save(id, v, ok) {
@@ -163,7 +224,11 @@ ${act}<div class="st-out">${resHtml(x.id)}</div></article>`;
     }
 
     // bot.js викликає після читання налаштувань із бази
-    window.botStratFill = raw => { saved = S.normLive(raw); render(); };
+    window.botStratFill = raw => {
+        saved = S.normLive(raw);
+        for (const [id, x] of Object.entries(saved)) if (x.live || x.syms) coins = { ...coins, [id]: x.syms || [] };   // сервер головний
+        render();
+    };
 
     window.addEventListener('DOMContentLoaded', () => { if ($('stGrid') && S && T) bind(); });
 })();

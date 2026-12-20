@@ -27,7 +27,7 @@ function bybitList(last) {
     return out.reverse();
 }
 
-function world({ strat = { lvlBreak: { p: 'agro', live: true } }, enabled = true, exchange = 'bybit', at = SIG, trades = [], maxOpen = 1, bos = undefined, last = '102.8' } = {}) {
+function world({ strat = { lvlBreak: { p: 'agro', live: true } }, enabled = true, exchange = 'bybit', at = SIG, trades = [], maxOpen = 1, bos = undefined, last = '102.8', symbols = ['ZZZUSDT'] } = {}) {
     const db = { trades: trades.map((t, i) => ({ id: i + 1, ...t })), status: null, nextId: 100, events: [] };
     const calls = { orders: [], closes: [], stops: [], limits: [], cancels: [] };
     let pos = [];
@@ -46,7 +46,7 @@ function world({ strat = { lvlBreak: { p: 'agro', live: true } }, enabled = true
             if (url.includes('/kline')) return { retCode: 0, result: { list: url.includes('end=') || !url.includes('ZZZUSDT') ? [] : bybitList(at) } };
             return { retCode: 0, result: { list: [{ symbol: 'ZZZUSDT', lastPrice: last, turnover24h: '9e8', lowPrice24h: '99', highPrice24h: '103', price24hPcnt: '0.01' }] } };
         },
-        listUsers: async () => [{ user_id: 'u1', settings: { enabled, exchange, symbols: ['ZZZUSDT'], deposit: 1000, riskPct: 1, lev: 3, maxOpen, strat, ...(bos ? { bos } : {}) } }],
+        listUsers: async () => [{ user_id: 'u1', settings: { enabled, exchange, symbols, deposit: 1000, riskPct: 1, lev: 3, maxOpen, strat, ...(bos ? { bos } : {}) } }],
         openTrades: async () => db.trades.filter(t => t.status === 'opening' || t.status === 'open').map(t => ({ ...t })),
         stratTrades: async () => db.trades.filter(t => t.strategy).map(t => ({ ...t })),
         closedToday: async () => [], lastOpenAt: async () => null,
@@ -156,4 +156,36 @@ test('функція bot: копія strat-core.js побайтно однако
     assert.match(ts, /\.not\("strategy", "is", null\)/);
     const sql = fs.readFileSync(path.join(ROOT, 'supabase/migrations/20261219190000_bot_strat.sql'), 'utf8');
     for (const id of ['bos', ...SC.LIVE_IDS]) assert.ok(sql.includes(`'${id}'`), id);
+});
+
+test('монети стратегії: свої монети замість пар бота; не вибрано — пари бота', async () => {
+    const own = world({ symbols: ['BTCUSDT'], strat: { lvlBreak: { p: 'agro', live: true, syms: ['ZZZUSDT'] } } });
+    await runAll(own.deps);
+    assert.equal(own.calls.orders.length, 1, own.db.status);
+    assert.equal(own.calls.orders[0].symbol, 'ZZZUSDT');
+    const other = world({ symbols: ['ZZZUSDT'], strat: { lvlBreak: { p: 'agro', live: true, syms: ['BTCUSDT'] } } });
+    await runAll(other.deps);
+    assert.equal(other.calls.orders.length, 0, 'ZZZ не вибрано для стратегії — по ній не входить');
+    const dflt = world({ symbols: ['ZZZUSDT'], strat: { lvlBreak: { p: 'agro', live: true } } });
+    await runAll(dflt.deps);
+    assert.equal(dflt.calls.orders.length, 1);
+});
+
+test('монета з відкритою угодою іншої стратегії зайнята: друга угода на ту саму монету не відкривається', async () => {
+    const w = world({ maxOpen: 3, strat: { lvlBreak: { p: 'agro', live: true, syms: ['ZZZUSDT'] } },
+        trades: [{ symbol: 'ZZZUSDT', side: 'long', status: 'open', strategy: 'dca', notional: 20, qty: 0.2, entry: 102, link: 'cb' + 'a'.repeat(20),
+            plan: { v: 1, kind: 'dca' }, created_at: new Date(nowAt(SIG) - 60e3).toISOString(), opened_at: new Date(nowAt(SIG) - 60e3).toISOString() }] });
+    await runAll(w.deps);
+    assert.equal(w.calls.orders.length, 0, w.db.status);
+});
+
+test('багато монет: пошук сигналів зупиняється на межі часу запуску й пише про це', async () => {
+    const w = world({ strat: { lvlBreak: { p: 'agro', live: true, syms: ['AAAUSDT', 'BBBUSDT', 'ZZZUSDT'] } } });
+    let t = nowAt(SIG);
+    w.deps.now = () => t;
+    const fj = w.deps.fetchJson;
+    w.deps.fetchJson = async url => { if (url.includes('/kline')) t += 50e3; return fj(url); };
+    await runAll(w.deps);
+    assert.equal(w.calls.orders.length, 0);
+    assert.match(w.db.status, /перевірено 1 монет, решта — наступного разу/);
 });

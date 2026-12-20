@@ -78,16 +78,28 @@
     const profile = (id, p) => (PROFILES[id] ? PROFILES[id][normProfile(p)] : null);
     const canRun = id => !!find(id) && find(id).needs === 'candles';
 
-    // Налаштування торгівлі каталогом із бази (settings.strat): { id: { p, live } }; невідоме відкидається, live — лише строго true
+    // Свої монети стратегії (будь-які пари USDT біржі, до STRAT_SYMS_MAX): null — немає, тоді торгує на парах бота
+    const STRAT_SYMS_MAX = 20;
+    const SYM_RE = /^[A-Z0-9]{2,20}USDT$/;
+    function normSyms(v) {
+        if (!Array.isArray(v)) return null;
+        const out = [...new Set(v.filter(x => typeof x === 'string').map(x => x.trim().toUpperCase()).filter(x => SYM_RE.test(x)))].slice(0, STRAT_SYMS_MAX);
+        return out.length ? out : null;
+    }
+    const symsFor = (x, botSyms) => (x && x.syms && x.syms.length ? x.syms : botSyms);
+
+    // Налаштування торгівлі каталогом із бази (settings.strat): { id: { p, live, syms? } }; невідоме відкидається, live — лише строго true
     function normLive(raw) {
         const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}, out = {};
         for (const id of SAVE_IDS) {
             const x = o[id];
-            if (x && typeof x === 'object') out[id] = { p: normProfile(x.p), live: x.live === true };
+            if (!x || typeof x !== 'object') continue;
+            const syms = normSyms(x.syms);
+            out[id] = { p: normProfile(x.p), live: x.live === true, ...(syms ? { syms } : {}) };
         }
         return out;
     }
-    const liveList = raw => Object.entries(normLive(raw)).filter(([, x]) => x.live).map(([id, x]) => ({ id, p: x.p }));
+    const liveList = raw => Object.entries(normLive(raw)).filter(([, x]) => x.live).map(([id, x]) => ({ id, p: x.p, syms: x.syms || null }));
 
     // Параметри ведення угоди для BosCore.tradeStep: усе, чого профіль не вмикає, вимкнено
     function mgOpt(pr) {
@@ -378,7 +390,7 @@
     // Підсумки перевірки: як у «Зламі структури» (сума на угоду stake, депозит deposit)
     const summary = (trades, stake = 100, deposit = 1000) => core().stats(trades, stake, deposit);
 
-    const api = { LIST, LIVE_IDS, DCA_ID, DCA_MAX_USD, SAVE_IDS, dcaSize, PROFILES, PROFS, STOP_CAP, normLive, liveList, mgOpt, normProfile, profile, canRun, run, scan, liveSignal, plan, summary, columns, dcaLadder, signals: SIG };
+    const api = { LIST, LIVE_IDS, DCA_ID, DCA_MAX_USD, SAVE_IDS, STRAT_SYMS_MAX, normSyms, symsFor, dcaSize, PROFILES, PROFS, STOP_CAP, normLive, liveList, mgOpt, normProfile, profile, canRun, run, scan, liveSignal, plan, summary, columns, dcaLadder, signals: SIG };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.StratCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

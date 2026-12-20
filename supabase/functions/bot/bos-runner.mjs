@@ -18,6 +18,8 @@ import { manageDca, dcaEntrySize, dcaNewPlan } from './dca-live.mjs';
 
 const MIN = 60e3;
 const DUP = 110072;   // Bybit: ордер з таким orderLinkId уже є
+// Скільки часу запуск шукає сигнали на монетах стратегій (свічки — 2 запити на монету); решта монет — наступного запуску
+export const SCAN_MS = 45e3;
 const short = e => (e && e.message ? String(e.message).slice(0, 160) : 'error');
 // Параметри ведення угоди зберігаються в угоді (зміна налаштувань не змінює вже відкриту угоду); Infinity → 'Inf' для JSON
 const MG_KEYS = ['fakeNatr', 'fakeMin', 'timerMin', 'trailNatr', 'trailFrom', 'trailAfterTp', 'beAfter', 'beOff', 'beMove', 'stepStop',
@@ -175,16 +177,20 @@ export async function runBos(u, deps, ctx) {
         return tickCache;
     }
 
-    // Стратегії каталогу: сигнал на останній закритій свічці пар бота (SC.liveSignal — той самий, що й у перевірці на історії)
+    // Стратегії каталогу: сигнал на останній закритій свічці своїх монет стратегії (не вибрано — пар бота);
+    // SC.liveSignal — той самий, що й у перевірці на історії. Монета з відкритою угодою чи позицією зайнята для всіх стратегій.
     async function tryStrats() {
         const SC = deps.SC, active = rows.filter(r => r.status === 'open' || r.status === 'opening');
         const busy = new Set([...posBy.keys(), ...active.map(r => r.symbol)]);
-        const syms = s.symbols.filter(x => !busy.has(x));
-        if (!syms.length) { notes.push('Стратегії: усі пари бота зайняті.'); return false; }
         const tick = await tickers();
-        for (const { id, p } of lives) {
-            const pr = SC.profile(id, p), name = SC.LIST.find(x => x.id === id).name;
+        let checked = 0, free = 0;
+        for (const x of lives) {
+            const { id, p } = x, pr = SC.profile(id, p), name = SC.LIST.find(q => q.id === id).name;
+            const syms = SC.symsFor(x, s.symbols).filter(q => !busy.has(q));
+            free += syms.length;
             for (const sym of syms) {
+                if (deps.now() - nowMs > SCAN_MS) { notes.push(`Стратегії: за цей запуск перевірено ${checked} монет, решта — наступного разу.`); return false; }
+                checked++;
                 const mine = rows.filter(r => r.symbol === sym && r.strategy === id);
                 const lastExit = Math.max(-Infinity, ...mine.filter(r => r.closed_at).map(r => Date.parse(r.closed_at)));
                 if (nowMs - lastExit < pr.pause * MIN) continue;                    // пауза профілю після угоди
@@ -207,7 +213,7 @@ export async function runBos(u, deps, ctx) {
                 return true;
             }
         }
-        notes.push(`Стратегії каталогу: сигналу немає (${lives.length} × ${syms.length} пар).`);
+        notes.push(free ? `Стратегії каталогу: сигналу немає (${lives.length} стратегій, ${checked} перевірок монет).` : 'Стратегії: усі вибрані монети зайняті.');
         return false;
     }
 
@@ -217,7 +223,7 @@ export async function runBos(u, deps, ctx) {
     }
     function dcaOne(t, pos) { return manageDca(t, dcaEnv(t, pos)); }
 
-    // Усереднення: вхід без сигналу на першій вільній парі бота після паузи профілю; одна угода DCA за раз
+    // Усереднення: вхід без сигналу на першій вільній зі своїх монет (не вибрано — пар бота) після паузи профілю; одна угода DCA за раз
     async function tryDca() {
         const SC = deps.SC, { p } = dcaLive, pr = SC.profile(SC.DCA_ID, p);
         const active = rows.filter(r => r.status === 'open' || r.status === 'opening');
@@ -230,7 +236,7 @@ export async function runBos(u, deps, ctx) {
         const busy = new Set([...posBy.keys(), ...active.map(r => r.symbol)]);
         const tick = await tickers();
         const small = [];
-        for (const sym of s.symbols.filter(x => !busy.has(x))) {
+        for (const sym of SC.symsFor(dcaLive, s.symbols).filter(x => !busy.has(x))) {
             const mine = rows.filter(r => r.symbol === sym && r.strategy === SC.DCA_ID);
             const lastExit = Math.max(-Infinity, ...mine.map(r => Date.parse(r.closed_at || r.created_at)));
             if (nowMs - lastExit < pr.pause * MIN) continue;

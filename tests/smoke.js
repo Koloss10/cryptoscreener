@@ -1059,6 +1059,56 @@ async function run(name, fn, browser) {
         assert.deepEqual(saved.at(-1).p_settings.strat.lvlBreak, { p: 'agro', live: true });
     }, browser);
 
+    await run('bot tab: each strategy has its own coins from the whole Bybit list — chips, check, saved with the strategy', async page => {
+        await tradeSetup(page);
+        const saved = await botRoutes(page, {
+            row: { enabled: true, settings: { exchange: 'bybit', symbols: ['ETHUSDT'], deposit: 1000, strat: { trBreak: { p: 'mid', live: true, syms: ['SOLUSDT'] } } }, last_run_at: null, last_note: null },
+        });
+        const info = [];
+        await page.route('**/api.bybit.com/v5/market/instruments-info**', route => {
+            const cur = new URL(route.request().url()).searchParams.get('cursor');
+            info.push(cur);
+            const list = cur ? [{ symbol: 'PEPEUSDT', quoteCoin: 'USDT', status: 'Trading' }]
+                : [{ symbol: 'DOGEUSDT', quoteCoin: 'USDT', status: 'Trading' }, { symbol: 'SOLUSDT', quoteCoin: 'USDT', status: 'Trading' },
+                    { symbol: 'OLDUSDT', quoteCoin: 'USDT', status: 'Closed' }, { symbol: 'BTCUSDC', quoteCoin: 'USDC', status: 'Trading' }];
+            return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
+                body: JSON.stringify({ retCode: 0, result: { list, nextPageCursor: cur ? '' : 'p2' } }) });
+        });
+        page.on('dialog', d => d.accept());
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForFunction(() => !document.getElementById('boMain').hidden && document.querySelector('#stGrid [data-id="trBreak"] .st-chips'));
+        // збережені монети стратегії, що торгує, — з сервера
+        assert.deepEqual(await page.$$eval('#stGrid [data-id="trBreak"] .st-chips span', els => els.map(e => e.textContent)), ['SOL']);
+        assert.match(await page.textContent('#stGrid [data-id="lvlBreak"] .st-coins'), /не вибрано — бот бере пари з налаштувань бота/);
+        // підказка — усі пари USDT Bybit, що торгуються (дві сторінки)
+        await page.focus('#stGrid [data-id="lvlBreak"] [data-coin]');
+        await page.waitForFunction(() => document.querySelectorAll('#stAll option').length === 3);
+        assert.deepEqual(await page.$$eval('#stAll option', els => els.map(e => e.value)), ['DOGE', 'PEPE', 'SOL']);
+        assert.deepEqual(info, [null, 'p2']);
+        // стратегія не торгує: монети лише в браузері, на сервер нічого
+        await page.fill('#stGrid [data-id="lvlBreak"] [data-coin]', 'doge');
+        await page.press('#stGrid [data-id="lvlBreak"] [data-coin]', 'Enter');
+        await page.fill('#stGrid [data-id="lvlBreak"] [data-coin]', 'NOPE');
+        await page.click('#stGrid [data-id="lvlBreak"] [data-add]');
+        assert.match(await page.textContent('#stGrid [data-id="lvlBreak"]'), /NOPE: такої пари USDT на Bybit немає/);
+        await page.fill('#stGrid [data-id="lvlBreak"] [data-coin]', 'PEPE');
+        await page.click('#stGrid [data-id="lvlBreak"] [data-add]');
+        assert.deepEqual(await page.$$eval('#stGrid [data-id="lvlBreak"] .st-chips span', els => els.map(e => e.textContent)), ['DOGE', 'PEPE']);
+        assert.equal(saved.length, 0);
+        // увімкнення — з монетами; у підтвердженні названо монети
+        const dialogs = []; page.on('dialog', d => dialogs.push(d.message()));
+        await page.check('#stGrid [data-id="lvlBreak"] [data-live]');
+        await page.waitForFunction(() => /Бот торгує цією стратегією/.test(document.querySelector('#stGrid [data-id="lvlBreak"]').textContent));
+        assert.match(dialogs[0], /на монетах DOGE, PEPE.*на одній монеті — не більше однієї угоди/);
+        assert.deepEqual(saved[0].p_settings.strat.lvlBreak, { p: 'mid', live: true, syms: ['DOGEUSDT', 'PEPEUSDT'] });
+        assert.deepEqual(saved[0].p_settings.strat.trBreak, { p: 'mid', live: true, syms: ['SOLUSDT'] });
+        // стратегія торгує: прибрати монету — одразу на сервер; прибрали всі — ключа syms немає (пари бота)
+        await page.click('#stGrid [data-id="trBreak"] [data-rm="SOLUSDT"]');
+        await page.waitForFunction(() => /Прибрано SOL\. Бот торгує на них/.test(document.querySelector('#stGrid [data-id="trBreak"]').textContent));
+        assert.deepEqual(saved.at(-1).p_settings.strat.trBreak, { p: 'mid', live: true });
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    }, browser);
+
     await run('bot tab: strategy «Злам структури» — same sections as the video, saves into settings.bos without touching the bot', async page => {
         await tradeSetup(page);
         const saved = await botRoutes(page, {

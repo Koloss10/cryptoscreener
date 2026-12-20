@@ -182,6 +182,21 @@ test('торгівля каталогом: лише відомі стратег�
     assert.deepEqual([...S.LIVE_IDS].sort(), S.LIST.filter(x => x.needs === 'candles' && x.id !== 'dca').map(x => x.id).sort());
 });
 
+test('монети стратегії: свої для кожної, лише пари USDT, без дублів, до STRAT_SYMS_MAX; порожньо — пари бота', () => {
+    const many = Array.from({ length: 40 }, (_, i) => `C${i}USDT`);
+    const n = S.normLive({ lvlBreak: { p: 'agro', live: true, syms: ['btcusdt', 'ETHUSDT', 'ETHUSDT', 'bad', 'X', 5, 'SOL-USDT'] },
+        dca: { live: true, syms: many }, trBreak: { live: true, syms: 'BTCUSDT' }, impFade: { live: true, syms: [] } });
+    assert.deepEqual(n.lvlBreak, { p: 'agro', live: true, syms: ['BTCUSDT', 'ETHUSDT'] });
+    assert.equal(n.dca.syms.length, S.STRAT_SYMS_MAX);
+    assert.deepEqual(n.trBreak, { p: 'mid', live: true });
+    assert.deepEqual(n.impFade, { p: 'mid', live: true });
+    assert.deepEqual(S.liveList({ lvlBreak: { live: true, syms: ['BTCUSDT'] }, trBreak: { live: true } }),
+        [{ id: 'lvlBreak', p: 'mid', syms: ['BTCUSDT'] }, { id: 'trBreak', p: 'mid', syms: null }]);
+    assert.deepEqual(S.symsFor({ syms: ['BTCUSDT'] }, ['ETHUSDT']), ['BTCUSDT']);
+    assert.deepEqual(S.symsFor({ syms: null }, ['ETHUSDT']), ['ETHUSDT']);
+    assert.ok(JSON.stringify(S.normLive(Object.fromEntries(S.SAVE_IDS.map(id => [id, { p: 'agro', live: true, syms: many }])))).length < 6000, 'вміщається в межу bot_save (8000)');
+});
+
 test('вікно сервера (2000 свічок) дає ті самі сигнали, що й повна історія', () => {
     const cut = (c, a, b) => { const o = {}; for (const k of Object.keys(c)) o[k] = c[k].slice(a, b); return o; };
     let n = 0;
