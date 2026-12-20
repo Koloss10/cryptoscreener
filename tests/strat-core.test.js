@@ -125,10 +125,13 @@ test('DCA: падіння добирає страхувальні ордери, 
     assert.ok(t.entry < 100 && t.entry > 95, 'середня ціна між входом і дном');
 });
 
-test('DCA: стоп від першого входу закриває угоду в мінус', () => {
+test('DCA: без стопу (як у конструкторі) угода при падінні тримається до кінця історії', () => {
     const rows = line(200, 100, 70, 0.1);
+    assert.equal(S.profile('dca', 'calm').sl, 0);
     const t = S.run('dca', cols(rows), 'calm')[0];
-    assert.equal(t.reason, 'sl');
+    assert.equal(t.reason, 'end');
+    assert.equal(t.stop, null);
+    assert.equal(t.fills, 5, 'добрано всі страхувальні');
     assert.ok(t.ret < 0);
 });
 

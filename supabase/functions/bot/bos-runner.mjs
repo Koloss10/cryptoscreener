@@ -246,7 +246,7 @@ export async function runBos(u, deps, ctx) {
             const z = dcaEntrySize(SC, p, s, F, price);
             if (z.skip) { small.push(`${sym}: ${z.skip}`); continue; }
             const plan = dcaNewPlan(SC, p, nowMin, z.first);
-            await enter(sym, { ...plan, stop: price * (1 - plan.dir * plan.slPct / 100), target: price * (1 + plan.dir * plan.tpPct / 100) }, price,
+            await enter(sym, { ...plan, stop: plan.slPct > 0 ? price * (1 - plan.dir * plan.slPct / 100) : null, target: price * (1 + plan.dir * plan.tpPct / 100) }, price,
                 { strategy: SC.DCA_ID, notional: z.first, label: 'Усереднення', budget: z.budget, loss: z.loss, over: z.over });
             return true;
         }

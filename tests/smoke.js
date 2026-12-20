@@ -1048,11 +1048,11 @@ async function run(name, fn, browser) {
         await page.uncheck('#stGrid [data-id="impFade"] [data-live]');
         await page.waitForFunction(() => /більше не входить/.test(document.querySelector('#stGrid [data-id="impFade"]').textContent));
         assert.equal(saved[2].p_settings.strat.impFade.live, false);
-        // усереднення: окреме попередження (вхід без сигналу, стоп профілю), зберігається як інші
+        // усереднення: окреме попередження (вхід без сигналу, без стопу), зберігається як інші
         await page.click('#stGrid [data-id="dca"] [data-prof="calm"]');
         await page.check('#stGrid [data-id="dca"] [data-live]');
         await page.waitForFunction(() => /Бот торгує цією стратегією/.test(document.querySelector('#stGrid [data-id="dca"]').textContent));
-        assert.match(dialogs.at(-1), /Сигналу тут немає: бот одразу купить.*не більше 1000 \$ і не більше депозиту.*у найгіршому випадку .* до 81 \$.*Стоп на біржі на 12 % нижче/);
+        assert.match(dialogs.at(-1), /Сигналу тут немає: бот одразу купить.*не більше 1000 \$ і не більше депозиту.*Стопа немає.*збиток може сягнути всієї суми угоди — до 1000 \$/);
         assert.deepEqual(saved.at(-1).p_settings.strat.dca, { p: 'calm', live: true });
         await page.click('#boSave');
         await page.waitForFunction(n => document.getElementById('boMsg').textContent.includes('Збережено'), 3);

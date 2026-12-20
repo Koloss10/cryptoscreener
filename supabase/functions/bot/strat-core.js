@@ -62,11 +62,12 @@
             { unit: 'pct', side: 'long', rise: 80, mv: 3, win: 60, slPct: 4, tpPct: 8, grid: 2, part: 50, trail: 4, trailFrom: 0, trailTp: true, beOff: 0.1, tmr: 1440, pause: 20, minNatr: 0.3 },
             { unit: 'pct', side: 'long', rise: 80, mv: 3, win: 60, slPct: 5, tpPct: 10, grid: 2, part: 50, trail: 5, trailFrom: 0, trailTp: true, beOff: 0.1, tmr: 1440, pause: 20, minNatr: 0.3 },
             { unit: 'pct', side: 'long', rise: 80, mv: 3, win: 60, slPct: 5, tpPct: 15, grid: 2, part: 50, trail: 5, trailFrom: 0, trailTp: true, beOff: 0.1, tmr: 1440, pause: 20, minNatr: 0.2 }),
-        // DCA: стоп від першого входу лишається нашим (у довідці конструктора стоп вимкнений, а без нього вся угода може піти в нуль)
+        // DCA: стопа немає (sl: 0, як у довідці конструктора; власник вирішив 20.12.2026) — угоду закриває тейк
+        // або «Макс. час угоди» бота. sl > 0 — стоп від першого входу (рушій це вміє).
         dca: P(
-            { side: 'long', so: 5, step: 1.5, stepX: 1.4, volX: 1.5, tp: 1, sl: 12, pause: 1 },
-            { side: 'long', so: 8, step: 1, stepX: 1.4, volX: 1.5, tp: 1.2, sl: 20, pause: 1 },
-            { side: 'long', so: 10, step: 0.7, stepX: 1.4, volX: 1.5, tp: 1.5, sl: 25, pause: 1 }),
+            { side: 'long', so: 5, step: 1.5, stepX: 1.4, volX: 1.5, tp: 1, sl: 0, pause: 1 },
+            { side: 'long', so: 8, step: 1, stepX: 1.4, volX: 1.5, tp: 1.2, sl: 0, pause: 1 },
+            { side: 'long', so: 10, step: 0.7, stepX: 1.4, volX: 1.5, tp: 1.5, sl: 0, pause: 1 }),
     });
     const STOP_CAP = 5;          // % — стоп не далі від входу (профіль може задати свою стелю cap)
     const FEES = { takerPct: 0.05, makerPct: 0.02, slipPct: 0.02 };

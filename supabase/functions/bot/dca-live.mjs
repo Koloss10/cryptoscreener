@@ -1,5 +1,6 @@
 // Усереднення (DCA) наживо на Bybit Demo: перший ордер ринком, страхувальні — лімітами нижче (для Short — вище),
-// тейк — лімітний reduceOnly від середньої ціни позиції, стоп позиції на біржі — від першого входу (як у runDca strat-core.js).
+// тейк — лімітний reduceOnly від середньої ціни позиції, стоп позиції на біржі — від першого входу (як у runDca strat-core.js);
+// профіль без стопу (slPct = 0) стопа на біржі не ставить — угоду закриває тейк або «Макс. час угоди» бота.
 // Без мережі й бази: усе через env. Тести: tests/bot-dca-live.test.mjs.
 //
 // Правила безпеки:
@@ -62,7 +63,7 @@ export async function manageDca(t, env) {
     let plan = t.plan;
     const e0 = plan.e0 || +t.entry;
     if (!plan.rungs) {
-        plan = { ...plan, e0, sl: roundTick(e0 * (1 - plan.dir * plan.slPct / 100), F.tick), rungs: dcaRungs(plan, e0, F) };
+        plan = { ...plan, e0, sl: plan.slPct > 0 ? roundTick(e0 * (1 - plan.dir * plan.slPct / 100), F.tick) : 0, rungs: dcaRungs(plan, e0, F) };
         await env.save(plan);
     }
     // 1) кінець угоди?
@@ -73,8 +74,8 @@ export async function manageDca(t, env) {
     else if (t.opened_at && nowMs - Date.parse(t.opened_at) > s.maxHoldH * 3600e3) end = ['hold', `закрито: угода довша за ${s.maxHoldH} год`];
     if (end) return endDeal(t, plan, end[0], end[1], !!pos, env);
 
-    // 2) стоп позиції на біржі = стоп угоди (від першого входу)
-    if (roundTick(+pos.sl || 0, F.tick) !== plan.sl) {
+    // 2) стоп позиції на біржі = стоп угоди (від першого входу); без стопу в профілі — не ставимо
+    if (plan.sl > 0 && roundTick(+pos.sl || 0, F.tick) !== plan.sl) {
         try { await ex.tradingStop(sym, { tp: 0, sl: plan.sl }); }
         catch (e) {
             log.push(`${sym}: стоп на біржі не встановлено (${short(e)}) — закриваю угоду`);
