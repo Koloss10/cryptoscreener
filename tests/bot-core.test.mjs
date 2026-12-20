@@ -17,10 +17,10 @@ test('normalizeBot: off by default, safe symbols and bounds', () => {
     assert.deepEqual(d.symbols, DEFAULT_SYMBOLS);
     assert.equal(d.exchange, 'bybit');
     assert.equal(normalizeBot({ enabled: 'true' }, A).enabled, false);          // лише строго true
-    const s = normalizeBot({ exchange: 'okx', symbols: ['eth', 'ETHUSDT', 'ethusdt', '<x>', ...Array.from({ length: 20 }, (_, i) => `C${i}USDT`)], maxOpen: 9, dailyLossPct: 50, riskPct: 40, lev: 50 }, A);
+    const s = normalizeBot({ exchange: 'okx', symbols: ['eth', 'ETHUSDT', 'ethusdt', '<x>', ...Array.from({ length: 20 }, (_, i) => `C${i}USDT`)], maxOpen: 19, dailyLossPct: 50, riskPct: 40, lev: 50 }, A);
     assert.equal(s.exchange, 'bybit');
     assert.equal(s.symbols[0], 'ETHUSDT'); assert.equal(s.symbols.length, 10);
-    assert.equal(s.maxOpen, 3); assert.equal(s.dailyLossPct, 10); assert.equal(s.riskPct, 5); assert.equal(s.lev, 10);
+    assert.equal(s.maxOpen, 10); assert.equal(s.dailyLossPct, 10); assert.equal(s.riskPct, 5); assert.equal(s.lev, 10);
 });
 
 test('decide opens the strongest signal with a risk-sized plan', () => {

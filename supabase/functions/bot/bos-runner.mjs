@@ -7,14 +7,15 @@
 //    не вдалося поставити — позицію закриваємо (без стопа не тримаємо). Тейки — лімітні reduceOnly один раз.
 // 2) Входи «Зламу структури»: лише bos.live === true, бот увімкнено, налаштування підтримуються наживо.
 // 3) Входи каталогу: лише live === true, бот увімкнено, монети — свої монети стратегії (не вибрано — пари бота), сума — за ризиком бота (≤ BOS_MAX_USD), пауза профілю.
-// 4) Усереднення (DCA, dca-live.mjs): вхід без сигналу, коли угоди DCA немає (одна угода DCA за раз), — після інших стратегій.
+// 4) Усереднення (DCA, dca-live.mjs): вхід без сигналу на вільній монеті, — після інших стратегій; кілька угод на різних монетах,
+//    усі разом — не більше min(DCA_MAX_USD, депозит).
 // Разом щонайбільше один вхід за запуск, сигнал — на останній закритій свічці (пропущені запуски не наздоганяємо),
 // одна спроба на монету й свічку для кожної стратегії; угод одночасно (усіх стратегій) — не більше maxOpen бота.
 import { BOS_MAX_USD, BOS_HOLD_MIN, liveIssues, pickUniverse, toColumns, tradeCtx, seriesPausedUntil, entryFor,
     takeLegs, legLink, exitLink, manage, roundTick, REASON_UA } from './bos-live.mjs';
 import { bybitWindow, bybitTickers } from './market.mjs';
 import { newLink } from './core.mjs';
-import { manageDca, dcaEntrySize, dcaNewPlan } from './dca-live.mjs';
+import { manageDca, dcaEntrySize, dcaNewPlan, dcaBudgetOf } from './dca-live.mjs';
 
 const MIN = 60e3;
 const DUP = 110072;   // Bybit: ордер з таким orderLinkId уже є
@@ -222,11 +223,12 @@ export async function runBos(u, deps, ctx) {
     }
     function dcaOne(t, pos) { return manageDca(t, dcaEnv(t, pos)); }
 
-    // Усереднення: вхід без сигналу на першій вільній зі своїх монет (не вибрано — пар бота) після паузи профілю; одна угода DCA за раз
+    // Усереднення: вхід без сигналу на першій вільній зі своїх монет (не вибрано — пар бота) після паузи профілю;
+    // кілька угод на різних монетах, бюджети всіх угод DCA разом — у межах спільної стелі (dcaEntrySize, used)
     async function tryDca() {
         const SC = deps.SC, { p } = dcaLive, pr = SC.profile(SC.DCA_ID, p);
         const active = rows.filter(r => r.status === 'open' || r.status === 'opening');
-        if (active.some(r => r.strategy === SC.DCA_ID)) return false;
+        const used = active.filter(r => r.strategy === SC.DCA_ID).reduce((a, r) => a + dcaBudgetOf(SC, r.plan), 0);
         // DCA входить без сигналу: коли торгують і інші стратегії, лишаємо їм хоча б одне місце
         if ((bosOn || lives.length) && active.length + 1 >= s.maxOpen) {
             notes.push(`«Усереднення» чекає: поруч з іншими стратегіями йому потрібне вільне місце понад одне («Угод одночасно» зараз ${s.maxOpen}).`);
@@ -243,10 +245,10 @@ export async function runBos(u, deps, ctx) {
             if (!(price > 0)) continue;
             const F = await ex.filt(sym);
             if (!F) continue;
-            const z = dcaEntrySize(SC, p, s, F, price);
+            const z = dcaEntrySize(SC, p, s, F, price, used);
             if (z.skip) { small.push(`${sym}: ${z.skip}`); continue; }
             const plan = dcaNewPlan(SC, p, nowMin, z.first);
-            await enter(sym, { ...plan, stop: price * (1 - plan.dir * plan.slPct / 100), target: price * (1 + plan.dir * plan.tpPct / 100) }, price,
+            await enter(sym, { ...plan, budget: z.budget, stop: price * (1 - plan.dir * plan.slPct / 100), target: price * (1 + plan.dir * plan.tpPct / 100) }, price,
                 { strategy: SC.DCA_ID, notional: z.first, label: 'Усереднення', budget: z.budget, loss: z.loss, over: z.over });
             return true;
         }
