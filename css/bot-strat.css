@@ -63,3 +63,8 @@
 .st-add input { flex: 1; min-width: 0; min-height: 36px; background: var(--pan2); border: 1px solid var(--ln); border-radius: 10px; color: var(--tx); padding: 0 10px;
     font: 500 13px 'JetBrains Mono', monospace; text-transform: uppercase; }
 .st-add input:focus { outline: none; border-color: var(--fam); }
+.st-live-res { margin: 0; padding: 7px 10px; border-radius: 10px; font-size: 12px; line-height: 1.45; color: var(--tx);
+    border-left: 3px solid var(--ln); background: color-mix(in srgb, var(--pan) 60%, transparent); }
+.st-live-res b { font-weight: 600; color: var(--mu); }
+.st-live-res.up { border-left-color: var(--up); }
+.st-live-res.dn { border-left-color: var(--dn); }

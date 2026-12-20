@@ -9,6 +9,7 @@
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
     const FIELDS = ['deposit', 'riskPct', 'slNatr', 'rr', 'lev', 'maxOpen', 'dailyLossPct', 'ddPausePct', 'cooldownMin', 'maxHoldH'];
     const DEF = { exchange: 'bybit', symbols: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'], maxOpen: 1, dailyLossPct: 3, ddPausePct: 10, cooldownMin: 15, maxHoldH: 24, ...A.DEFAULTS };
+    const STATS_DAYS = 30;
     const state = { auth: null, row: null, trades: [], events: [], busy: false, msg: '' };
     const sb = () => window.scopeAuth && window.scopeAuth.client && window.scopeAuth.client();
 
@@ -88,6 +89,13 @@
             const t = await c.from('bot_trades').select('symbol,side,status,notional,lev,entry,sl,tp,exit,pnl,reason,created_at').order('created_at', { ascending: false }).limit(20);
             if (t.error) throw new Error(t.error.message);
             state.trades = t.data || [];
+            // підсумки стратегій на картках (strat-stats.js): угоди зі стратегією за останні 30 днів і всі відкриті
+            if (window.botStratStats) {
+                const st = await c.from('bot_trades').select('strategy,status,pnl,symbol').not('strategy', 'is', null)
+                    .gte('created_at', new Date(Date.now() - STATS_DAYS * 864e5).toISOString()).order('created_at', { ascending: false }).limit(1000);
+                if (st.error) throw new Error(st.error.message);
+                window.botStratStats(st.data || []);
+            }
             const ev = await c.from('bot_events').select('kind,symbol,text,created_at').order('created_at', { ascending: false }).limit(30);
             if (ev.error) throw new Error(ev.error.message);
             state.events = ev.data || [];

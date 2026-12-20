@@ -1109,6 +1109,32 @@ async function run(name, fn, browser) {
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
     }, browser);
 
+    await run('bot tab: strategy cards show their own Bybit Demo results for 30 days (count, wins, sum with sign, open coins)', async page => {
+        await tradeSetup(page);
+        const reqs = [];
+        page.on('request', r => { if (r.url().includes('/rest/v1/bot_trades')) reqs.push(decodeURIComponent(r.url())); });
+        await botRoutes(page, {
+            row: { enabled: true, settings: { exchange: 'bybit', symbols: ['ETHUSDT'], deposit: 1000, strat: { lvlBounce: { p: 'mid', live: true }, trBreak: { p: 'mid', live: true } } }, last_run_at: null, last_note: null },
+            trades: [
+                { strategy: 'dca', status: 'closed', pnl: '1.25', symbol: 'ETHUSDT', side: 'long', notional: 20, lev: 3, created_at: '2026-12-20T05:30:00Z' },
+                { strategy: 'lvlBounce', status: 'closed', pnl: '-0.40', symbol: 'ETHUSDT', side: 'long', notional: 100, lev: 3, created_at: '2026-12-20T07:00:00Z' },
+                { strategy: 'lvlBounce', status: 'open', pnl: null, symbol: 'DOGEUSDT', side: 'long', notional: 100, lev: 3, created_at: '2026-12-20T08:00:00Z' },
+                { strategy: 'bos', status: 'closed', pnl: '0.10', symbol: 'XUSDT', side: 'short', notional: 100, lev: 3, created_at: '2026-12-20T09:00:00Z' },
+            ],
+        });
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForFunction(() => document.querySelector('#stGrid [data-id="dca"] .st-live-res'));
+        const res = id => page.textContent(`#stGrid [data-id="${id}"] .st-live-res`);
+        assert.match(await res('dca'), /1 угода · 1 у плюс · \+1,25 USDT/);
+        assert.match(await res('lvlBounce'), /1 угода · 0 у плюс · −0,40 USDT · зараз відкрита: DOGE/);
+        assert.match(await res('trBreak'), /Угод ще не було/);
+        assert.equal(await page.getAttribute('#stGrid [data-id="lvlBounce"] .st-live-res', 'class'), 'st-live-res dn');
+        assert.equal(await page.locator('#stGrid [data-id="impFade"] .st-live-res').count(), 0);   // не торгує й угод не було
+        assert.match(await page.textContent('#stGrid [data-fam="bos"]:not([data-id]) .st-live-res'), /\+0,10 USDT/);
+        assert.ok(reqs.some(u => /strategy=not\.is\.null/.test(u) && /created_at=gte\./.test(u)), 'окремий запит угод стратегій за 30 днів');
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    }, browser);
+
     await run('bot tab: strategy «Злам структури» — same sections as the video, saves into settings.bos without touching the bot', async page => {
         await tradeSetup(page);
         const saved = await botRoutes(page, {

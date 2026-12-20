@@ -7,7 +7,7 @@
 (function () {
     'use strict';
 
-    const S = window.StratCore, T = window.StratCatalog;
+    const S = window.StratCore, T = window.StratCatalog, St = window.StratStats;
     const $ = id => document.getElementById(id);
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
     const nf = (v, d = 1) => (+v).toLocaleString('uk-UA', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -22,6 +22,7 @@
     let allSyms = null, allLoading = null;  // усі пари USDT Bybit (для підказки й перевірки назви)
     let saved = {};                        // що збережено на сервері: { id: { p, live, syms } }
     const msgs = {};
+    let stats = null;                      // підсумки угод стратегій на Bybit Demo (bot.js → botStratStats), null — ще не прочитано
     const profOf = id => S.normProfile(saved[id] && saved[id].live ? saved[id].p : prof[id]);
     const isLive = id => !!(saved[id] && saved[id].live);
     const coinsOf = id => S.normSyms(coins[id]) || [];
@@ -69,7 +70,14 @@
 <span class="st-seg" role="radiogroup" aria-label="Профіль ризику">${seg}</span>
 <ul class="st-facts">${facts}</ul>
 <details class="st-how"><summary>Як працює</summary><ol>${t.how.map(h => `<li>${esc(h)}</li>`).join('')}</ol></details>
-${act}<div class="st-out">${resHtml(x.id)}</div></article>`;
+${act}${statsHtml(x.id)}<div class="st-out">${resHtml(x.id)}</div></article>`;
+    }
+
+    // Результат стратегії на Bybit Demo за 30 днів: показуємо, якщо стратегія торгує або вже мала угоди
+    function statsHtml(id) {
+        const x = stats && stats[id];
+        if (!St || !stats || (!x && !isLive(id))) return '';
+        return `<p class="st-live-res ${St.sign(x)}" role="status"><b>На Bybit Demo за 30 днів:</b> ${esc(St.line(x))}</p>`;
     }
 
     function coinsHtml(x) {
@@ -124,7 +132,7 @@ ${l.length ? `<ul class="st-chips">${chips}</ul>` : ''}<span class="st-add"><inp
         box.innerHTML = S.LIST.map(card).join('') + `<article class="st-card" data-fam="bos">
 <header><span class="st-fam"><span aria-hidden="true">🏗️</span> Структура</span><span class="st-badge" data-k="check">Конструктор нижче</span></header>
 <h4>Злам структури</h4><p class="st-short">Каскад рівнів і вхід на підході до першого з них. Повний конструктор з усіма налаштуваннями — нижче.</p>
-<button type="button" class="lv-btn" data-bos>Відкрити конструктор</button></article>`;
+<button type="button" class="lv-btn" data-bos>Відкрити конструктор</button>${statsHtml('bos')}</article>`;
     }
 
     function sym(v) {
@@ -222,6 +230,9 @@ ${l.length ? `<ul class="st-chips">${chips}</ul>` : ''}<span class="st-add"><inp
         catch (e) { msgs[id] = 'Не збережено: ' + (e && e.message ? e.message : e); }
         render();
     }
+
+    // bot.js викликає після читання угод стратегій (за 30 днів і відкриті)
+    window.botStratStats = rows => { stats = St ? St.byStrategy(rows) : null; render(); };
 
     // bot.js викликає після читання налаштувань із бази
     window.botStratFill = raw => {
