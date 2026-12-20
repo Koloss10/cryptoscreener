@@ -183,37 +183,36 @@ export async function runBos(u, deps, ctx) {
         const SC = deps.SC, active = rows.filter(r => r.status === 'open' || r.status === 'opening');
         const busy = new Set([...posBy.keys(), ...active.map(r => r.symbol)]);
         const tick = await tickers();
-        let checked = 0, free = 0;
-        for (const x of lives) {
+        // пари «стратегія × монета»; кожен запуск починає з іншого місця (за хвилиною), тож за межею часу черга доходить до всіх
+        const all = lives.flatMap(x => SC.symsFor(x, s.symbols).filter(q => !busy.has(q)).map(sym => ({ x, sym })));
+        const off = all.length ? nowMin % all.length : 0, queue = [...all.slice(off), ...all.slice(0, off)];
+        let checked = 0;
+        for (const { x, sym } of queue) {
             const { id, p } = x, pr = SC.profile(id, p), name = SC.LIST.find(q => q.id === id).name;
-            const syms = SC.symsFor(x, s.symbols).filter(q => !busy.has(q));
-            free += syms.length;
-            for (const sym of syms) {
-                if (deps.now() - nowMs > SCAN_MS) { notes.push(`Стратегії: за цей запуск перевірено ${checked} монет, решта — наступного разу.`); return false; }
-                checked++;
-                const mine = rows.filter(r => r.symbol === sym && r.strategy === id);
-                const lastExit = Math.max(-Infinity, ...mine.filter(r => r.closed_at).map(r => Date.parse(r.closed_at)));
-                if (nowMs - lastExit < pr.pause * MIN) continue;                    // пауза профілю після угоди
-                let c;
-                try { c = await win(sym); } catch (e) { notes.push(`${sym}: свічки не отримано (${short(e)})`); continue; }
-                if (c.t.length < 200) continue;
-                const lastT = c.t[c.t.length - 1];
-                if (mine.some(r => r.plan && r.plan.sig === lastT)) continue;      // на цій свічці вже пробували
-                const L = SC.liveSignal(id, c, p);
-                if (!L) continue;
-                const price = +(tick.get(sym) || {}).lastPrice;
-                const pl = SC.plan(0, L.sig, price, L.natr, pr);
-                if (!pl) { notes.push(`${sym}: сигнал «${name}» пропущено — ціна вже за стопом або тейком`); continue; }
-                const notional = Math.floor(Math.min(BOS_MAX_USD, s.deposit * s.riskPct / 100 / (Math.abs(pl.entry - pl.stop) / pl.entry)));
-                if (notional < 5) { notes.push(`${sym}: сигнал «${name}» пропущено — сума за ризиком менша за 5 USDT`); continue; }
-                const opt = SC.mgOpt(pr);
-                const plan = { v: 1, t: lastT + 1, sig: lastT, dir: pl.dir, entry: pl.entry, stop: pl.stop, target: pl.target, takes: pl.takes,
-                    level: pl.level, cas: [], natr: pl.natr, u: pl.u, opt: packOpt(opt), shares: deps.B.openTrade(pl, opt).shares, strat: id, prof: p };
-                await enter(sym, plan, price, { strategy: id, notional, label: name });
-                return true;
-            }
+            if (deps.now() - nowMs > SCAN_MS) { notes.push(`Стратегії: за цей запуск перевірено ${checked} з ${queue.length} монет, решта — наступних запусків.`); return false; }
+            checked++;
+            const mine = rows.filter(r => r.symbol === sym && r.strategy === id);
+            const lastExit = Math.max(-Infinity, ...mine.filter(r => r.closed_at).map(r => Date.parse(r.closed_at)));
+            if (nowMs - lastExit < pr.pause * MIN) continue;                    // пауза профілю після угоди
+            let c;
+            try { c = await win(sym); } catch (e) { notes.push(`${sym}: свічки не отримано (${short(e)})`); continue; }
+            if (c.t.length < 200) continue;
+            const lastT = c.t[c.t.length - 1];
+            if (mine.some(r => r.plan && r.plan.sig === lastT)) continue;      // на цій свічці вже пробували
+            const L = SC.liveSignal(id, c, p);
+            if (!L) continue;
+            const price = +(tick.get(sym) || {}).lastPrice;
+            const pl = SC.plan(0, L.sig, price, L.natr, pr);
+            if (!pl) { notes.push(`${sym}: сигнал «${name}» пропущено — ціна вже за стопом або тейком`); continue; }
+            const notional = Math.floor(Math.min(BOS_MAX_USD, s.deposit * s.riskPct / 100 / (Math.abs(pl.entry - pl.stop) / pl.entry)));
+            if (notional < 5) { notes.push(`${sym}: сигнал «${name}» пропущено — сума за ризиком менша за 5 USDT`); continue; }
+            const opt = SC.mgOpt(pr);
+            const plan = { v: 1, t: lastT + 1, sig: lastT, dir: pl.dir, entry: pl.entry, stop: pl.stop, target: pl.target, takes: pl.takes,
+                level: pl.level, cas: [], natr: pl.natr, u: pl.u, opt: packOpt(opt), shares: deps.B.openTrade(pl, opt).shares, strat: id, prof: p };
+            await enter(sym, plan, price, { strategy: id, notional, label: name });
+            return true;
         }
-        notes.push(free ? `Стратегії каталогу: сигналу немає (${lives.length} стратегій, ${checked} перевірок монет).` : 'Стратегії: усі вибрані монети зайняті.');
+        notes.push(queue.length ? `Стратегії каталогу: сигналу немає (${lives.length} стратегій, ${checked} перевірок монет).` : 'Стратегії: усі вибрані монети зайняті.');
         return false;
     }
 

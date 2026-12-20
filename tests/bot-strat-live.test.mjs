@@ -185,7 +185,10 @@ test('багато монет: пошук сигналів зупиняєтьс�
     w.deps.now = () => t;
     const fj = w.deps.fetchJson;
     w.deps.fetchJson = async url => { if (url.includes('/kline')) t += 50e3; return fj(url); };
-    await runAll(w.deps);
+    const seen = [];
+    w.deps.fetchJson = async url => { if (url.includes('/kline')) { t += 50e3; if (!url.includes('end=') && url.includes('limit=1000')) seen.push(new URL(url).searchParams.get('symbol')); } return fj(url); };
+    for (let k = 0; k < 3; k++) { t = nowAt(SIG - 3 + k); await runAll(w.deps); }
     assert.equal(w.calls.orders.length, 0);
-    assert.match(w.db.status, /перевірено 1 монет, решта — наступного разу/);
+    assert.match(w.db.status, /перевірено 1 з 3 монет, решта — наступних запусків/);
+    assert.deepEqual([...new Set(seen)].sort(), ['AAAUSDT', 'BBBUSDT', 'ZZZUSDT'], 'за три запуски черга дійшла до всіх монет: ' + seen);
 });
