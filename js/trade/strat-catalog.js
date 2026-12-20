@@ -46,8 +46,9 @@
         if (!pr) return [];
         const f = [];
         const take = () => `тейк ${nf(pr.rr)} стопа${pr.grid > 1 ? ` (${pr.grid} частини${pr.gridPct && pr.gridPct < 100 ? `, решта — трейлінг` : ''})` : ''}`;
-        if (id === 'denBounce') return [`заявка ≥ ×${pr.wallX} до сусідніх`, `вхід за ${nf(pr.dist)} % до заявки`];
-        if (id === 'denBreak') return [`заявка ≥ ×${pr.wallX} до сусідніх`, `вхід, коли виконано ${pr.eat} %`];
+        const den = () => [`стоп ${nf(pr.sl, 2)} % за заявкою`, take(), `таймер ${mins(pr.tmr)}`, `пауза ${mins(pr.pause)}`];
+        if (id === 'denBounce') return [`заявка ≥ ×${pr.wallX} до сусідніх і ≥ 50 тис. $`, `вхід за ${nf(pr.dist)} % до заявки`, ...den(), 'заявка зникла — вихід'];
+        if (id === 'denBreak') return [`заявка ≥ ×${pr.wallX} до сусідніх і ≥ 50 тис. $`, `вхід, коли виконано ${pr.eat} %`, ...den()];
         if (id === 'dca') return [`${pr.so} страхувальних, перший крок ${nf(pr.step)} %`, `обсяг ×${nf(pr.volX)} на кожен`, `тейк ${nf(pr.tp)} % від середньої`, `стоп ${nf(pr.sl)} % від першого входу`];
         if (pr.touch > 1) f.push(`рівень з ${pr.touch} дотиків`);
         if (pr.zone !== undefined) f.push(`дотик у межах ${nf(pr.zone)} NATR`);

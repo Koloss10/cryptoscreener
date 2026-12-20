@@ -925,7 +925,7 @@ async function run(name, fn, browser) {
         await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
         await page.waitForTimeout(300);
         assert.equal(await page.locator('#stGrid .st-card').count(), 10);
-        assert.match(await page.textContent('#stGrid [data-id="denBounce"]'), /Лише опис/);
+        assert.match(await page.textContent('#stGrid [data-id="denBounce"]'), /Лише наживо.*На історії не перевірити/s);
         assert.equal(await page.locator('#stGrid [data-id="denBounce"] [data-test]').count(), 0);
         assert.equal(await page.locator('#stGrid [data-test]').count(), 7);
         // профіль: вибір видно одразу й пам'ятається після перезавантаження
@@ -1026,7 +1026,8 @@ async function run(name, fn, browser) {
         assert.equal(await page.isChecked('#stGrid [data-id="impFade"] [data-live]'), true);
         assert.equal(await page.getAttribute('#stGrid [data-id="impFade"] [data-prof="calm"]', 'aria-checked'), 'true');
         assert.equal(await page.locator('#stGrid [data-id="dca"] [data-live]').count(), 1);
-        assert.equal(await page.locator('#stGrid [data-id="denBreak"] [data-live]').count(), 0);
+        assert.equal(await page.locator('#stGrid [data-id="denBreak"] [data-live]').count(), 1);
+        assert.equal(await page.locator('#stGrid [data-id="denBreak"] [data-coin]').count(), 1);
         // вмикаємо «Пробій рівня» з профілем «Агресивний»
         await page.click('#stGrid [data-id="lvlBreak"] [data-prof="agro"]');
         assert.equal(saved.length, 0);                                   // профіль стратегії, що не торгує, на сервер не йде
@@ -1057,6 +1058,11 @@ async function run(name, fn, browser) {
         await page.click('#boSave');
         await page.waitForFunction(n => document.getElementById('boMsg').textContent.includes('Збережено'), 3);
         assert.deepEqual(saved.at(-1).p_settings.strat.lvlBreak, { p: 'agro', live: true });
+        // плотності: лише наживо, у підтвердженні — попередження, що на історії не перевірено
+        await page.check('#stGrid [data-id="denBounce"] [data-live]');
+        await page.waitForFunction(() => /Бот торгує цією стратегією/.test(document.querySelector('#stGrid [data-id="denBounce"]').textContent));
+        assert.match(dialogs.at(-1), /«Відскок від плотності».*стакан Bybit на парах із налаштувань бота раз на хвилину.*не перевірено на історії.*спрощена версія/);
+        assert.deepEqual(saved.at(-1).p_settings.strat.denBounce, { p: 'mid', live: true });
     }, browser);
 
     await run('bot tab: each strategy has its own coins from the whole Bybit list — chips, check, saved with the strategy', async page => {

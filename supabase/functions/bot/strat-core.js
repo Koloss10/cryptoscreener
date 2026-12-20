@@ -28,8 +28,11 @@
     // rise, slPct, step, tp, sl (DCA) — %; volX — у скільки разів обсяг більший за звичайний (0 — без фільтра); grid — тейків сіткою.
     const P = (calm, mid, agro) => Object.freeze({ calm: Object.freeze(calm), mid: Object.freeze(mid), agro: Object.freeze(agro) });
     const PROFILES = Object.freeze({
-        denBounce: P({ wallX: 5, dist: 0.5 }, { wallX: 4, dist: 0.8 }, { wallX: 3, dist: 1.2 }),
-        denBreak: P({ wallX: 5, eat: 70 }, { wallX: 4, eat: 60 }, { wallX: 3, eat: 50 }),
+        // плотності: sl — % за рівнем заявки, rr — тейк у стопах; лише наживо (den-live.mjs), на історії не перевірити
+        denBounce: P({ wallX: 5, dist: 0.5, sl: 0.15, rr: 2, tmr: 120, pause: 60 }, { wallX: 4, dist: 0.8, sl: 0.2, rr: 1.5, tmr: 90, pause: 30 },
+            { wallX: 3, dist: 1.2, sl: 0.25, rr: 1.2, tmr: 60, pause: 15 }),
+        denBreak: P({ wallX: 5, eat: 70, sl: 0.3, rr: 2, tmr: 120, pause: 60 }, { wallX: 4, eat: 60, sl: 0.3, rr: 1.5, tmr: 90, pause: 30 },
+            { wallX: 3, eat: 50, sl: 0.4, rr: 1.2, tmr: 60, pause: 15 }),
         lvlBounce: P(
             { pivot: 120, maxAge: 720, touch: 2, zone: 0.2, back: 0.3, sl: 0.5, rr: 2, grid: 2, be: 1, tmr: 240, pause: 60, minNatr: 0.3 },
             { pivot: 60, maxAge: 720, touch: 1, zone: 0.3, back: 0.2, sl: 0.4, rr: 1.5, grid: 2, be: 1, tmr: 180, pause: 30, minNatr: 0.3 },
@@ -71,7 +74,9 @@
     // Стеля всієї угоди DCA разом із докупівлями, $ (і не більше депозиту бота). Власник дозволив 20.12.2026, щоб «Помірний»
     // і «Агресивний» проходили мінімум біржі: тоді перший ордер піднімається до мінімуму, і збиток може бути більшим за ризик бота.
     const DCA_MAX_USD = 1000;
-    const SAVE_IDS = Object.freeze([...LIVE_IDS, DCA_ID]);
+    // Стратегії від плотностей: торгують лише наживо за стаканом (сервер, den-live.mjs); перевірки на історії немає
+    const BOOK_IDS = Object.freeze(['denBounce', 'denBreak']);
+    const SAVE_IDS = Object.freeze([...LIVE_IDS, ...BOOK_IDS, DCA_ID]);
 
     const normProfile = p => (PROFS.includes(p) ? p : 'mid');
     const find = id => LIST.find(x => x.id === id) || null;
@@ -390,7 +395,7 @@
     // Підсумки перевірки: як у «Зламі структури» (сума на угоду stake, депозит deposit)
     const summary = (trades, stake = 100, deposit = 1000) => core().stats(trades, stake, deposit);
 
-    const api = { LIST, LIVE_IDS, DCA_ID, DCA_MAX_USD, SAVE_IDS, STRAT_SYMS_MAX, normSyms, symsFor, dcaSize, PROFILES, PROFS, STOP_CAP, normLive, liveList, mgOpt, normProfile, profile, canRun, run, scan, liveSignal, plan, summary, columns, dcaLadder, signals: SIG };
+    const api = { LIST, LIVE_IDS, BOOK_IDS, DCA_ID, DCA_MAX_USD, SAVE_IDS, STRAT_SYMS_MAX, normSyms, symsFor, dcaSize, PROFILES, PROFS, STOP_CAP, normLive, liveList, mgOpt, normProfile, profile, canRun, run, scan, liveSignal, plan, summary, columns, dcaLadder, signals: SIG };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.StratCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
