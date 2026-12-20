@@ -222,8 +222,14 @@ export async function runBos(u, deps, ctx) {
         const SC = deps.SC, { p } = dcaLive, pr = SC.profile(SC.DCA_ID, p);
         const active = rows.filter(r => r.status === 'open' || r.status === 'opening');
         if (active.some(r => r.strategy === SC.DCA_ID)) return false;
+        // DCA входить без сигналу: коли торгують і інші стратегії, лишаємо їм хоча б одне місце
+        if ((bosOn || lives.length) && active.length + 1 >= s.maxOpen) {
+            notes.push(`«Усереднення» чекає: поруч з іншими стратегіями йому потрібне вільне місце понад одне («Угод одночасно» зараз ${s.maxOpen}).`);
+            return false;
+        }
         const busy = new Set([...posBy.keys(), ...active.map(r => r.symbol)]);
         const tick = await tickers();
+        const small = [];
         for (const sym of s.symbols.filter(x => !busy.has(x))) {
             const mine = rows.filter(r => r.symbol === sym && r.strategy === SC.DCA_ID);
             const lastExit = Math.max(-Infinity, ...mine.map(r => Date.parse(r.closed_at || r.created_at)));
@@ -233,13 +239,13 @@ export async function runBos(u, deps, ctx) {
             const F = await ex.filt(sym);
             if (!F) continue;
             const z = dcaEntrySize(SC, p, s, F, price, BOS_MAX_USD);
-            if (z.skip) { notes.push(`${sym}: «Усереднення» не входить — ${z.skip}.`); return false; }
+            if (z.skip) { small.push(`${sym}: ${z.skip}`); continue; }
             const plan = dcaNewPlan(SC, p, nowMin, z.first);
             await enter(sym, { ...plan, stop: price * (1 - plan.dir * plan.slPct / 100), target: price * (1 + plan.dir * plan.tpPct / 100) }, price,
                 { strategy: SC.DCA_ID, notional: z.first, label: 'Усереднення', budget: z.budget });
             return true;
         }
-        notes.push('«Усереднення»: вільної пари немає або триває пауза після угоди.');
+        notes.push(small.length ? `«Усереднення» не входить — ${small.join('; ')}.` : '«Усереднення»: вільної пари немає або триває пауза після угоди.');
         return false;
     }
 

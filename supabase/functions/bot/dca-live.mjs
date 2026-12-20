@@ -111,7 +111,9 @@ export async function manageDca(t, env) {
 // Зняти всі ордери угоди, потім закрити залишок позиції й записати результат. Не вдалося зняти — угода лишається відкритою.
 async function endDeal(t, plan, reason, text, hasPos, env) {
     const { ex, log, deps } = env, sym = t.symbol;
-    const links = [...(plan.rungs || []).filter(r => r.on === true).map(r => rungLink(t.link, r.k)), ...(plan.tpLink ? [plan.tpLink] : [])];
+    // усі страхувальні, незалежно від позначки: ордер, відповідь на який загубилась (on: false), може бути на біржі;
+    // ордера немає — біржа відповідає 110001, cancel вважає це знятим
+    const links = [...(plan.steps || []).map(x => rungLink(t.link, x.k)), ...(plan.tpLink ? [plan.tpLink] : [])];
     let failed = 0;
     for (const l of links) {
         try { await ex.cancel(sym, l); } catch (e) { failed++; log.push(`${sym}: ордер ${l.slice(-3)} не знято (${short(e)})`); }

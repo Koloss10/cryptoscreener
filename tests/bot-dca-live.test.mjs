@@ -176,6 +176,23 @@ test('тейк і докупівля в ту саму хвилину: угода
     assert.ok(iClose >= 3, 'спершу зняття ордерів');
 });
 
+test('відповідь на страхувальний ордер загубилась, а угода скінчилась — цей ордер теж знімається', async () => {
+    const w = world();
+    const lim = w.ex.limit;
+    w.ex.limit = async (s, side, qty, px, link, ro) => {
+        const r = await lim(s, side, qty, px, link, ro);
+        if (/d2$/.test(link)) throw new Error('network');          // ордер на біржі, відповіді немає
+        return r;
+    };
+    await runAll(w.deps);
+    const t = w.db.trades[0];
+    assert.equal(t.plan.rungs.find(r => r.k === 2).on, false);
+    w.setPos(() => []);
+    await runAll(w.deps);
+    assert.equal(t.status, 'closed', w.db.status);
+    assert.ok(w.calls.cancels.includes(t.link + 'd2'), 'd2 знято');
+});
+
 test('стоп не поставився — ордери знято, позицію закрито', async () => {
     const w = world();
     w.fail.stop = true;
@@ -214,16 +231,28 @@ test('одна угода DCA за раз; профіль із замалим п
     const w = world({ symbols: ['ZZZUSDT', 'QQQUSDT'] });
     await runAll(w.deps); await runAll(w.deps);
     assert.equal(w.calls.orders.length, 1);
+    // пара з великим мінімальним лотом пропускається, вхід — на наступній
+    const w3 = world({ symbols: ['BIGUSDT', 'ZZZUSDT'] });
+    const filt = w3.ex.filt;
+    w3.ex.filt = async s => (s === 'BIGUSDT' ? { step: 1, minQty: 1, minN: 5, tick: 0.01 } : filt(s));
+    await runAll(w3.deps);
+    assert.deepEqual(w3.calls.orders.map(o => o.symbol), ['ZZZUSDT'], w3.db.status);
+    // поруч з іншою стратегією при «Угод одночасно» = 1 DCA не займає єдине місце
+    const w4 = world({ maxOpen: 1 });
+    w4.deps.listUsers = async () => [{ user_id: 'u1', settings: { enabled: true, exchange: 'bybit', symbols: ['ZZZUSDT'], deposit: 1000, riskPct: 1, lev: 3, maxOpen: 1, strat: { dca: { p: 'calm', live: true }, lvlBreak: { p: 'agro', live: true } } } }];
+    await runAll(w4.deps);
+    assert.equal(w4.calls.orders.length, 0);
+    assert.match(w4.db.status, /«Усереднення» чекає/);
     const w2 = world({ p: 'mid' });
     await runAll(w2.deps);
     assert.equal(w2.calls.orders.length, 0);
-    assert.match(w2.db.status, /«Усереднення» не входить — сума першого ордера 3.69 USDT менша за мінімум біржі/);
+    assert.match(w2.db.status, /«Усереднення» не входить — ZZZUSDT: сума першого ордера 3.69 USDT менша за мінімум біржі/);
 });
 
 test('функція bot: dca-live.mjs у переліку файлів, відкриті угоди читаються незалежно від віку, міграція дозволяє dca', () => {
     const ts = fs.readFileSync(path.join(ROOT, 'supabase/functions/bot/index.ts'), 'utf8');
     assert.match(ts, /\(14\):.*\n.*dca-live\.mjs/);
-    assert.match(ts, /status\.in\.\(opening,open\)/);
+    assert.match(ts, /\.in\("status", \["opening", "open"\]\)/);
     const sql = fs.readFileSync(path.join(ROOT, 'supabase/migrations/20261220090000_bot_dca.sql'), 'utf8');
     for (const id of ['bos', 'dca', ...SC.LIVE_IDS]) assert.ok(sql.includes(`'${id}'`), id);
 });

@@ -47,7 +47,13 @@ Deno.serve(async (req: Request) => {
     },
     // угоди стратегій («Злам структури» і каталог) за останні дні (усі статуси: пауза, серія стопів, одна спроба на свічку)
     // і всі відкриті незалежно від віку (угода DCA може тривати довше за вікно)
-    stratTrades: async (uid: string, since: string) => must(await db.from("bot_trades").select("*").eq("user_id", uid).not("strategy", "is", null).or(`status.in.(opening,open),created_at.gte."${since}"`).order("id")) ?? [],
+    stratTrades: async (uid: string, since: string) => {
+      const base = () => db.from("bot_trades").select("*").eq("user_id", uid).not("strategy", "is", null);
+      const recent = must(await base().gte("created_at", since).order("id")) ?? [];
+      const open = must(await base().in("status", ["opening", "open"]).order("id")) ?? [];
+      const byId = new Map([...recent, ...open].map((r: { id: number }) => [r.id, r]));
+      return [...byId.values()].sort((a: { id: number }, b: { id: number }) => a.id - b.id);
+    },
     lastOpenAt: async (uid: string) => {
       const r = must(await db.from("bot_trades").select("created_at").eq("user_id", uid).order("created_at", { ascending: false }).limit(1)) as { created_at: string }[];
       return r && r[0] ? Date.parse(r[0].created_at) : null;
