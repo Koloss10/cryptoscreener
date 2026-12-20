@@ -931,7 +931,7 @@ async function run(name, fn, browser) {
         // профіль: вибір видно одразу й пам'ятається після перезавантаження
         await page.click('#stGrid [data-id="lvlBreak"] [data-prof="agro"]');
         assert.equal(await page.getAttribute('#stGrid [data-id="lvlBreak"] [data-prof="agro"]', 'aria-checked'), 'true');
-        assert.match(await page.textContent('#stGrid [data-id="lvlBreak"] .st-facts'), /пробій ≥ 0,2 NATR/);
+        assert.match(await page.textContent('#stGrid [data-id="lvlBreak"] .st-facts'), /тейк 4 NATR/);
         await page.reload(); await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot'))); await page.waitForTimeout(300);
         assert.equal(await page.getAttribute('#stGrid [data-id="lvlBreak"] [data-prof="agro"]', 'aria-checked'), 'true');
         // перевірка на історії: 5 сторінок свічок, три профілі
