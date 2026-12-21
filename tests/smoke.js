@@ -908,6 +908,59 @@ async function run(name, fn, browser) {
         assert.equal(await page.$eval('#view-trade', e => e.classList.contains('hidden')), false);
     }, browser);
 
+    await run('bot tab: without a session the «Злам структури» constructor is visible, the button scrolls to it, saving explains sign-in and sends nothing', async page => {
+        await tradeSetup(page, { session: null });
+        const saved = await botRoutes(page);
+        const dialogs = [];
+        page.on('dialog', d => { dialogs.push(d.message()); d.accept(); });
+        await page.setViewportSize({ width: 360, height: 800 });
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForTimeout(300);
+        assert.equal(await page.isVisible('#boMain'), false);
+        // конструктор не схований разом із налаштуваннями бота
+        assert.equal(await page.isVisible('#bcForm'), true);
+        assert.equal(await page.locator('#bcForm .bc-sec').count(), 5);
+        await page.click('#stGrid [data-fam="bos"] [data-bos]');
+        await page.waitForFunction(() => { const r = document.getElementById('bcTitle').getBoundingClientRect(); return r.height > 0 && r.top >= -2 && r.top < innerHeight / 2; }, null, { timeout: 3000 });
+        // «Торгувати на Bybit Demo» у каталозі: зрозуміла підказка замість «permission denied», запиту немає
+        await page.click('#stGrid [data-id="impFade"] [data-live]');        // не check(): без збереження позначка вертається, і check() чекав би вічно
+        await page.waitForFunction(() => /спершу увійдіть в акаунт Scope/.test(document.querySelector('#stGrid [data-id="impFade"] p.st-note[role="status"]')?.textContent || ''));
+        assert.equal(await page.isChecked('#stGrid [data-id="impFade"] [data-live]'), false);
+        // збереження конструктора — та сама підказка
+        await page.click('#bcSave');
+        await page.waitForFunction(() => /Не збережено: спершу увійдіть в акаунт Scope/.test(document.getElementById('bcMsg').textContent));
+        assert.equal(saved.length, 0);
+    }, browser);
+
+    await run('bot tab: signed in without 2FA — saving a strategy asks for 2FA and sends nothing', async page => {
+        await tradeSetup(page, { session: fakeSession('aal1', VERIFIED) });
+        const saved = await botRoutes(page);
+        page.on('dialog', d => d.accept());
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForTimeout(300);
+        assert.match(await page.textContent('#boGate'), /Підтвердіть 2FA/);
+        await page.click('#stGrid [data-id="impFade"] [data-live]');        // не check(): без збереження позначка вертається, і check() чекав би вічно
+        await page.waitForFunction(() => /підтвердіть 2FA/.test(document.querySelector('#stGrid [data-id="impFade"] p.st-note[role="status"]')?.textContent || ''));
+        assert.equal(saved.length, 0);
+    }, browser);
+
+    await run('bot tab: server refuses bot_save as unauthenticated — plain sign-in hint instead of «permission denied»', async page => {
+        await tradeSetup(page);
+        await botRoutes(page, { row: { enabled: true, settings: { exchange: 'bybit', symbols: ['ETHUSDT'], deposit: 1000 }, last_run_at: null, last_note: null } });
+        await page.route(`**/${SB_HOST}/rest/v1/rpc/bot_save`, r => {
+            if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 200, headers: CORS });
+            return r.fulfill({ status: 401, contentType: 'application/json', headers: CORS, body: JSON.stringify({ code: '42501', details: null, hint: null, message: 'permission denied for function bot_save' }) });
+        });
+        page.on('dialog', d => d.accept());
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForFunction(() => !document.getElementById('boMain').hidden && document.querySelector('#stGrid [data-id="impFade"] [data-live]'));
+        await page.click('#stGrid [data-id="impFade"] [data-live]');        // не check(): без збереження позначка вертається, і check() чекав би вічно
+        await page.waitForFunction(() => /Не збережено/.test(document.querySelector('#stGrid [data-id="impFade"] p.st-note[role="status"]')?.textContent || ''));
+        const note = await page.textContent('#stGrid [data-id="impFade"] p.st-note[role="status"]');
+        assert.match(note, /спершу увійдіть в акаунт Scope/);
+        assert.doesNotMatch(note, /permission denied/);
+    }, browser);
+
     await run('bot tab: strategy catalogue — 10 cards with profiles, history check on Bybit candles for all three profiles', async page => {
         await tradeSetup(page, { session: null });
         const now = Math.floor(Date.now() / 60000) * 60000;
