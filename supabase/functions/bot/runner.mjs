@@ -166,7 +166,13 @@ export async function runUser(u, deps) {
 // BTC не прочитано → btcMove = null (guardState у сумніві не пускає нові входи).
 async function guardsFor(uid, s, deps, now) {
     if (!guardsOn(s)) return guardState(s, [], now, 0);
-    const trades = deps.recentTrades ? await deps.recentTrades(uid, new Date(now - 26 * 3600e3).toISOString()) : [];
+    let trades;
+    try { trades = deps.recentTrades ? await deps.recentTrades(uid, new Date(now - 26 * 3600e3).toISOString()) : []; }
+    catch (e) {
+        // угоди не прочитано: нових входів немає, але відкриті угоди цей запуск супроводжує як завжди
+        console.error('bot guards failed:', short(e));
+        return { ...guardState(s, [], now, 0), block: 'Запобіжники не перевірено (угоди не прочитано): нових входів немає цього запуску.', marginLeft: 0 };
+    }
     let move = 0;
     if (s.btcMovePct > 0) {
         try { move = btcMovePct(toColumns(await bybitWindow('BTCUSDT', deps.fetchJson, 1), now).c, s.btcWinMin); }

@@ -342,3 +342,13 @@ test('стеля маржі: вхід, що не вміщується, не на
     await runAll(big.deps);
     assert.equal(big.calls.orders.length, 1);
 });
+
+test('запобіжники: угоди не прочитано — нових входів немає, але відкрита угода на стопі закривається', async () => {
+    const open = { symbol: 'ETHUSDT', side: 'long', status: 'open', entry: 120, sl: 115, tp: 130, notional: 100, lev: 2, qty: 1, opened_at: minsAgo(30), created_at: minsAgo(30) };
+    const w = world({ trades: [open], positions: [{ symbol: 'ETHUSDT', amt: 1 }], guards: { coinDayMax: 3 }, symbols: ['ETHUSDT', 'SOLUSDT'] });
+    w.deps.recentTrades = async () => { throw new Error('db down'); };
+    await runAll(w.deps);
+    assert.equal(w.calls.orders.length, 0);
+    assert.equal(w.calls.closes.length, 1, 'супровід відкритої угоди не зупинився');
+    assert.match(w.db.status, /Запобіжники не перевірено/);
+});

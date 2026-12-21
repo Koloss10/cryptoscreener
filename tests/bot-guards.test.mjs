@@ -89,3 +89,10 @@ test('стеля маржі: відкриті угоди займають мар
     assert.equal(guardState(g, open, NOW, null).marginLeft, 30);
     assert.equal(guardState(g, [{ ...open[0], notional: 300 }], NOW, null).marginLeft, 0);
 });
+
+test('стеля маржі: відкрита угода усереднення займає весь бюджет, а не лише перший ордер', () => {
+    const g = normalizeGuards({ marginCap: 200 });
+    const dca = { symbol: 'SOLUSDT', status: 'open', notional: 40, lev: 2, created_at: ago(10), plan: { kind: 'dca', budget: 300 } };
+    assert.equal(guardState(g, [dca], NOW, null).marginLeft, 50);
+    assert.equal(guardState(g, [{ ...dca, plan: { kind: 'dca' } }], NOW, null).marginLeft, 180, 'без бюджету — сума входу');
+});

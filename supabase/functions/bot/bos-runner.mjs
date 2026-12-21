@@ -191,6 +191,8 @@ export async function runBos(u, deps, ctx) {
         if (active.length >= maxOpen) { notes.push(`«Злам структури»: відкрито ${active.length} з ${maxOpen} угод.`); return false; }
         const pausedUntil = seriesPausedUntil(tradeCtx(bosRows), eng.pf);
         if (pausedUntil > nowMin) { notes.push('«Злам структури»: пауза після серії збиткових угод.'); return false; }
+        const bosMargin = Math.min(eng.stake, BOS_MAX_USD) / Math.max(1, s.lev || 1);       // сума фіксована — перевіряємо один раз до пошуку
+        if (bosMargin > guard.marginLeft) { notes.push(`«Злам структури»: маржа ${bosMargin.toFixed(0)} USDT більша за вільну до стелі (${guard.marginLeft.toFixed(0)} USDT).`); return false; }
 
         const tick = await tickers();
         const busy = new Set([...posBy.keys(), ...active.map(r => r.symbol)]);

@@ -58,7 +58,7 @@ Deno.serve(async (req: Request) => {
     },
     // запобіжники (guards.mjs): усі угоди бота, відкриті або закриті після since, і всі відкриті
     recentTrades: async (uid: string, since: string) => {
-      const base = () => db.from("bot_trades").select("id,symbol,status,pnl,notional,lev,created_at,closed_at").eq("user_id", uid);
+      const base = () => db.from("bot_trades").select("id,symbol,status,pnl,notional,lev,created_at,closed_at,plan").eq("user_id", uid);
       const made = must(await base().gte("created_at", since)) ?? [];
       const closed = must(await base().gte("closed_at", since)) ?? [];
       const open = must(await base().in("status", ["opening", "open"])) ?? [];

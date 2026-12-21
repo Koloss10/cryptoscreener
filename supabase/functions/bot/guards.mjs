@@ -5,7 +5,7 @@
 // - stopsN / stopsWinMin / stopsPauseMin: N збиткових угод за stopsWinMin хв → нових входів немає stopsPauseMin хв.
 // - coinStopsN / coinBlockMin: N збиткових угод на монеті за coinBlockMin хв → монета заблокована.
 // - btcMovePct / btcWinMin: BTC змінився на ≥ btcMovePct % за btcWinMin хв → нових входів немає; ціну BTC не прочитали → теж немає.
-// - marginCap: усі відкриті угоди разом займають маржі (сума / плече) не більше marginCap USDT.
+// - marginCap: усі відкриті угоди разом займають маржі (сума / плече) не більше marginCap USDT; угода DCA — увесь бюджет (plan.budget).
 
 const MIN = 60e3;
 export const GUARD_BOUNDS = {
@@ -58,6 +58,12 @@ function seriesPause(g, losses) {
     return { until, trigger };
 }
 
+// Маржа відкритої угоди: для усереднення — увесь бюджет із докупівлями, інакше сума входу; поділена на плече
+const marginOf = t => {
+    const budget = t.plan && t.plan.kind === 'dca' ? num(t.plan.budget) : null;
+    return ((budget !== null && budget > 0 ? budget : num(t.notional)) || 0) / Math.max(1, num(t.lev) || 1);
+};
+
 const plural = (n, one, few, many) => { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many; };
 
 // Стан запобіжників на цей запуск.
@@ -95,7 +101,7 @@ export function guardState(g, trades, nowMs, btcMove) {
         }
         if (g.coinStopsN > 0) {
             const n = losses.filter(x => x.sym === sym && x.at > nowMs - g.coinBlockMin * MIN).length;
-            if (n >= g.coinStopsN) return `${n} збитки за ${g.coinBlockMin} хв — монету заблоковано`;
+            if (n >= g.coinStopsN) return `${n} ${plural(n, 'збиток', 'збитки', 'збитків')} за ${g.coinBlockMin} хв — монету заблоковано`;
         }
         return null;
     };
@@ -103,7 +109,7 @@ export function guardState(g, trades, nowMs, btcMove) {
     let marginLeft = Infinity;
     if (g.marginCap > 0) {
         const used = list.filter(t => t.status === 'open' || t.status === 'opening')
-            .reduce((a, t) => a + (num(t.notional) || 0) / Math.max(1, num(t.lev) || 1), 0);
+            .reduce((a, t) => a + marginOf(t), 0);
         marginLeft = Math.max(0, g.marginCap - used);
     }
     return { block, event, coinBlock, marginLeft };
