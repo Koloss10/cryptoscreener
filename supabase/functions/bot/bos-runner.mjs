@@ -25,6 +25,8 @@ const MIN = 60e3;
 const DUP = 110072;   // Bybit: ордер з таким orderLinkId уже є
 // Скільки часу запуск шукає сигнали на монетах стратегій (свічки — 2 запити на монету); решта монет — наступного запуску
 export const SCAN_MS = 45e3;
+// Дочитування результату угоди з біржі (fillPnl): скільки угод за запуск, наскільки старі, вікно після закриття
+const FILL_MAX = 5, FILL_AGE_MS = 2 * 864e5, FILL_AFTER_MS = 10 * MIN;
 const short = e => (e && e.message ? String(e.message).slice(0, 160) : 'error');
 // Параметри ведення угоди зберігаються в угоді (зміна налаштувань не змінює вже відкриту угоду); Infinity → 'Inf' для JSON
 const MG_KEYS = ['fakeNatr', 'fakeMin', 'timerMin', 'trailNatr', 'trailFrom', 'trailAfterTp', 'beAfter', 'beOff', 'beMove', 'stepStop',
@@ -74,6 +76,7 @@ export async function runBos(u, deps, ctx) {
     for (const t of rows.filter(r => r.status === 'open')) {
         try { await manageOne(t); } catch (e) { log.push(`${t.symbol}: супровід не вдався (${short(e)}), повторю наступного запуску`); }
     }
+    await fillPnl();
     const bosOn = !!(eng && eng.live);
     if (!bosOn && !allLive.length) return;
     if (!s.enabled) { if (!ctx.paused) notes.push('Стратегії: бот вимкнено, нових угод немає.'); return; }
@@ -169,6 +172,29 @@ export async function runBos(u, deps, ctx) {
             if (!legs.length) log.push(`${t.symbol}: сума замала для тейків по частинах — виходи за стопом і моделлю`);
         }
         return next;
+    }
+
+    // Результат закритої угоди без pnl: одразу після закриття ринком Bybit іноді ще не віддає запис closed-pnl, і угода
+    // лишалась без результату (так 21.12 закрились 26 із 32 угод «Відскоку від плотності»), а запобіжники й денний ліміт
+    // не бачили збитку. Дочитуємо наступними запусками: до FILL_MAX угод за запуск, закриті не давніше FILL_AGE_MS;
+    // беремо записи між відкриттям угоди і відкриттям наступної угоди на цій монеті (не пізніше FILL_AFTER_MS після закриття).
+    async function fillPnl() {
+        const at = r => Date.parse(r.opened_at || r.created_at);
+        const todo = rows.filter(r => r.status === 'closed' && (r.pnl === null || r.pnl === undefined) && r.closed_at
+            && nowMs - Date.parse(r.closed_at) < FILL_AGE_MS).slice(-FILL_MAX);
+        for (const t of todo) {
+            const from = at(t), closed = Date.parse(t.closed_at);
+            if (!Number.isFinite(from) || !Number.isFinite(closed)) continue;
+            const to = Math.min(closed + FILL_AFTER_MS, ...rows.filter(r => r.symbol === t.symbol && r.id !== t.id && at(r) > from).map(at));
+            try {
+                const list = (await ex.closedPnl(t.symbol, from)).filter(x => x.t >= from && x.t <= to);
+                if (!list.length) continue;
+                const pnl = list.reduce((a, x) => a + x.pnl, 0), exit = t.exit || list[0].px || null;
+                await deps.updateTrade(t.id, { pnl, exit });
+                t.pnl = pnl; t.exit = exit;
+                log.push(`${t.symbol}: результат угоди дочитано з біржі (${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)} USDT)`);
+            } catch (e) { /* біржа не відповіла — наступного запуску */ }
+        }
     }
 
     async function finish(t, reason, text) {

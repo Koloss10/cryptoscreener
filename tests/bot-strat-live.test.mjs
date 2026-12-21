@@ -227,3 +227,37 @@ test('запобіжники для стратегій: стеля маржі й
     assert.equal(cold.calls.orders.length, 0);
     assert.match(cold.db.status, /ZZZUSDT: 2 збитки за 240 хв — монету заблоковано/);
 });
+
+test('результат угоди без pnl (біржа ще не віддала запис при закритті) дочитується наступними запусками; чужі записи не беруться', async () => {
+    const T = nowAt(SIG), iso = ms => new Date(ms).toISOString();
+    const closed = (id, openedMin, closedMin) => ({ strategy: 'denBounce', symbol: 'APTUSDT', status: 'closed', reason: 'wall', pnl: null, exit: null,
+        notional: 100, lev: 3, plan: { sig: id }, created_at: iso(T - openedMin * 60e3), opened_at: iso(T - openedMin * 60e3), closed_at: iso(T - closedMin * 60e3) });
+    const w = world({ strat: {}, trades: [closed(1, 120, 119), closed(2, 60, 59), { ...closed(3, 30, 29), pnl: 0.5 }] });
+    w.ex.closedPnl = async (sym, start) => [
+        { t: T - 119 * 60e3 + 5e3, pnl: -0.17, px: 0.357 },          // угода 1
+        { t: T - 59 * 60e3 + 5e3, pnl: -0.2, px: 0.358 },            // угода 2
+        { t: T - 29 * 60e3 + 5e3, pnl: 0.5, px: 0.36 },              // угода 3 (уже з результатом)
+    ].filter(x => x.t >= start);
+    await runAll(w.deps);
+    assert.equal(w.db.trades[0].pnl, -0.17); assert.equal(w.db.trades[0].exit, 0.357);
+    assert.equal(w.db.trades[1].pnl, -0.2, 'запис угоди 3 не додається до угоди 2');
+    assert.equal(w.db.trades[2].pnl, 0.5);
+    // біржа ще не віддала запис — лишається порожнім до наступного запуску
+    const w2 = world({ strat: {}, trades: [closed(1, 10, 9)] });
+    w2.ex.closedPnl = async () => [];
+    await runAll(w2.deps);
+    assert.equal(w2.db.trades[0].pnl, null);
+});
+
+test('ліміт входів на монету за добу зупиняє повторні входи стратегії на тій самій монеті', async () => {
+    const T = nowAt(SIG), iso = ms => new Date(ms).toISOString();
+    const done = { strategy: 'lvlBreak', symbol: 'ZZZUSDT', status: 'closed', reason: 'wall', pnl: -0.2, notional: 100, lev: 3, plan: { sig: 1 },
+        created_at: iso(T - 30 * 60e3), opened_at: iso(T - 30 * 60e3), closed_at: iso(T - 20 * 60e3) };
+    const w = world({ trades: [done], guards: { coinDayMax: 1 } });
+    await runAll(w.deps);
+    assert.equal(w.calls.orders.length, 0);
+    assert.match(w.db.status, /ZZZUSDT: уже 1 вхід сьогодні \(ліміт 1\)/);
+    const free = world({ trades: [done], guards: { coinDayMax: 2 } });
+    await runAll(free.deps);
+    assert.equal(free.calls.orders.length, 1, free.db.status);
+});
