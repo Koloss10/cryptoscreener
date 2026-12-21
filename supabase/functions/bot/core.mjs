@@ -9,6 +9,8 @@
 // - Угода, що висить довше maxHoldH годин, закривається.
 // - Просадка закритих угод від піку ≥ ddPausePct % депозиту → бот на паузі (нових угод немає), поки власник не натисне «Відновити».
 
+import { normalizeGuards } from './guards.mjs';
+
 export const SYMBOLS_MAX = 10;
 export const DEFAULT_SYMBOLS = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'];
 export const EXCHANGES = ['bybit', 'binance'];
@@ -29,7 +31,8 @@ export function normalizeBot(raw, A) {
         enabled: o.enabled === true,
         exchange: EXCHANGES.includes(o.exchange) ? o.exchange : 'bybit',
         symbols: symbols.length ? symbols : DEFAULT_SYMBOLS.slice(),
-        ...A.normalizeSettings(o)
+        ...A.normalizeSettings(o),
+        ...normalizeGuards(o)
     };
     for (const k of Object.keys(BOUNDS)) { const v = num(o[k]); out[k] = v === null ? DEFAULTS[k] : clamp(v, BOUNDS[k]); }
     out.maxOpen = Math.round(out.maxOpen);
@@ -65,7 +68,7 @@ const dayStart = now => { const d = new Date(now); d.setUTCHours(0, 0, 0, 0); re
 // Рішення одного запуску для одного користувача.
 // input: { settings (normalizeBot), rows: { SYMBOL: рядок Metrics.buildRow }, trades: відкриті угоди бота
 //          [{ symbol, side, entry, sl, tp, notional, opened_at }], closedToday: [{ pnl, closed_at }], lastOpenAt (мс | null), now (мс),
-//          busySymbols: пари з іншими позиціями на біржі }
+//          busySymbols: пари з іншими позиціями на біржі, coinBlock(sym) → причина | null, marginLeft: вільна маржа (USDT) }
 // Повертає { actions: [{ type: 'close', symbol, reason } | { type: 'open', symbol, side, notional, lev, sl, tp, score }], notes: [текст] }
 export function decide(input, A) {
     const s = input.settings, now = input.now;
@@ -89,12 +92,15 @@ export function decide(input, A) {
     let best = null;
     for (const sym of s.symbols) {
         if (busy.has(sym)) continue;
+        const cb = input.coinBlock ? input.coinBlock(sym) : null;
+        if (cb) { notes.push(`${sym}: ${cb}.`); continue; }
         const r = rows[sym];
         if (!r) continue;
         const sig = A.signalFor(r, { minMove15: A.DEFAULTS.minMove15, minSpike: A.DEFAULTS.minSpike });
         if (!sig.side) continue;
         const plan = A.planTrade({ side: sig.side, price: r.price, natr: r.natr5, settings: s });
         if (!plan || !(plan.notional > 0)) continue;
+        if (input.marginLeft !== undefined && plan.notional / Math.max(1, plan.lev || 1) > input.marginLeft) { notes.push(`${sym}: сигнал пропущено — не вистачає маржі до стелі (вільно ${input.marginLeft.toFixed(0)} USDT).`); continue; }
         if (!best || sig.score > best.score) best = { type: 'open', symbol: sym, side: sig.side, notional: plan.notional, lev: plan.lev, sl: plan.sl, tp: plan.tp, score: sig.score };
     }
     if (best) actions.push(best); else notes.push('Сигналу немає.');

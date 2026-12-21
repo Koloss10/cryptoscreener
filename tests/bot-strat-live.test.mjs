@@ -27,7 +27,7 @@ function bybitList(last) {
     return out.reverse();
 }
 
-function world({ strat = { lvlBreak: { p: 'agro', live: true } }, enabled = true, exchange = 'bybit', at = SIG, trades = [], maxOpen = 1, bos = undefined, last = '102.8', symbols = ['ZZZUSDT'] } = {}) {
+function world({ strat = { lvlBreak: { p: 'agro', live: true } }, enabled = true, exchange = 'bybit', at = SIG, trades = [], maxOpen = 1, bos = undefined, last = '102.8', symbols = ['ZZZUSDT'], guards = {} } = {}) {
     const db = { trades: trades.map((t, i) => ({ id: i + 1, ...t })), status: null, nextId: 100, events: [] };
     const calls = { orders: [], closes: [], stops: [], limits: [], cancels: [] };
     let pos = [];
@@ -46,9 +46,10 @@ function world({ strat = { lvlBreak: { p: 'agro', live: true } }, enabled = true
             if (url.includes('/kline')) return { retCode: 0, result: { list: url.includes('end=') || !url.includes('ZZZUSDT') ? [] : bybitList(at) } };
             return { retCode: 0, result: { list: [{ symbol: 'ZZZUSDT', lastPrice: last, turnover24h: '9e8', lowPrice24h: '99', highPrice24h: '103', price24hPcnt: '0.01' }] } };
         },
-        listUsers: async () => [{ user_id: 'u1', settings: { enabled, exchange, symbols, deposit: 1000, riskPct: 1, lev: 3, maxOpen, strat, ...(bos ? { bos } : {}) } }],
+        listUsers: async () => [{ user_id: 'u1', settings: { enabled, exchange, symbols, deposit: 1000, riskPct: 1, lev: 3, maxOpen, strat, ...guards, ...(bos ? { bos } : {}) } }],
         openTrades: async () => db.trades.filter(t => t.status === 'opening' || t.status === 'open').map(t => ({ ...t })),
         stratTrades: async () => db.trades.filter(t => t.strategy).map(t => ({ ...t })),
+        recentTrades: async () => db.trades.map(t => ({ ...t })),
         closedToday: async () => [], lastOpenAt: async () => null,
         secretsFor: async () => ({ key: 'k', secret: 's', status: 'active' }),
         makeExchange: () => ex,
@@ -191,4 +192,22 @@ test('багато монет: пошук сигналів зупиняєтьс�
     assert.equal(w.calls.orders.length, 0);
     assert.match(w.db.status, /перевірено 1 з 3 монет, решта — наступних запусків/);
     assert.deepEqual([...new Set(seen)].sort(), ['AAAUSDT', 'BBBUSDT', 'ZZZUSDT'], 'за три запуски черга дійшла до всіх монет: ' + seen);
+});
+
+test('запобіжники для стратегій: стеля маржі й блок монети після збитків', async () => {
+    // 100 USDT при плечі 3 → маржа ≈ 33 USDT
+    const tight = world({ guards: { marginCap: 30 } });
+    await runAll(tight.deps);
+    assert.equal(tight.calls.orders.length, 0);
+    assert.match(tight.db.status, /«Пробій рівня» пропущено — маржа 33 USDT/);
+    const ok = world({ guards: { marginCap: 40 } });
+    await runAll(ok.deps);
+    assert.equal(ok.calls.orders.length, 1, ok.db.status);
+    const t0 = new Date(nowAt(SIG)).getTime();
+    const loss = m => ({ strategy: 'lvlBreak', symbol: 'ZZZUSDT', status: 'closed', pnl: -1, notional: 50, lev: 3, plan: { sig: 1 },
+        created_at: new Date(t0 - (m + 30) * 60e3).toISOString(), closed_at: new Date(t0 - m * 60e3).toISOString() });
+    const cold = world({ trades: [loss(100), loss(40)], guards: { coinStopsN: 2, coinBlockMin: 240 } });
+    await runAll(cold.deps);
+    assert.equal(cold.calls.orders.length, 0);
+    assert.match(cold.db.status, /ZZZUSDT: 2 збитки за 240 хв — монету заблоковано/);
 });

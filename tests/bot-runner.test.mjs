@@ -23,7 +23,7 @@ function bybitKl(rising = true) {
 }
 const ticker = { retCode: 0, result: { list: [{ lastPrice: '112.9', price24hPcnt: '0.05', turnover24h: '9e8' }] } };
 
-function world({ trades = [], keys = { key: 'k', secret: 's', status: 'active' }, positions = [], market = 'ok', orderErr = null, byLink = null, enabled = true, symbols = ['ETHUSDT'] } = {}) {
+function world({ trades = [], keys = { key: 'k', secret: 's', status: 'active' }, positions = [], market = 'ok', orderErr = null, byLink = null, enabled = true, symbols = ['ETHUSDT'], guards = {}, btc = 'flat' } = {}) {
     const db = { trades: trades.map((t, i) => ({ id: i + 1, ...t })), status: null, nextId: 100, locks: new Set() };
     const calls = { orders: [], closes: [], stops: [], byLink: 0, locks: [], unlocks: [] };
     const ex = {
@@ -36,12 +36,15 @@ function world({ trades = [], keys = { key: 'k', secret: 's', status: 'active' }
         A, Metrics, now: () => NOW, rand: n => new Uint8Array(n).fill(171),
         fetchJson: async url => {
             if (market === 'down') throw new Error('HTTP 403');
-            if (url.includes('/kline')) return bybitKl(!url.includes('BTCUSDT'));
+            if (url.includes('/kline') && url.includes('BTCUSDT') && btc === 'down') throw new Error('HTTP 403');
+            if (url.includes('/kline')) return bybitKl(!url.includes('BTCUSDT') || btc === 'rising');
             return ticker;
         },
-        listUsers: async () => [{ user_id: 'u1', settings: { enabled, exchange: 'bybit', symbols, deposit: 1000, riskPct: 1 } }],
+        listUsers: async () => [{ user_id: 'u1', settings: { enabled, exchange: 'bybit', symbols, deposit: 1000, riskPct: 1, ...guards } }],
         openTrades: async () => db.trades.filter(t => t.status === 'opening' || t.status === 'open').map(t => ({ ...t })),
         closedToday: async () => [], lastOpenAt: async () => null,
+        recentTrades: async () => db.trades.map(t => ({ ...t })),
+        addEvents: async (uid, list) => { (db.events = db.events || []).push(...list); },
         secretsFor: async () => keys,
         makeExchange: () => ex,
         marketNotional: async (e, symbol, side, notional, lev, link) => { calls.orders.push({ symbol, side, notional, lev, link }); if (orderErr) throw orderErr; return { qty: 4, price: 113, status: 'Filled', link }; },
@@ -285,4 +288,57 @@ test('events/pause migration: own rows readable, resume needs 2FA and restarts t
     assert.match(sql, /'_paused', s\.paused_at is not null/);
     const ts = fs.readFileSync(path.join(ROOT, 'supabase/functions/bot/index.ts'), 'utf8');
     for (const k of ['addEvents', 'closedSince', 'pauseBot']) assert.match(ts, new RegExp(k + ':'));
+});
+
+// ── Запобіжники (guards.mjs): спільні для помічника й стратегій ──
+const minsAgo = m => new Date(NOW - m * 60e3).toISOString();
+const lossRow = (symbol, m) => ({ symbol, side: 'long', status: 'closed', pnl: -2, notional: 50, lev: 2, created_at: minsAgo(m + 5), closed_at: minsAgo(m) });
+
+test('серія збитків: нових входів немає, у журналі — одна подія паузи; без запобіжника той самий стан торгує', async () => {
+    const trades = [lossRow('SOLUSDT', 30), lossRow('XRPUSDT', 1)];
+    const w = world({ trades, guards: { stopsN: 2, stopsWinMin: 60, stopsPauseMin: 60 } });
+    await runAll(w.deps);
+    assert.equal(w.calls.orders.length, 0);
+    assert.match(w.db.status, /2 збиткові угоди за 60 хв/);
+    assert.equal(w.db.events.filter(e => e.kind === 'pause').length, 1);
+    const free = world({ trades });
+    await runAll(free.deps);
+    assert.equal(free.calls.orders.length, 1);
+});
+
+test('ліміт входів на монету за добу й блок монети після збитків пропускають лише цю монету', async () => {
+    const today = { symbol: 'ETHUSDT', side: 'long', status: 'closed', pnl: 1, notional: 50, lev: 2, created_at: minsAgo(60), closed_at: minsAgo(50) };
+    const w = world({ trades: [today], guards: { coinDayMax: 1 } });
+    await runAll(w.deps);
+    assert.equal(w.calls.orders.length, 0);
+    assert.match(w.db.status, /ETHUSDT: уже 1 вхід сьогодні/);
+    const w2 = world({ trades: [lossRow('ETHUSDT', 20), lossRow('ETHUSDT', 10)], guards: { coinStopsN: 2, coinBlockMin: 60 } });
+    await runAll(w2.deps);
+    assert.equal(w2.calls.orders.length, 0);
+    assert.match(w2.db.status, /монету заблоковано/);
+});
+
+test('різкий рух BTC або BTC не прочитано — нових входів немає; спокійний BTC — вхід є', async () => {
+    const g = { btcMovePct: 1, btcWinMin: 15 };
+    const calm = world({ guards: g });
+    await runAll(calm.deps);
+    assert.equal(calm.calls.orders.length, 1, calm.db.status);
+    const wild = world({ guards: g, btc: 'rising' });
+    await runAll(wild.deps);
+    assert.equal(wild.calls.orders.length, 0);
+    assert.match(wild.db.status, /BTC \+1[.,]\d+ % за 15 хв/);
+    const blind = world({ guards: g, btc: 'down' });
+    await runAll(blind.deps);
+    assert.equal(blind.calls.orders.length, 0);
+    assert.match(blind.db.status, /Ціну BTC не прочитано/);
+});
+
+test('стеля маржі: вхід, що не вміщується, не надсилається', async () => {
+    const w = world({ guards: { marginCap: 5 } });
+    await runAll(w.deps);
+    assert.equal(w.calls.orders.length, 0);
+    assert.match(w.db.status, /не вистачає маржі/);
+    const big = world({ guards: { marginCap: 5000 } });
+    await runAll(big.deps);
+    assert.equal(big.calls.orders.length, 1);
 });

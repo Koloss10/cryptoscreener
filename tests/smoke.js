@@ -1037,6 +1037,29 @@ async function run(name, fn, browser) {
         assert.equal(calls.exchange.length, 0);                                           // бот із браузера на біржу нічого не надсилає
     }, browser);
 
+    await run('bot tab: guards (0 = off) are shown from saved settings and saved with bot_save; no horizontal scroll at 360 px', async page => {
+        await page.setViewportSize({ width: 360, height: 780 });
+        await tradeSetup(page);
+        const saved = await botRoutes(page, {
+            row: { enabled: false, settings: { exchange: 'bybit', symbols: ['ETHUSDT'], deposit: 1000, coinDayMax: 2, btcMovePct: 1.5 }, last_run_at: null, last_note: null }
+        });
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForFunction(() => !document.getElementById('boMain').hidden);
+        assert.equal(await page.isVisible('#bo_coinDayMax'), false, 'запобіжники згорнуті');
+        await page.click('.bo-guards > summary');
+        assert.equal(await page.inputValue('#bo_coinDayMax'), '2');
+        assert.equal(await page.inputValue('#bo_btcMovePct'), '1.5');
+        assert.equal(await page.inputValue('#bo_stopsN'), '0');
+        assert.equal(await page.inputValue('#bo_stopsWinMin'), '60');
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+        await page.fill('#bo_stopsN', '3'); await page.fill('#bo_marginCap', '300');
+        await page.click('#boSave');
+        await page.waitForFunction(() => /збережено/i.test(document.getElementById('boMsg').textContent));
+        assert.equal(saved.length, 1);
+        const p = saved[0].p_settings;
+        assert.equal(p.stopsN, 3); assert.equal(p.marginCap, 300); assert.equal(p.coinDayMax, 2); assert.equal(p.btcMovePct, 1.5);
+    }, browser);
+
     await run('bot tab: drawdown pause is shown with «Відновити» (bot_resume once), events log lists entries', async page => {
         await tradeSetup(page);
         const saved = await botRoutes(page, {
