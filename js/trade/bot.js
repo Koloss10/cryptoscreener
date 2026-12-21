@@ -119,7 +119,7 @@
         state.busy = true; $('boSave').disabled = true; state.msg = 'Зберігаю…'; render();
         try {
             const r = await c.rpc('bot_save', { p_enabled: enabled, p_settings: settings });
-            if (r.error) throw new Error(/mfa/i.test(r.error.message) ? 'потрібна 2FA' : r.error.message);
+            if (r.error) throw new Error(rpcMsg(r.error));
             state.row = { ...(state.row || {}), enabled, settings };
             state.msg = enabled ? 'Збережено. Бот увімкнено.' : 'Збережено. Бот вимкнено: нових угод не буде, відкриті супроводжуються до стопа або тейку.';
         } catch (e) { state.msg = 'Не збережено: ' + (e.message || e); $('boOn').checked = wasOn; }
@@ -132,17 +132,35 @@
         return { ...o, ...(st.bos ? { bos: st.bos } : {}), ...(st.strat ? { strat: st.strat } : {}) };
     }
 
+    // Без входу запит іде з публічним ключем, і база відповідає «permission denied for function bot_save».
+    // Тому перед збереженням стратегії перевіряємо вхід і 2FA самі й пишемо зрозуміло, що зробити.
+    const NEED_SIGNIN = 'спершу увійдіть в акаунт Scope: кнопка «Перейти до входу й ключів» угорі цієї вкладки, потім підтвердіть 2FA.';
+    const NEED_MFA = 'підтвердіть 2FA у вкладці «Торгівля» (кнопка «Перейти до входу й ключів» угорі цієї вкладки).';
+    function rpcMsg(e) {
+        const m = (e && e.message) || String(e);
+        if (/mfa/i.test(m)) return 'потрібна 2FA: ' + NEED_MFA;
+        if ((e && (e.code === '42501' || e.code === 'PGRST301')) || /permission denied|not authenticated|jwt/i.test(m)) return NEED_SIGNIN;
+        return m;
+    }
+
     // Зберегти лише одну частину налаштувань (bos або strat): решта і стан «увімкнено» — як збережено на сервері
     const savePart = key => async cfg => {
         const c = sb();
-        if (!c || state.busy) throw new Error('спершу увійдіть і підтвердіть 2FA');
+        if (!c) throw new Error('бібліотека входу не завантажилась, перезавантажте сторінку');
+        if (state.busy) throw new Error('попереднє збереження ще триває, спробуйте за мить');
+        let a = null;
+        try { a = window.scopeAuth ? await window.scopeAuth.status() : null; } catch (e) { a = null; }
+        if (!a || !a.signedIn) throw new Error(NEED_SIGNIN);
+        if (!a.aal2) throw new Error(NEED_MFA);
+        // Вхід зроблено вже після відкриття вкладки: спершу читаємо збережене з сервера, щоб не затерти інші стратегії
+        if (!state.auth || !state.auth.aal2) { await load(); throw new Error('налаштування бота щойно прочитано з сервера, увімкніть ще раз.'); }
         const enabled = !!(state.row && state.row.enabled);
         const base = state.row && state.row.settings ? state.row.settings : readForm();
         const settings = { ...base, [key]: cfg };
         state.busy = true;
         try {
             const r = await c.rpc('bot_save', { p_enabled: enabled, p_settings: settings });
-            if (r.error) throw new Error(/mfa/i.test(r.error.message) ? 'потрібна 2FA' : r.error.message);
+            if (r.error) throw new Error(rpcMsg(r.error));
             state.row = { ...(state.row || {}), enabled, settings };
         } finally { state.busy = false; }
     };
@@ -158,7 +176,7 @@
         let msg;
         try {
             const r = await c.rpc('bot_resume');
-            if (r.error) throw new Error(/mfa/i.test(r.error.message) ? 'потрібна 2FA' : r.error.message);
+            if (r.error) throw new Error(rpcMsg(r.error));
             msg = 'Паузу знято.';
         } catch (e) { msg = 'Паузу не знято: ' + (e.message || e); }
         finally { state.busy = false; $('boResume').disabled = false; }
