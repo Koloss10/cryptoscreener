@@ -923,8 +923,7 @@ async function run(name, fn, browser) {
         await page.click('#stGrid [data-fam="bos"] [data-bos]');
         await page.waitForFunction(() => { const r = document.getElementById('bcTitle').getBoundingClientRect(); return r.height > 0 && r.top >= -2 && r.top < innerHeight / 2; }, null, { timeout: 3000 });
         // «Торгувати на Bybit Demo» у каталозі: зрозуміла підказка замість «permission denied», запиту немає
-        await page.click('#stGrid [data-fam="bos"]');        // будь-який клік, щоб прокрутка не заважала
-        await page.check('#stGrid [data-id="impFade"] [data-live]');
+        await page.click('#stGrid [data-id="impFade"] [data-live]');        // не check(): без збереження позначка вертається, і check() чекав би вічно
         await page.waitForFunction(() => /спершу увійдіть в акаунт Scope/.test(document.querySelector('#stGrid [data-id="impFade"] .st-note')?.textContent || ''));
         assert.equal(await page.isChecked('#stGrid [data-id="impFade"] [data-live]'), false);
         // збереження конструктора — та сама підказка
@@ -940,7 +939,7 @@ async function run(name, fn, browser) {
         await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
         await page.waitForTimeout(300);
         assert.match(await page.textContent('#boGate'), /Підтвердіть 2FA/);
-        await page.check('#stGrid [data-id="impFade"] [data-live]');
+        await page.click('#stGrid [data-id="impFade"] [data-live]');        // не check(): без збереження позначка вертається, і check() чекав би вічно
         await page.waitForFunction(() => /підтвердіть 2FA/.test(document.querySelector('#stGrid [data-id="impFade"] .st-note')?.textContent || ''));
         assert.equal(saved.length, 0);
     }, browser);
@@ -955,7 +954,7 @@ async function run(name, fn, browser) {
         page.on('dialog', d => d.accept());
         await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
         await page.waitForFunction(() => !document.getElementById('boMain').hidden && document.querySelector('#stGrid [data-id="impFade"] [data-live]'));
-        await page.check('#stGrid [data-id="impFade"] [data-live]');
+        await page.click('#stGrid [data-id="impFade"] [data-live]');        // не check(): без збереження позначка вертається, і check() чекав би вічно
         await page.waitForFunction(() => /Не збережено/.test(document.querySelector('#stGrid [data-id="impFade"] .st-note')?.textContent || ''));
         const note = await page.textContent('#stGrid [data-id="impFade"] .st-note');
         assert.match(note, /спершу увійдіть в акаунт Scope/);
