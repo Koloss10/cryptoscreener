@@ -217,7 +217,7 @@ test('монети стратегії: свої для кожної, лише п
     assert.deepEqual(n.trBreak, { p: 'mid', live: true });
     assert.deepEqual(n.impFade, { p: 'mid', live: true });
     assert.deepEqual(S.liveList({ lvlBreak: { live: true, syms: ['BTCUSDT'] }, trBreak: { live: true } }),
-        [{ id: 'lvlBreak', p: 'mid', syms: ['BTCUSDT'] }, { id: 'trBreak', p: 'mid', syms: null }]);
+        [{ id: 'lvlBreak', p: 'mid', syms: ['BTCUSDT'], spec: 'mid' }, { id: 'trBreak', p: 'mid', syms: null, spec: 'mid' }]);
     assert.deepEqual(S.symsFor({ syms: ['BTCUSDT'] }, ['ETHUSDT']), ['BTCUSDT']);
     assert.deepEqual(S.symsFor({ syms: null }, ['ETHUSDT']), ['ETHUSDT']);
     assert.ok(JSON.stringify(S.normLive(Object.fromEntries(S.SAVE_IDS.map(id => [id, { p: 'agro', live: true, syms: many }])))).length < 6000, 'вміщається в межу bot_save (8000)');
@@ -260,4 +260,70 @@ test('DCA: перший страхувальний ордер — як перш�
     assert.equal(lad.length, 8);
     assert.deepEqual(lad.slice(0, 3).map(x => +x.v.toFixed(6)), [1, 1.5, 2.25]);
     assert.deepEqual(lad.slice(0, 3).map(x => +x.dev.toFixed(6)), [1, 2.4, 4.36]);
+});
+
+// ---------- «Своє»: готова стратегія як основа, свої налаштування поверх шаблону ----------
+const full = id => Object.fromEntries(S.EDIT[id].map(([k, mn, mx]) => [k, mx]));
+
+test('своє: у кожної стратегії є поля для зміни; числа шаблонів у межах полів і на їхньому кроці', () => {
+    assert.deepEqual(Object.keys(S.EDIT).sort(), S.LIST.map(x => x.id).sort());
+    for (const id of Object.keys(S.EDIT)) for (const p of S.PROFS) {
+        const pr = S.profile(id, p);
+        for (const [k, mn, mx, st] of S.EDIT[id]) {
+            assert.ok(typeof pr[k] === 'number', `${id}.${k} є в профілі`);
+            assert.ok(pr[k] >= mn && pr[k] <= mx, `${id}.${p}.${k} = ${pr[k]} у межах ${mn}…${mx}`);
+            assert.ok(Math.abs(pr[k] / st - Math.round(pr[k] / st)) < 1e-6, `${id}.${p}.${k} = ${pr[k]} на кроці ${st}`);
+        }
+        // шаблон як «своє» без змін — це той самий шаблон
+        assert.equal(S.normOwn(id, { ...pr }, p), null, id + p);
+    }
+});
+
+test('своє: лише відомі поля, межі, крок, кома як десятковий знак; збіг із шаблоном відкидається', () => {
+    assert.deepEqual(S.normOwn('lvlBreak', { sl: 0.7, tp: '2,55', touch: 99, fake: -3, tf: 1, minNatr: 9, bogus: 1, pause: 'x' }, 'mid'),
+        { sl: 0.7, tp: 2.6, touch: 5, fake: 0 });
+    assert.deepEqual(S.normOwn('lvlBreak', { sl: 1, tp: 3 }, 'mid'), null, 'усе як у «Помірному»');
+    assert.deepEqual(S.normOwn('dca', { sl: 7.3, so: 2.4 }, 'calm'), { so: 2, sl: 7.5 });
+    for (const v of [null, 5, 'x', [], undefined]) assert.equal(S.normOwn('lvlBreak', v, 'mid'), null);
+    assert.equal(S.normOwn('nope', { sl: 1 }, 'mid'), null);
+});
+
+test('своє: профіль = шаблон зі змінами; ведення угоди й сигнали беруть свої числа', () => {
+    const own = { p: 'mid', own: { sl: 0.6, tp: 2.5, part: 0, trail: 0 } }, pr = S.profile('lvlBounce', own);
+    assert.equal(pr.sl, 0.6); assert.equal(pr.tp, 2.5); assert.equal(pr.part, 0); assert.equal(pr.touch, S.profile('lvlBounce', 'mid').touch);
+    assert.ok(Object.isFrozen(pr));
+    const o = S.mgOpt(pr);
+    assert.equal(o.gridPct, 100); assert.equal(o.trailNatr, Infinity, 'трейлінг 0 — вимкнено');
+    // свій стоп у % для імпульсу піднімає стелю стопа
+    assert.equal(S.profile('impCont', { p: 'mid', own: { slPct: 12 } }).cap, 12);
+    const pl = S.plan(0, { dir: 1, stopPct: 12, tpPct: 10 }, 100, 1, S.profile('impCont', { p: 'mid', own: { slPct: 12 } }));
+    assert.equal(+pl.stop.toFixed(6), 88);
+    // перевірка на історії зі своїм профілем відрізняється від шаблону, якщо змінено числа
+    const c = walk(4000);
+    const a = S.summary(S.run('lvlBreak', c, 'mid'), 100, 1000), b = S.summary(S.run('lvlBreak', c, { p: 'mid', own: { touch: 1, brk: 0.05, tp: 0.5, sl: 0.2 } }), 100, 1000);
+    assert.notDeepEqual(a, b);
+});
+
+test('своє в налаштуваннях: p = own з base і змінами; без змін — шаблон; свої зміни зберігаються й при вибраному шаблоні', () => {
+    const n = S.normLive({
+        lvlBreak: { p: 'own', base: 'agro', own: { sl: 0.9 }, live: true },
+        trBreak: { p: 'own', base: 'mid', own: { sl: 1 }, live: true },          // як у шаблоні — це просто шаблон
+        impFade: { p: 'calm', base: 'mid', own: { tpPct: 5 } },                    // своє збережене, але вибрано шаблон
+        dca: { p: 'own', own: { tp: 3 } },                                         // base не вказано — від «Помірного»
+        impCont: { p: 'own', base: 'bad', own: 'x' },
+    });
+    assert.deepEqual(n.lvlBreak, { p: 'own', live: true, base: 'agro', own: { sl: 0.9 } });
+    assert.deepEqual(n.trBreak, { p: 'mid', live: true });
+    assert.deepEqual(n.impFade, { p: 'calm', live: false, base: 'mid', own: { tpPct: 5 } });
+    assert.deepEqual(n.dca, { p: 'own', live: false, base: 'mid', own: { tp: 3 } });
+    assert.deepEqual(n.impCont, { p: 'mid', live: false });
+    assert.deepEqual(S.specOf('lvlBreak', n.lvlBreak), { p: 'agro', own: { sl: 0.9 } });
+    assert.equal(S.specOf('impFade', n.impFade), 'calm');
+    assert.deepEqual(S.liveList({ lvlBreak: n.lvlBreak }), [{ id: 'lvlBreak', p: 'own', syms: null, spec: { p: 'agro', own: { sl: 0.9 } } }]);
+    // і для живого сигналу: liveSignal зі своїм профілем не падає
+    assert.doesNotThrow(() => S.liveSignal('lvlBreak', walk(2000), S.specOf('lvlBreak', n.lvlBreak)));
+    // найбільші свої зміни для всіх стратегій з монетами — у межі bot_save (8000 разом із «Зламом структури»)
+    const many = Array.from({ length: 40 }, (_, i) => `C${i}USDT`);
+    const big = Object.fromEntries(S.SAVE_IDS.map(id => [id, { p: 'own', base: 'agro', own: full(id), live: true, syms: many }]));
+    assert.ok(JSON.stringify(S.normLive(big)).length < 4500, String(JSON.stringify(S.normLive(big)).length));
 });

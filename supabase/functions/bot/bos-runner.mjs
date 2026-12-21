@@ -1,5 +1,5 @@
 // Один запуск стратегій для користувача (викликає runner.mjs після звірки з біржею): «Злам структури» (strategy = 'bos')
-// і стратегії каталогу (js/trade/strat-core.js, копія поруч; strategy = id, налаштування — settings.strat[id] = { p, live, syms? }).
+// і стратегії каталогу (js/trade/strat-core.js, копія поруч; strategy = id, налаштування — settings.strat[id] = { p, live, syms?, base?, own? }; p = 'own' — своє: шаблон base зі змінами own).
 // Без мережі й бази: усе через deps. Тести: tests/bot-bos-live.test.mjs, tests/bot-strat-live.test.mjs.
 //
 // 1) Відкриті угоди будь-якої стратегії (план угоди несе свої параметри ведення в plan.opt): нові закриті свічки → модель (стоп, тейки, аварійні виходи); позиції вже немає →
@@ -227,7 +227,7 @@ export async function runBos(u, deps, ctx) {
         const off = all.length ? nowMin % all.length : 0, queue = [...all.slice(off), ...all.slice(0, off)];
         let checked = 0;
         for (const { x, sym } of queue) {
-            const { id, p } = x, pr = SC.profile(id, p), name = SC.LIST.find(q => q.id === id).name;
+            const { id } = x, p = x.spec || x.p, pr = SC.profile(id, p), name = SC.LIST.find(q => q.id === id).name;
             if (deps.now() - nowMs > SCAN_MS) { notes.push(`Стратегії: за цей запуск перевірено ${checked} з ${queue.length} монет, решта — наступних запусків.`); return false; }
             checked++;
             const mine = rows.filter(r => r.symbol === sym && r.strategy === id);
@@ -282,7 +282,7 @@ export async function runBos(u, deps, ctx) {
     // Усереднення: вхід без сигналу на першій вільній зі своїх монет (не вибрано — пар бота) після паузи профілю;
     // кілька угод на різних монетах, бюджети всіх угод DCA разом — у межах спільної стелі (dcaEntrySize, used)
     async function tryDca() {
-        const SC = deps.SC, { p } = dcaLive, pr = SC.profile(SC.DCA_ID, p);
+        const SC = deps.SC, p = dcaLive.spec || dcaLive.p, pr = SC.profile(SC.DCA_ID, p);
         const active = rows.filter(r => r.status === 'open' || r.status === 'opening');
         const used = active.filter(r => r.strategy === SC.DCA_ID).reduce((a, r) => a + dcaBudgetOf(SC, r.plan), 0);
         // DCA входить без сигналу: коли торгують і інші стратегії, лишаємо їм хоча б одне місце

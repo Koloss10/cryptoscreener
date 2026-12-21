@@ -21,7 +21,7 @@ const r2 = v => Math.round(v * 100) / 100;
 // Профілі DCA без стопу (як у конструкторі); для перевірки шляху зі стопом — та сама стратегія зі стопом sl % від першого входу
 const withSl = sl => ({ ...SC, profile: (id, p) => (id === SC.DCA_ID ? { ...SC.profile(id, p), sl } : SC.profile(id, p)) });
 
-function world({ p = 'calm', symbols = ['ZZZUSDT'], trades = [], maxOpen = 2, maxHoldH = 24, sl = 0 } = {}) {
+function world({ p = 'calm', symbols = ['ZZZUSDT'], trades = [], maxOpen = 2, maxHoldH = 24, sl = 0, dca = null } = {}) {
     const db = { trades: trades.map((t, i) => ({ id: i + 1, ...t })), status: null, nextId: 100, events: [] };
     const calls = { orders: [], closes: [], stops: [], limits: [], cancels: [] };
     const orders = new Map();
@@ -57,7 +57,7 @@ function world({ p = 'calm', symbols = ['ZZZUSDT'], trades = [], maxOpen = 2, ma
             if (url.includes('/kline')) return { retCode: 0, result: { list: [] } };
             return { retCode: 0, result: { list: symbols.map(symbol => ({ symbol, lastPrice: '100', turnover24h: '9e8', lowPrice24h: '99', highPrice24h: '103', price24hPcnt: '0.01' })) } };
         },
-        listUsers: async () => [{ user_id: 'u1', settings: { enabled: true, exchange: 'bybit', symbols, deposit: 1000, riskPct: 1, lev: 3, maxOpen, maxHoldH, strat: { dca: { p, live: true } } } }],
+        listUsers: async () => [{ user_id: 'u1', settings: { enabled: true, exchange: 'bybit', symbols, deposit: 1000, riskPct: 1, lev: 3, maxOpen, maxHoldH, strat: { dca: dca || { p, live: true } } } }],
         openTrades: async () => db.trades.filter(t => t.status === 'opening' || t.status === 'open').map(t => ({ ...t })),
         stratTrades: async () => db.trades.filter(t => t.strategy).map(t => ({ ...t })),
         closedToday: async () => [], lastOpenAt: async () => null,
@@ -333,4 +333,20 @@ test('стеля DCA спільна: усі угоди «Усереднення�
     const pr = SC.profile('dca', 'agro'), z = SC.dcaSize(pr, 1, 1, Infinity);
     assert.equal(Math.round(DL.dcaBudgetOf(SC, { first: 5.1, steps: z.rungs })), Math.round(5.1 * z.sumV));
     assert.equal(DL.dcaBudgetOf(SC, { first: 5.1, steps: z.rungs, budget: 77 }), 77);
+});
+
+test('своє «Усереднення» (шаблон зі змінами, як у конструкторі): сервер торгує зі своїми числами; збережене своє при вибраному шаблоні не торгує', async () => {
+    const w = world({ dca: { p: 'own', base: 'calm', own: { tp: 2, so: 3, step: 2 }, live: true } });
+    await runAll(w.deps);
+    assert.equal(w.calls.orders.length, 1, w.db.status);
+    const t = w.db.trades[0];
+    assert.equal(t.plan.tpPct, 2); assert.equal(t.plan.steps.length, 3); assert.equal(t.plan.steps[0].dev, 2);
+    assert.deepEqual(t.plan.prof, { p: 'calm', own: { so: 3, step: 2, tp: 2 } }, 'у записі угоди — з чим саме увійшли');
+    const tp = w.calls.limits.filter(x => x.ro);
+    assert.equal(tp[0].px, 102);
+    // своє збережено, але вибрано шаблон «Спокійний» — торгує шаблон
+    const w2 = world({ dca: { p: 'calm', base: 'calm', own: { tp: 2 }, live: true } });
+    await runAll(w2.deps);
+    assert.equal(w2.db.trades[0].plan.tpPct, SC.profile('dca', 'calm').tp);
+    assert.equal(w2.db.trades[0].plan.prof, 'calm');
 });

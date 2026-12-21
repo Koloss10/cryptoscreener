@@ -196,3 +196,15 @@ test('багато монет: пошук сигналів зупиняєтьс�
     assert.match(w.db.status, /перевірено 1 з 3 монет, решта — наступних запусків/);
     assert.deepEqual([...new Set(seen)].sort(), ['AAAUSDT', 'BBBUSDT', 'ZZZUSDT'], 'за три запуски черга дійшла до всіх монет: ' + seen);
 });
+
+test('своя стратегія з готової: сервер входить зі своїми стопом, тейком і виходами; у плані — з чим саме увійшли', async () => {
+    const w = world({ strat: { lvlBreak: { p: 'own', base: 'agro', own: { sl: 1.2, tp: 3.5, fake: 0 }, live: true } } });
+    await runAll(w.deps);
+    assert.equal(w.calls.orders.length, 1, w.db.status);
+    const t = w.db.trades[0];
+    assert.deepEqual(t.plan.prof, { p: 'agro', own: { sl: 1.2, tp: 3.5, fake: 0 } });
+    assert.ok(Math.abs(t.plan.stop - (t.plan.entry - 1.2 * t.plan.u)) < 1e-9, 'свій стоп 1,2 NATR від входу');
+    assert.ok(Math.abs(t.plan.target - (t.plan.entry + 3.5 * t.plan.u)) < 1e-9, 'свій тейк 3,5 NATR від входу');
+    assert.equal(t.plan.opt.fakeNatr, 'Inf', 'вихід на хибному пробої вимкнено (0)');
+    assert.equal(t.plan.opt.trailNatr, 1.5, 'чого не змінювали — як у шаблоні');
+});

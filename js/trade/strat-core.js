@@ -87,7 +87,61 @@
 
     const normProfile = p => (PROFS.includes(p) ? p : 'mid');
     const find = id => LIST.find(x => x.id === id) || null;
-    const profile = (id, p) => (PROFILES[id] ? PROFILES[id][normProfile(p)] : null);
+
+    // «Своє» (як у конструкторі, на який орієнтувався власник: змінили будь-яке поле шаблону — профіль стає своїм).
+    // Що можна змінити в кожній стратегії: [ключ, мін, макс, крок]. Одиниці — як у PROFILES; 0 там, де мін 0, — «вимкнено».
+    // Таймфрейм рівнів і ліній (tf, pr, maxAge) і мінімальний NATR не змінюються: на них зав'язані рівні й перевірка.
+    const OWN = 'own';
+    const LV_EXIT = [['part', 0, 90, 5], ['trail', 0, 10, 0.1], ['trailFrom', 0, 5, 0.1], ['pause', 0, 1440, 0.5]];
+    const DEN = [['wallX', 1.5, 20, 0.5], ['sl', 0.05, 2, 0.05], ['rr', 0.5, 5, 0.1], ['tmr', 0, 4320, 1], ['pause', 0, 1440, 0.5]];
+    const EDIT = Object.freeze({
+        denBounce: [['dist', 0.1, 3, 0.1], ...DEN],
+        denBreak: [['eat', 10, 95, 5], ...DEN],
+        lvlBounce: [['touch', 1, 5, 1], ['zone', 0.02, 1, 0.01], ['pierce', 0.05, 1, 0.05], ['sl', 0.1, 5, 0.1], ['tp', 0.3, 10, 0.1], ...LV_EXIT],
+        lvlBreak: [['touch', 1, 5, 1], ['brk', 0.05, 2, 0.05], ['sl', 0.1, 5, 0.1], ['tp', 0.3, 10, 0.1], ['fake', 0, 2, 0.05], ...LV_EXIT],
+        trBounce: [['zone', 0.02, 1, 0.01], ['pierce', 0.05, 1, 0.05], ['sl', 0.1, 5, 0.1], ['tp', 0.3, 10, 0.1], ...LV_EXIT],
+        trBreak: [['brk', 0.05, 2, 0.05], ['sl', 0.1, 5, 0.1], ['tp', 0.3, 10, 0.1], ['fake', 0, 2, 0.05], ...LV_EXIT],
+        impFade: [['range', 5, 200, 0.1], ['mv', 0.5, 30, 0.01], ['win', 5, 720, 1], ['volX', 0, 10, 0.001], ['tpPct', 0.3, 50, 0.1], ['part', 0, 90, 5],
+            ['slPct', 0.5, 30, 0.5], ['tmr', 0, 4320, 1], ['pause', 0, 1440, 0.5]],
+        impCont: [['rise', 5, 300, 1], ['mv', 0.5, 30, 0.1], ['win', 5, 720, 1], ['slPct', 0.5, 30, 0.5], ['tpPct', 0.5, 100, 0.5], ['part', 0, 90, 5],
+            ['trail', 0, 30, 0.5], ['beOff', 0, 2, 0.05], ['tmr', 0, 4320, 1], ['pause', 0, 1440, 0.5]],
+        dca: [['so', 1, 15, 1], ['step', 0.2, 10, 0.1], ['stepX', 1, 3, 0.05], ['volX', 1, 3, 0.05], ['tp', 0.2, 10, 0.1], ['sl', 0, 50, 0.5], ['pause', 0, 1440, 0.5]],
+    });
+    const dec = st => (String(st).split('.')[1] || '').length;
+    // Свої зміни стратегії: лише відомі ключі, числа в межах і з кроком поля; те, що збігається з шаблоном p, відкидається.
+    // null — змін немає (тоді це просто шаблон).
+    function normOwn(id, raw, p) {
+        const ed = EDIT[id], base = PROFILES[id] && PROFILES[id][normProfile(p)];
+        if (!ed || !base || !raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+        const out = {};
+        for (const [k, mn, mx, st] of ed) {
+            if (!(k in raw)) continue;
+            const v = typeof raw[k] === 'number' ? raw[k] : typeof raw[k] === 'string' && raw[k].trim() ? Number(raw[k].replace(',', '.')) : NaN;
+            if (!isFinite(v)) continue;
+            const x = +(Math.round(Math.min(mx, Math.max(mn, v)) / st + 1e-9) * st).toFixed(dec(st));
+            if (x !== base[k]) out[k] = x;
+        }
+        return Object.keys(out).length ? out : null;
+    }
+    // Профіль: назва шаблону ('calm' | 'mid' | 'agro') або своє { p: шаблон, own: { ключ: число } } — шаблон зі змінами.
+    // Свій стоп у % для стратегій з unit: 'pct' піднімає й стелю стопа (cap), інакше він обрізався б на STOP_CAP.
+    function profile(id, p) {
+        if (!PROFILES[id]) return null;
+        if (!p || typeof p !== 'object') return PROFILES[id][normProfile(p)];
+        const base = PROFILES[id][normProfile(p.p)], own = normOwn(id, p.own, p.p);
+        if (!own) return base;
+        const out = Object.assign({}, base, own);
+        if (own.slPct !== undefined && base.unit === 'pct') out.cap = Math.max(base.cap || STOP_CAP, own.slPct);
+        return Object.freeze(out);
+    }
+    // Запис налаштувань стратегії { p, base?, own? } → профіль для profile(): своє лише коли p === 'own' і зміни є.
+    // base — шаблон, від якого зроблено своє (p може бути шаблоном, тоді своє лише зберігається, не торгує).
+    function specOf(id, x) {
+        if (!x || typeof x !== 'object') return normProfile(x);
+        if (x.p !== OWN) return normProfile(x.p);
+        const own = normOwn(id, x.own, x.base);
+        return own ? { p: normProfile(x.base), own } : normProfile(x.base);
+    }
     const canRun = id => !!find(id) && find(id).needs === 'candles';
 
     // Свої монети стратегії (будь-які пари USDT біржі, до STRAT_SYMS_MAX): null — немає, тоді торгує на парах бота
@@ -100,18 +154,21 @@
     }
     const symsFor = (x, botSyms) => (x && x.syms && x.syms.length ? x.syms : botSyms);
 
-    // Налаштування торгівлі каталогом із бази (settings.strat): { id: { p, live, syms? } }; невідоме відкидається, live — лише строго true
+    // Налаштування торгівлі каталогом із бази (settings.strat): { id: { p, live, syms?, base?, own? } }; невідоме відкидається,
+    // live — лише строго true. p — шаблон або 'own' (своє: шаблон base зі змінами own; без змін — просто base).
+    // liveList дає spec — профіль для profile()/liveSignal (шаблон або своє).
     function normLive(raw) {
         const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}, out = {};
         for (const id of SAVE_IDS) {
             const x = o[id];
             if (!x || typeof x !== 'object') continue;
-            const syms = normSyms(x.syms);
-            out[id] = { p: normProfile(x.p), live: x.live === true, ...(syms ? { syms } : {}) };
+            const syms = normSyms(x.syms), base = normProfile(x.p === OWN ? x.base : x.base || x.p), own = normOwn(id, x.own, base);
+            const p = x.p === OWN ? (own ? OWN : base) : normProfile(x.p);
+            out[id] = { p, live: x.live === true, ...(syms ? { syms } : {}), ...(own ? { base, own } : {}) };
         }
         return out;
     }
-    const liveList = raw => Object.entries(normLive(raw)).filter(([, x]) => x.live).map(([id, x]) => ({ id, p: x.p, syms: x.syms || null }));
+    const liveList = raw => Object.entries(normLive(raw)).filter(([, x]) => x.live).map(([id, x]) => ({ id, p: x.p, syms: x.syms || null, spec: specOf(id, x) }));
 
     // Параметри ведення угоди для BosCore.tradeStep: усе, чого профіль не вмикає, вимкнено
     // Частковий тейк (part %) закриває частину позиції, далі беззбиток (зсув beOff %) і трейлінг ведуть решту.
@@ -423,7 +480,7 @@
     // Підсумки перевірки: як у «Зламі структури» (сума на угоду stake, депозит deposit)
     const summary = (trades, stake = 100, deposit = 1000) => core().stats(trades, stake, deposit);
 
-    const api = { LIST, LIVE_IDS, BOOK_IDS, DCA_ID, DCA_MAX_USD, SAVE_IDS, STRAT_SYMS_MAX, normSyms, symsFor, dcaSize, PROFILES, PROFS, STOP_CAP, normLive, liveList, mgOpt, normProfile, profile, canRun, run, scan, liveSignal, plan, summary, columns, dcaLadder, signals: SIG };
+    const api = { LIST, LIVE_IDS, BOOK_IDS, DCA_ID, DCA_MAX_USD, SAVE_IDS, STRAT_SYMS_MAX, normSyms, symsFor, dcaSize, PROFILES, PROFS, STOP_CAP, normLive, liveList, mgOpt, normProfile, profile, OWN, EDIT, normOwn, specOf, canRun, run, scan, liveSignal, plan, summary, columns, dcaLadder, signals: SIG };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.StratCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
