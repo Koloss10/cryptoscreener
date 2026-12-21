@@ -7,8 +7,10 @@
     const A = window.AssistCore;
     const $ = id => document.getElementById(id);
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-    const FIELDS = ['deposit', 'riskPct', 'slNatr', 'rr', 'lev', 'maxOpen', 'dailyLossPct', 'ddPausePct', 'cooldownMin', 'maxHoldH'];
-    const DEF = { exchange: 'bybit', symbols: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'], maxOpen: 1, dailyLossPct: 3, ddPausePct: 10, cooldownMin: 15, maxHoldH: 24, ...A.DEFAULTS };
+    // Запобіжники (supabase/functions/bot/guards.mjs): 0 — вимкнено; межі однаково обрізає сервер
+    const GUARDS = { coinDayMax: 0, stopsN: 0, stopsWinMin: 60, stopsPauseMin: 60, coinStopsN: 0, coinBlockMin: 240, btcMovePct: 0, btcWinMin: 15, marginCap: 0 };
+    const FIELDS = ['deposit', 'riskPct', 'slNatr', 'rr', 'lev', 'maxOpen', 'dailyLossPct', 'ddPausePct', 'cooldownMin', 'maxHoldH', ...Object.keys(GUARDS)];
+    const DEF = { exchange: 'bybit', symbols: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'], maxOpen: 1, dailyLossPct: 3, ddPausePct: 10, cooldownMin: 15, maxHoldH: 24, ...GUARDS, ...A.DEFAULTS };
     const STATS_DAYS = 30;
     const state = { auth: null, row: null, trades: [], events: [], busy: false, msg: '' };
     const sb = () => window.scopeAuth && window.scopeAuth.client && window.scopeAuth.client();

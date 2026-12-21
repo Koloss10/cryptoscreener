@@ -500,6 +500,21 @@
                 <label>Пауза після входу, хв<input id="bo_cooldownMin" type="number" min="1" max="240" step="1" inputmode="numeric"></label>
                 <label>Найдовше в угоді, год<input id="bo_maxHoldH" type="number" min="1" max="72" step="1" inputmode="numeric"></label>
             </div>
+            <details class="bo-guards">
+                <summary>Запобіжники (0 — вимкнено)</summary>
+                <p class="lv-note">Діють для бота й усіх стратегій. Пауза знімається сама, коли мине час.</p>
+                <div class="lv-filters">
+                    <label>Входів на монету за добу<input id="bo_coinDayMax" type="number" min="0" max="20" step="1" inputmode="numeric"></label>
+                    <label>Пауза після збитків: скільки угод<input id="bo_stopsN" type="number" min="0" max="10" step="1" inputmode="numeric"></label>
+                    <label>…за хвилин<input id="bo_stopsWinMin" type="number" min="5" max="1440" step="5" inputmode="numeric"></label>
+                    <label>…пауза, хв<input id="bo_stopsPauseMin" type="number" min="5" max="1440" step="5" inputmode="numeric"></label>
+                    <label>Блок монети: збитків на ній<input id="bo_coinStopsN" type="number" min="0" max="10" step="1" inputmode="numeric"></label>
+                    <label>…за хвилин<input id="bo_coinBlockMin" type="number" min="5" max="1440" step="5" inputmode="numeric"></label>
+                    <label>Пауза на русі BTC, %<input id="bo_btcMovePct" type="number" min="0" max="20" step="0.1" inputmode="decimal"></label>
+                    <label>…за хвилин<input id="bo_btcWinMin" type="number" min="1" max="240" step="1" inputmode="numeric"></label>
+                    <label>Маржа всіх угод до, USDT<input id="bo_marginCap" type="number" min="0" max="5000" step="10" inputmode="decimal"></label>
+                </div>
+            </details>
             <p id="boRisk" class="lv-note"></p>
             <div id="boPause" class="bo-pause" role="alert" hidden>
                 <p id="boPauseText"></p>

@@ -56,6 +56,14 @@ Deno.serve(async (req: Request) => {
       const byId = new Map([...recent, ...open].map((r: { id: number }) => [r.id, r]));
       return [...byId.values()].sort((a: { id: number }, b: { id: number }) => a.id - b.id);
     },
+    // запобіжники (guards.mjs): усі угоди бота, відкриті або закриті після since, і всі відкриті
+    recentTrades: async (uid: string, since: string) => {
+      const base = () => db.from("bot_trades").select("id,symbol,status,pnl,notional,lev,created_at,closed_at,plan").eq("user_id", uid);
+      const made = must(await base().gte("created_at", since)) ?? [];
+      const closed = must(await base().gte("closed_at", since)) ?? [];
+      const open = must(await base().in("status", ["opening", "open"])) ?? [];
+      return [...new Map([...made, ...closed, ...open].map((r: { id: number }) => [r.id, r])).values()];
+    },
     lastOpenAt: async (uid: string) => {
       const r = must(await db.from("bot_trades").select("created_at").eq("user_id", uid).order("created_at", { ascending: false }).limit(1)) as { created_at: string }[];
       return r && r[0] ? Date.parse(r[0].created_at) : null;
