@@ -68,3 +68,17 @@
 .st-live-res b { font-weight: 600; color: var(--mu); }
 .st-live-res.up { border-left-color: var(--up); }
 .st-live-res.dn { border-left-color: var(--dn); }
+/* Свої виходи стратегії: згорнута форма на картці */
+.st-exits { padding: 8px; border-radius: 12px; background: color-mix(in srgb, var(--pan) 60%, transparent); }
+.st-exits summary { cursor: pointer; font-size: 13px; font-weight: 600; min-height: 28px; display: flex; align-items: center; }
+.st-exits summary:hover { color: var(--tx); }
+.st-exits[open] summary { margin-bottom: 6px; }
+.st-x { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; margin: 6px 0; font-size: 12px; }
+.st-xl { color: var(--mu); }
+.st-xr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.st-xr i { font-style: normal; color: var(--mu); }
+.st-xr input, .st-xr select { min-height: 32px; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--bd, color-mix(in srgb, var(--mu) 40%, transparent)); background: var(--bg); color: var(--tx); font: inherit; }
+.st-xr input { width: 72px; }
+.st-xr select { max-width: 150px; }
+.st-xr input:focus-visible, .st-xr select:focus-visible { outline: 2px solid var(--ac, var(--up)); outline-offset: 1px; }
+.st-xr[hidden], .st-xr [hidden] { display: none; }

@@ -63,7 +63,20 @@
         return f;
     }
 
-    const api = { FAMILIES, PROFILE_TXT, TEXT, facts };
+    // Свої виходи (StratCore.normExits) одним рядком; '' — виходи профілю
+    const UNIT = { pct: v => `${nf(v)} %`, natr: v => `${nf(v)} NATR`, tick: v => `${nf(v, 0)} тіків`, rr: v => `${nf(v)} стопа` };
+    const dist = d => UNIT[d.u](d.v);
+    function exitsTxt(e) {
+        if (!e) return '';
+        const f = [e.sl ? `стоп ${dist(e.sl)}` : 'стоп за структурою стратегії',
+            `тейк ${dist(e.tp)}${e.grid > 1 ? ` сіткою з ${e.grid}` : ''}${e.gridPct < 100 ? ` (${e.gridPct} % позиції)` : ''}`];
+        if (e.be > 0) f.push(`беззбиток після ${e.be}-го тейка`);
+        if (e.tr) f.push(`трейлінг ${dist(e.tr)} після ходу ${dist(e.trFrom)}`);
+        if (e.tmr > 0) f.push(`таймер ${mins(e.tmr)}`);
+        return 'Свої виходи: ' + f.join(', ');
+    }
+
+    const api = { FAMILIES, PROFILE_TXT, TEXT, facts, exitsTxt };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.StratCatalog = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1191,6 +1191,57 @@ async function run(name, fn, browser) {
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
     }, browser);
 
+    await run('bot tab: own exits per strategy — collapsed form, units %/NATR/ticks, kept in browser until live, saved with the strategy', async page => {
+        await tradeSetup(page);
+        const ex = { on: true, sl: { v: 1, u: 'pct' }, tp: { v: 3, u: 'rr' }, grid: 2, gridPct: 60, be: 1, beOff: 0.05, tr: null, trFrom: { v: 2, u: 'natr' }, tmr: 0 };
+        const saved = await botRoutes(page, {
+            row: { enabled: true, settings: { exchange: 'bybit', symbols: ['ETHUSDT'], deposit: 1000, strat: { trBreak: { p: 'mid', live: true, exits: ex } } }, last_run_at: null, last_note: null },
+        });
+        page.on('dialog', d => d.accept());
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForFunction(() => !document.getElementById('boMain').hidden && /Свої виходи: стоп 1 %/.test(document.querySelector('#stGrid [data-id="trBreak"] .st-facts')?.textContent || ''));
+        assert.match(await page.textContent('#stGrid [data-id="trBreak"] .st-facts'), /тейк 3 стопа сіткою з 2 \(60 % позиції\), беззбиток після 1-го тейка/);
+        assert.equal(await page.locator('#stGrid [data-id="dca"] .st-exits').count(), 0, 'у DCA свої тейк і стоп');
+        assert.equal(await page.locator('#stGrid [data-id="denBounce"] .st-exits').count(), 1);
+        assert.equal(await page.isVisible('#stGrid [data-id="lvlBreak"] [data-x="tpV"]'), false, 'згорнуто');
+        // стратегія не торгує: виходи лише в браузері, перевірка на історії вже бере їх
+        await page.click('#stGrid [data-id="lvlBreak"] .st-exits summary');
+        assert.equal(await page.inputValue('#stGrid [data-id="lvlBreak"] [data-x="tpV"]'), '2', 'заповнено з профілю');
+        await page.check('#stGrid [data-id="lvlBreak"] [data-x="on"]');
+        assert.equal(await page.isVisible('#stGrid [data-id="lvlBreak"] [data-x="slV"]'), false, 'стоп за структурою — без відстані');
+        await page.selectOption('#stGrid [data-id="lvlBreak"] [data-x="slU"]', 'tick');
+        assert.equal(await page.isVisible('#stGrid [data-id="lvlBreak"] [data-x="slV"]'), true);
+        await page.fill('#stGrid [data-id="lvlBreak"] [data-x="slV"]', '30');
+        await page.selectOption('#stGrid [data-id="lvlBreak"] [data-x="trU"]', 'natr');
+        await page.fill('#stGrid [data-id="lvlBreak"] [data-x="trV"]', '1.5');
+        await page.click('#stGrid [data-id="lvlBreak"] [data-xsave]');
+        await page.waitForFunction(() => /Виходи збережено в цьому браузері/.test(document.querySelector('#stGrid [data-id="lvlBreak"]').textContent));
+        assert.match(await page.textContent('#stGrid [data-id="lvlBreak"] .st-facts'), /Свої виходи: стоп 30 тіків.*трейлінг 1,5 NATR/);
+        assert.equal(saved.length, 0);
+        assert.equal(await page.isVisible('#stGrid [data-id="lvlBreak"] [data-x="tpV"]'), true, 'форма лишилась відкритою');
+        // збережено в браузері; без перезавантаження: Chromium записує localStorage на диск із запізненням, і перезавантаження одразу
+        // після запису інколи читає старе сховище (як і в «Скинути профіль», profile.js) — це особливість тесту, не форми
+        const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('stExits')).lvlBreak);
+        assert.equal(kept.on, true); assert.equal(kept.slU, 'tick'); assert.equal(kept.slV, 30);
+        // увімкнення торгівлі — разом зі своїми виходами
+        await page.check('#stGrid [data-id="lvlBreak"] [data-live]');
+        await page.waitForFunction(() => /Бот торгує цією стратегією/.test(document.querySelector('#stGrid [data-id="lvlBreak"]').textContent));
+        assert.deepEqual(saved.at(-1).p_settings.strat.lvlBreak.exits.sl, { v: 30, u: 'tick' });
+        assert.deepEqual(saved.at(-1).p_settings.strat.lvlBreak.exits.tr, { v: 1.5, u: 'natr' });
+        // стратегія торгує: зміна виходів — одразу на сервер; вимкнули свої виходи — ключа exits немає (профіль)
+        await page.click('#stGrid [data-id="trBreak"] .st-exits summary');
+        assert.equal(await page.inputValue('#stGrid [data-id="trBreak"] [data-x="slV"]'), '1');
+        await page.fill('#stGrid [data-id="trBreak"] [data-x="slV"]', '2');
+        await page.click('#stGrid [data-id="trBreak"] [data-xsave]');
+        await page.waitForFunction(() => /Виходи збережено: бот веде з ними нові угоди/.test(document.querySelector('#stGrid [data-id="trBreak"]').textContent));
+        assert.deepEqual(saved.at(-1).p_settings.strat.trBreak.exits.sl, { v: 2, u: 'pct' });
+        await page.uncheck('#stGrid [data-id="trBreak"] [data-x="on"]');
+        await page.click('#stGrid [data-id="trBreak"] [data-xsave]');
+        await page.waitForFunction(() => /Виходи — як у профілі/.test(document.querySelector('#stGrid [data-id="trBreak"]').textContent));
+        assert.equal(saved.at(-1).p_settings.strat.trBreak.exits, undefined);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    }, browser);
+
     await run('bot tab: strategy cards show their own Bybit Demo results for 30 days (count, wins, sum with sign, open coins)', async page => {
         await tradeSetup(page);
         const reqs = [];
