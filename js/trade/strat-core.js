@@ -164,15 +164,73 @@
             if (!x || typeof x !== 'object') continue;
             const syms = normSyms(x.syms), base = normProfile(x.p === OWN ? x.base : x.base || x.p), own = normOwn(id, x.own, base);
             const p = x.p === OWN ? (own ? OWN : base) : normProfile(x.p);
-            out[id] = { p, live: x.live === true, ...(syms ? { syms } : {}), ...(own ? { base, own } : {}) };
+            const exits = id !== DCA_ID ? normExits(x.exits) : null;
+            out[id] = { p, live: x.live === true, ...(syms ? { syms } : {}), ...(own ? { base, own } : {}), ...(exits ? { exits } : {}) };
         }
         return out;
     }
-    const liveList = raw => Object.entries(normLive(raw)).filter(([, x]) => x.live).map(([id, x]) => ({ id, p: x.p, syms: x.syms || null, spec: specOf(id, x) }));
+    const liveList = raw => Object.entries(normLive(raw)).filter(([, x]) => x.live)
+        .map(([id, x]) => ({ id, p: x.p, syms: x.syms || null, spec: specOf(id, x), ...(x.exits ? { exits: x.exits } : {}) }));
 
-    // Параметри ведення угоди для BosCore.tradeStep: усе, чого профіль не вмикає, вимкнено
-    // Частковий тейк (part %) закриває частину позиції, далі беззбиток (зсув beOff %) і трейлінг ведуть решту.
-    function mgOpt(pr) {
+    // ---------- Свої виходи (settings.strat[id].exits): замість виходів профілю, для всіх стратегій, крім DCA ----------
+    // Відстані від ціни входу: { v, u }, u — 'pct' (% ціни), 'natr' (× NATR), 'tick' (кроків ціни біржі), для тейка ще 'rr' (у стопах).
+    // sl: null — стоп за структурою стратегії (рівень, лінія, заявка); tr: null — без трейлінгу; be: 0 — без беззбитку, N — після N-го тейка;
+    // grid — тейків сіткою до тейка, gridPct — яку частку позиції вони закривають (решту — стоп, трейлінг або таймер); tmr: 0 — без таймера.
+    const EXIT_BOUNDS = { pct: [0.05, 20], natr: [0.1, 50], tick: [1, 10000], rr: [0.2, 20] };
+    const EXITS_DEFAULT = Object.freeze({ on: true, sl: null, tp: Object.freeze({ v: 2, u: 'rr' }), grid: 1, gridPct: 100, be: 0, beOff: 0.05,
+        tr: null, trFrom: Object.freeze({ v: 2, u: 'natr' }), tmr: 0 });
+    const fin = v => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(+v) ? +v : null);
+    const clampN = (v, lo, hi, d) => { const n = fin(v); return n === null ? d : Math.min(hi, Math.max(lo, n)); };
+    function normDist(raw, units) {
+        if (!raw || typeof raw !== 'object' || !units.includes(raw.u) || fin(raw.v) === null) return null;
+        const [lo, hi] = EXIT_BOUNDS[raw.u];
+        return { v: Math.min(hi, Math.max(lo, fin(raw.v))), u: raw.u };
+    }
+    function normExits(raw) {
+        if (!raw || typeof raw !== 'object' || raw.on !== true) return null;
+        const D = EXITS_DEFAULT, grid = Math.round(clampN(raw.grid, 1, 10, D.grid));
+        const sl = normDist(raw.sl, ['pct', 'natr', 'tick']);
+        if (sl && sl.u === 'pct') sl.v = Math.min(STOP_CAP, sl.v);                       // стоп не далі STOP_CAP % (як і для профілів)
+        return { on: true, sl, tp: normDist(raw.tp, ['pct', 'natr', 'tick', 'rr']) || { ...D.tp },
+            grid, gridPct: Math.round(clampN(raw.gridPct, 10, 100, D.gridPct)), be: Math.min(grid, Math.round(clampN(raw.be, 0, 10, D.be))),
+            beOff: clampN(raw.beOff, 0, 5, D.beOff), tr: normDist(raw.tr, ['pct', 'natr', 'tick']),
+            trFrom: normDist(raw.trFrom, ['pct', 'natr', 'tick']) || { ...D.trFrom }, tmr: Math.round(clampN(raw.tmr, 0, 10080, D.tmr)) };
+    }
+    // Відстань у ціні; NaN — не порахувати (тіки без кроку ціни)
+    function distPx(d, entry, u, tick, stopDist) {
+        if (d.u === 'pct') return entry * d.v / 100;
+        if (d.u === 'natr') return d.v * u;
+        if (d.u === 'tick') return tick > 0 ? d.v * tick : NaN;
+        return d.v * stopDist;
+    }
+    // Крок ціни за свічками (на історії біржа його не дає): найбільший спільний дільник цін у межах десяткових знаків
+    function tickOf(c) {
+        const vals = [];
+        for (let i = 0; i < c.t.length && vals.length < 4000; i++) vals.push(c.o[i], c.h[i], c.l[i], c.c[i]);
+        let k = 0;
+        for (const v of vals) while (k < 8 && Math.abs(v * 10 ** k - Math.round(v * 10 ** k)) > 1e-6 * Math.max(1, Math.abs(v) * 10 ** k) * 1e-3) k++;
+        const gcd = (a, b) => { while (b) [a, b] = [b, a % b]; return a; };
+        let g = 0;
+        for (const v of vals) { g = gcd(g, Math.round(v * 10 ** k)); if (g === 1) break; }
+        return g > 0 ? g / 10 ** k : 0;
+    }
+
+    // Параметри ведення угоди для BosCore.tradeStep: усе, чого профіль не вмикає, вимкнено. Частковий тейк (part %) закриває
+    // частину позиції, далі беззбиток (зсув beOff %) і трейлінг ведуть решту.
+    // exits (normExits) + план угоди p (+ крок ціни tick) — свої виходи замість профілю; відстані переводяться в NATR угоди (p.u).
+    function mgOpt(pr, exits, p, tick) {
+        if (exits && p) {
+            // p.u — одиниця ведення угоди (NATR у ціні, у профілях з unit: 'pct' — 1 % ціни); відстані × NATR — від NATR угоди
+            const un = p.natr / 100 * p.entry, dx = d => distPx(d, p.entry, un, tick, Math.abs(p.entry - p.stop)) / p.u;
+            const tr = exits.tr ? dx(exits.tr) : NaN, from = exits.tr ? dx(exits.trFrom) : NaN;
+            return Object.assign({}, core().DEFAULTS, FEES, {
+                grid: exits.grid, gridPct: exits.gridPct, gridLevels: false, shares: null,
+                beAfter: exits.be, beOff: exits.beOff, beMove: Infinity, stepStop: false,
+                trailNatr: tr > 0 ? tr : Infinity, trailFrom: tr > 0 && from >= 0 ? from : Infinity, trailAfterTp: false,
+                fakeNatr: Infinity, fakeMin: -1, obMin: Infinity, boxMin: Infinity,
+                timerMin: exits.tmr || Infinity, optimistic: false,
+            });
+        }
         return Object.assign({}, core().DEFAULTS, FEES, {
             grid: pr.grid || 1, gridPct: pr.part || 100, gridLevels: false, shares: null,
             beAfter: pr.part ? 1 : 0, beOff: pr.beOff || 0, beMove: Infinity, stepStop: false,
@@ -337,15 +395,19 @@
     // u — одиниця відстаней ведення угоди (трейлінг, хибний пробій): NATR у ціні, а в профілях з unit: 'pct' — 1 % ціни входу.
     // Стоп: stopPct % від входу, slE NATR від входу або готова ціна stop; тейк: tpPct % або tp NATR від входу, або rr стопів
     // (плотності, den-live.mjs); сітка — рівно до тейка.
-    function plan(i, sg, entry, natr, pr) {
+    // exits (normExits) — свої стоп, тейк і сітка замість профілю; tick — крок ціни (для відстаней у тіках). Свій стоп — не далі STOP_CAP.
+    function plan(i, sg, entry, natr, pr, exits, tick) {
         if (!(entry > 0)) return null;
-        const d = sg.dir, un = natr / 100 * entry, u = pr.unit === 'pct' ? entry / 100 : un, cap = pr.cap || STOP_CAP;
+        const d = sg.dir, un = natr / 100 * entry, u = pr.unit === 'pct' ? entry / 100 : un;
         let stop = sg.stopPct ? entry * (1 - d * sg.stopPct / 100) : sg.slE !== undefined ? entry - d * sg.slE * un : sg.stop;
+        if (exits && exits.sl) stop = entry - d * distPx(exits.sl, entry, un, tick, 0);
         if (!isFinite(stop) || (entry - stop) * d <= 0) return null;
+        const cap = exits && exits.sl ? STOP_CAP : pr.cap || STOP_CAP;
         if (Math.abs(entry - stop) > cap / 100 * entry) stop = entry - d * cap / 100 * entry;
-        const target = sg.tpPct ? entry * (1 + d * sg.tpPct / 100) : sg.tp !== undefined ? entry + d * sg.tp * un : entry + d * sg.rr * Math.abs(entry - stop);
+        const target = exits ? entry + d * distPx(exits.tp, entry, un, tick, Math.abs(entry - stop))
+            : sg.tpPct ? entry * (1 + d * sg.tpPct / 100) : sg.tp !== undefined ? entry + d * sg.tp * un : entry + d * sg.rr * Math.abs(entry - stop);
         if (!isFinite(target) || (target - entry) * d <= 0) return null;
-        const n = pr.grid || 1, takes = [];
+        const n = exits ? exits.grid : pr.grid || 1, takes = [];
         for (let q = 1; q <= n; q++) takes.push(entry + (target - entry) * q / n);
         return { i, dir: d, entry, stop, target, takes, level: sg.level !== undefined ? sg.level : entry, cas: [], natr, u };
     }
@@ -366,18 +428,20 @@
 
     // Угоди стратегії на історії однієї монети. c — { t, o, h, l, c, v } (t — хвилини), from/to — межі входів (хв).
     // Одна угода за раз; сигнал на свічці i → вхід за відкриттям i+1; після угоди — пауза pause хв.
-    function run(id, c, prof, from = -Infinity, to = Infinity) {
+    // exits — свої виходи (normExits); крок ціни для тіків оцінюється за свічками (tickOf)
+    function run(id, c, prof, from = -Infinity, to = Infinity, exits = null) {
         if (!canRun(id)) return [];
         const pr = profile(id, prof);
         if (id === 'dca') return runDca(c, pr, from, to);
-        const B = core(), opt = mgOpt(pr), n = c.t.length, trades = [], { out: sigs, natr } = scan(id, c, prof);
+        const tick = exits ? tickOf(c) : 0;
+        const B = core(), n = c.t.length, trades = [], { out: sigs, natr } = scan(id, c, prof);
         const inRange = i => c.t[i] >= from && c.t[i] < to;
-        let ts = null, pauseUntil = -Infinity;
+        let ts = null, pauseUntil = -Infinity, opt = mgOpt(pr);
         for (let i = 1; i < n; i++) {
             const sg = sigs[i - 1];
             if (!ts && sg && inRange(i - 1) && inRange(i) && c.t[i - 1] >= pauseUntil) {
-                const p = plan(i, sg, c.o[i], natr[i - 1], pr);
-                if (p) ts = B.openTrade(p, opt);
+                const p = plan(i, sg, c.o[i], natr[i - 1], pr, exits, tick);
+                if (p) { opt = mgOpt(pr, exits, p, tick); ts = B.openTrade(p, opt); }
             }
             if (ts && B.tradeStep(ts, c, i, opt)) finish();
         }
@@ -480,7 +544,7 @@
     // Підсумки перевірки: як у «Зламі структури» (сума на угоду stake, депозит deposit)
     const summary = (trades, stake = 100, deposit = 1000) => core().stats(trades, stake, deposit);
 
-    const api = { LIST, LIVE_IDS, BOOK_IDS, DCA_ID, DCA_MAX_USD, SAVE_IDS, STRAT_SYMS_MAX, normSyms, symsFor, dcaSize, PROFILES, PROFS, STOP_CAP, normLive, liveList, mgOpt, normProfile, profile, OWN, EDIT, normOwn, specOf, canRun, run, scan, liveSignal, plan, summary, columns, dcaLadder, signals: SIG };
+    const api = { LIST, LIVE_IDS, BOOK_IDS, DCA_ID, DCA_MAX_USD, SAVE_IDS, STRAT_SYMS_MAX, normSyms, symsFor, dcaSize, PROFILES, PROFS, STOP_CAP, normLive, liveList, mgOpt, normProfile, profile, OWN, EDIT, normOwn, specOf, normExits, EXITS_DEFAULT, tickOf, canRun, run, scan, liveSignal, plan, summary, columns, dcaLadder, signals: SIG };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.StratCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -261,3 +261,20 @@ test('ліміт входів на монету за добу зупиняє п�
     await runAll(free.deps);
     assert.equal(free.calls.orders.length, 1, free.db.status);
 });
+
+test('свої виходи стратегії: стоп у % від входу на біржі, тейки сіткою в тіках біржі, трейлінг і беззбиток — у плані', async () => {
+    const exits = { on: true, sl: { v: 1, u: 'pct' }, tp: { v: 40, u: 'tick' }, grid: 2, gridPct: 50, be: 1, beOff: 0.1, tr: { v: 0.5, u: 'pct' }, trFrom: { v: 1, u: 'natr' }, tmr: 0 };
+    const w = world({ strat: { lvlBreak: { p: 'agro', live: true, exits } } });
+    await runAll(w.deps);
+    assert.equal(w.calls.orders.length, 1, w.db.status);
+    const t = w.db.trades[0], e = t.plan.entry;
+    assert.ok(Math.abs(t.plan.stop - e * 0.99) < 1e-9, 'стоп 1 % від входу');
+    assert.ok(Math.abs(t.plan.target - (e + 0.4)) < 1e-9, '40 тіків по 0,01');
+    assert.equal(t.plan.takes.length, 2);
+    assert.equal(t.plan.opt.grid, 2); assert.equal(t.plan.opt.gridPct, 50); assert.equal(t.plan.opt.beAfter, 1); assert.equal(t.plan.opt.beOff, 0.1);
+    assert.ok(Math.abs(t.plan.opt.trailNatr - e * 0.005 / t.plan.u) < 1e-9, 'трейлінг 0,5 % у NATR угоди');
+    assert.equal(t.plan.opt.timerMin, 'Inf', 'без таймера');
+    assert.equal(w.calls.stops[0].sl, Math.round(t.plan.stop * 100) / 100, 'стоп на біржі = свій стоп');
+    assert.deepEqual(w.calls.limits.map(l => l.px), t.plan.takes.map(x => Math.round(x * 100) / 100), 'тейки сіткою лімітами');
+    assert.deepEqual(w.calls.limits.map(l => l.qty), [0.24, 0.24], 'дві частини по 25 %, решта — стоп або трейлінг');
+});

@@ -327,3 +327,113 @@ test('своє в налаштуваннях: p = own з base і змінами;
     const big = Object.fromEntries(S.SAVE_IDS.map(id => [id, { p: 'own', base: 'agro', own: full(id), live: true, syms: many }]));
     assert.ok(JSON.stringify(S.normLive(big)).length < 4500, String(JSON.stringify(S.normLive(big)).length));
 });
+
+test('свої виходи: нормалізація — лише on === true, одиниці %, NATR, тіки, у стопах; межі; невідоме — за замовчуванням', () => {
+    assert.equal(S.normExits(null), null);
+    assert.equal(S.normExits({ on: 'true' }), null);
+    assert.deepEqual(S.normExits({ on: true }), S.EXITS_DEFAULT);
+    const x = S.normExits({ on: true, sl: { v: 99, u: 'pct' }, tp: { v: 3, u: 'rr' }, grid: 30, gridPct: 5, be: 9, beOff: 0.1,
+        tr: { v: 12, u: 'tick' }, trFrom: { v: 1, u: 'natr' }, tmr: 90, junk: 1 });
+    assert.deepEqual(x.sl, { v: S.STOP_CAP, u: 'pct' }, 'стоп у % — не далі стелі');
+    assert.deepEqual(x.tp, { v: 3, u: 'rr' });
+    assert.equal(x.grid, 10); assert.equal(x.gridPct, 10); assert.equal(x.be, 9); assert.equal(x.tmr, 90);
+    assert.deepEqual(x.tr, { v: 12, u: 'tick' });
+    assert.equal(x.junk, undefined);
+    assert.equal(S.normExits({ on: true, sl: { v: 1, u: 'rr' } }).sl, null, 'стоп у стопах не має сенсу');
+    assert.equal(S.normExits({ on: true, be: 5, grid: 2 }).be, 2, 'беззбиток не пізніше останнього тейка');
+    const n = S.normLive({ lvlBreak: { live: true, exits: { on: true, tp: { v: 1, u: 'pct' } } }, trBreak: { live: true, exits: { on: false } }, dca: { live: true, exits: { on: true } } });
+    assert.deepEqual(n.lvlBreak.exits.tp, { v: 1, u: 'pct' });
+    assert.equal(n.trBreak.exits, undefined);
+    assert.equal(n.dca.exits, undefined, 'у DCA свої тейк і стоп');
+    assert.deepEqual(S.liveList({ lvlBreak: { live: true, exits: { on: true } } })[0].exits, S.EXITS_DEFAULT);
+});
+
+test('свої виходи: план — стоп і тейк у %, NATR, тіках і стопах; сітка тейків своя', () => {
+    const pr = S.profile('lvlBreak', 'mid'), sg = { dir: 1, stop: 99, rr: 2, level: 99.5 }, natr = 0.5;   // u = 0,5 $ при вході 100
+    const base = S.plan(0, sg, 100, natr, pr);
+    assert.equal(base.stop, 99); assert.ok(Math.abs(base.target - 102) < 1e-9);
+    const pct = S.plan(0, sg, 100, natr, pr, S.normExits({ on: true, sl: { v: 2, u: 'pct' }, tp: { v: 3, u: 'pct' }, grid: 3 }));
+    assert.ok(Math.abs(pct.stop - 98) < 1e-9); assert.ok(Math.abs(pct.target - 103) < 1e-9);
+    assert.deepEqual(pct.takes.map(x => +x.toFixed(6)), [101, 102, 103]);
+    const nt = S.plan(0, sg, 100, natr, pr, S.normExits({ on: true, sl: { v: 2, u: 'natr' }, tp: { v: 1.5, u: 'rr' } }));
+    assert.ok(Math.abs(nt.stop - 99) < 1e-9); assert.ok(Math.abs(nt.target - 101.5) < 1e-9);
+    const tk = S.plan(0, sg, 100, natr, pr, S.normExits({ on: true, sl: { v: 50, u: 'tick' }, tp: { v: 120, u: 'tick' } }), 0.01);
+    assert.ok(Math.abs(tk.stop - 99.5) < 1e-9); assert.ok(Math.abs(tk.target - 101.2) < 1e-9);
+    const sh = S.plan(0, { dir: -1, stop: 101, rr: 2 }, 100, natr, pr, S.normExits({ on: true, tp: { v: 1, u: 'pct' } }));
+    assert.equal(sh.stop, 101, 'стоп не задано — за структурою стратегії'); assert.ok(Math.abs(sh.target - 99) < 1e-9);
+    const cap = S.plan(0, sg, 100, natr, pr, S.normExits({ on: true, sl: { v: 15, u: 'pct' } }));
+    assert.ok(Math.abs(cap.stop - 100 * (1 - S.STOP_CAP / 100)) < 1e-9, 'стеля стопа діє');
+    assert.equal(S.plan(0, sg, 100, natr, pr, S.normExits({ on: true, tp: { v: 5, u: 'tick' } })), null, 'тіки без кроку ціни — угоди немає');
+});
+
+test('свої виходи: ведення угоди — частковий тейк, беззбиток і трейлінг у NATR рушія', () => {
+    const pr = S.profile('lvlBreak', 'agro'), p = S.plan(0, { dir: 1, stop: 99, rr: 2 }, 100, 0.5, pr,
+        S.normExits({ on: true, grid: 2, gridPct: 60, be: 1, beOff: 0.1, tr: { v: 1, u: 'pct' }, trFrom: { v: 4, u: 'tick' }, tmr: 0 }), 0.25);
+    const o = S.mgOpt(pr, S.normExits({ on: true, grid: 2, gridPct: 60, be: 1, beOff: 0.1, tr: { v: 1, u: 'pct' }, trFrom: { v: 4, u: 'tick' }, tmr: 0 }), p, 0.25);
+    assert.equal(o.grid, 2); assert.equal(o.gridPct, 60); assert.equal(o.beAfter, 1); assert.equal(o.beOff, 0.1);
+    assert.ok(Math.abs(o.trailNatr - 2) < 1e-9, '1 % від 100 = 1 $ = 2 NATR');
+    assert.ok(Math.abs(o.trailFrom - 2) < 1e-9, '4 тіки по 0,25 = 1 $ = 2 NATR');
+    assert.equal(o.timerMin, Infinity);
+    const off = S.mgOpt(pr, S.normExits({ on: true }), p);
+    assert.equal(off.trailNatr, Infinity); assert.equal(off.beAfter, 0); assert.equal(off.grid, 1); assert.equal(off.gridPct, 100);
+    assert.deepEqual(S.mgOpt(pr), S.mgOpt(pr, null, p), 'без своїх виходів — як профіль');
+});
+
+test('свої виходи: перевірка на історії бере їх (стоп у % від входу), без них — як раніше', () => {
+    const rows = [...saw(200, 100, 0.2), [100, 102, 99.8, 100.2], ...saw(200, 100.5, 0.2), [100.6, 102.7, 100.5, 102.6, 5000], ...saw(60, 102.8, 0.2)];
+    const c = cols(rows);
+    assert.deepEqual(S.run('lvlBreak', c, 'agro', -Infinity, Infinity, null), S.run('lvlBreak', c, 'agro'));
+    const t = S.run('lvlBreak', c, 'agro', -Infinity, Infinity, S.normExits({ on: true, sl: { v: 1, u: 'pct' }, tp: { v: 2, u: 'tick' } }))[0];
+    assert.ok(Math.abs(t.stop - t.entry * 0.99) < 1e-9);
+    const tick = S.tickOf(c);
+    assert.ok(tick > 0 && tick <= 0.02, 'тік оцінено за свічками: ' + tick);
+    assert.ok(Math.abs(t.target - (t.entry + 2 * tick)) < 1e-6);
+    assert.equal(S.tickOf(cols([[1.25, 1.5, 1, 1.25], [1.3, 1.35, 1.2, 1.3]])), 0.05);
+    assert.equal(S.tickOf(cols([[100, 101, 99, 100]])), 1);
+});
+
+test('свої виходи: опис простими словами для картки', () => {
+    const T = require('../js/trade/strat-catalog.js');
+    assert.equal(T.exitsTxt(null), '');
+    assert.equal(T.exitsTxt(S.normExits({ on: true, sl: { v: 1, u: 'pct' }, tp: { v: 3, u: 'rr' }, grid: 2, gridPct: 60, be: 1, tr: { v: 1.5, u: 'natr' }, trFrom: { v: 20, u: 'tick' }, tmr: 120 })),
+        'Свої виходи: стоп 1 %, тейк 3 стопа сіткою з 2 (60 % позиції), беззбиток після 1-го тейка, трейлінг 1,5 NATR після ходу 20 тіків, таймер 2 год');
+    assert.equal(T.exitsTxt(S.normExits({ on: true })), 'Свої виходи: стоп за структурою стратегії, тейк 2 стопа');
+});
+
+test('свої виходи вміщаються в межу bot_save (8000) разом із монетами всіх стратегій і «Зламом структури»', () => {
+    const BC = require('../js/trade/bos-config.js');
+    const many = Array.from({ length: 40 }, (_, i) => `COIN${i}XUSDT`);
+    const ex = { on: true, sl: { v: 1.25, u: 'natr' }, tp: { v: 12.5, u: 'tick' }, grid: 10, gridPct: 55, be: 3, beOff: 0.15, tr: { v: 2.75, u: 'pct' }, trFrom: { v: 1.5, u: 'natr' }, tmr: 1440 };
+    const strat = S.normLive(Object.fromEntries(S.SAVE_IDS.map(id => [id, { p: 'agro', live: true, syms: many, exits: ex }])));
+    const settings = { enabled: true, exchange: 'bybit', symbols: many.slice(0, 10), deposit: 1000, riskPct: 1, lev: 3, maxOpen: 10, dailyLossPct: 3,
+        cooldownMin: 15, maxHoldH: 24, ddPausePct: 10, coinDayMax: 3, stopsN: 3, stopsWinMin: 60, stopsPauseMin: 60, coinStopsN: 2, coinBlockMin: 240,
+        btcMovePct: 2, btcWinMin: 15, marginCap: 500, bos: BC.normalize(BC.BASE), strat };
+    const n = JSON.stringify(settings).length;
+    assert.ok(n < 8000, 'розмір налаштувань ' + n);
+});
+
+test('своє разом зі своїми виходами й монетами для всіх стратегій і «Зламом структури» — у межі bot_save (8000)', () => {
+    const BC = require('../js/trade/bos-config.js');
+    const many = Array.from({ length: 40 }, (_, i) => `COIN${i}XUSDT`);
+    const ex = { on: true, sl: { v: 1.25, u: 'natr' }, tp: { v: 12.5, u: 'tick' }, grid: 10, gridPct: 55, be: 3, beOff: 0.15, tr: { v: 2.5, u: 'pct' }, trFrom: { v: 1.5, u: 'natr' }, tmr: 1440 };
+    const strat = S.normLive(Object.fromEntries(S.SAVE_IDS.map(id => [id, { p: 'own', base: 'agro', own: full(id), live: true, syms: many, exits: ex }])));
+    assert.ok(Object.values(strat).every(x => x.own), 'своє збережено');
+    assert.ok(strat.lvlBreak.exits && !strat.dca.exits, 'свої виходи — для всіх, крім DCA');
+    const settings = { enabled: true, exchange: 'bybit', symbols: many.slice(0, 10), deposit: 1000, riskPct: 1, lev: 3, maxOpen: 10,
+        cooldownMin: 15, maxHoldH: 24, ddPausePct: 10, coinDayMax: 3, stopsN: 3, stopsWinMin: 60, stopsPauseMin: 60, coinStopsN: 2, coinBlockMin: 240,
+        btcMovePct: 2, btcWinMin: 15, marginCap: 500, bos: BC.normalize(BC.BASE), strat };
+    assert.ok(JSON.stringify(settings).length < 8000, String(JSON.stringify(settings).length));
+});
+
+test('своє і свої виходи разом: сигнал і числа входу — зі свого, стоп і тейк — зі своїх виходів', () => {
+    const pr = S.profile('lvlBreak', { p: 'mid', own: { sl: 2, tp: 6 } });
+    const ex = S.normExits({ on: true, sl: { v: 1, u: 'pct' }, tp: { v: 2, u: 'rr' } });
+    const p = S.plan(0, { dir: 1, slE: pr.sl, tp: pr.tp }, 100, 1, pr, ex, 0.01);
+    assert.ok(Math.abs(p.stop - 99) < 1e-9 && Math.abs(p.target - 102) < 1e-9);
+    const q = S.plan(0, { dir: 1, slE: pr.sl, tp: pr.tp }, 100, 1, pr, null, 0.01);
+    assert.ok(Math.abs(q.stop - 98) < 1e-9 && Math.abs(q.target - 106) < 1e-9, 'без своїх виходів — числа свого');
+    // трейлінг × NATR у своїх виходах для стратегії з одиницею 1 % ціни — від NATR угоди, а не від 1 %
+    const ip = S.profile('impCont', 'mid'), ie = S.normExits({ on: true, tp: { v: 5, u: 'pct' }, tr: { v: 2, u: 'natr' }, trFrom: { v: 1, u: 'natr' } });
+    const pl = S.plan(0, { dir: 1, stopPct: ip.slPct, tpPct: ip.tpPct }, 100, 0.5, ip, ie, 0.01), o = S.mgOpt(ip, ie, pl, 0.01);
+    assert.ok(Math.abs(o.trailNatr * pl.u - 2 * 0.5) < 1e-9, 'трейлінг 2 NATR = 1 в ціні');
+});

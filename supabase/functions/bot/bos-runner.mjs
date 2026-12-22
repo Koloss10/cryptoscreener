@@ -6,7 +6,7 @@
 //    угоду закрито біржею (стоп або тейки), результат — з closed-pnl біржі. Стоп позиції на біржі = стоп моделі;
 //    не вдалося поставити — позицію закриваємо (без стопа не тримаємо). Тейки — лімітні reduceOnly один раз.
 // 2) Входи «Зламу структури»: лише bos.live === true, бот увімкнено, налаштування підтримуються наживо.
-// 3) Входи каталогу: лише live === true, бот увімкнено, монети — свої монети стратегії (не вибрано — пари бота), сума — за ризиком бота (≤ BOS_MAX_USD), пауза профілю.
+// 3) Входи каталогу (свої виходи settings.strat[id].exits — стоп, тейк, сітка, беззбиток, трейлінг замість профілю, у %, NATR або тіках біржі): лише live === true, бот увімкнено, монети — свої монети стратегії (не вибрано — пари бота), сума — за ризиком бота (≤ BOS_MAX_USD), пауза профілю.
 // 3а) Плотності (den-live.mjs): той самий шлях, що й каталог, але сигнал — зі стакану Bybit (раз на запуск); «Відскок» виходить,
 //    коли заявка зникла; «Пробій» пам'ятає заявки між запусками (deps.loadWalls / saveWalls → bot_settings.walls).
 // 4) Усереднення (DCA, dca-live.mjs): вхід без сигналу на вільній монеті, — після інших стратегій; кілька угод на різних монетах,
@@ -278,14 +278,18 @@ export async function runBos(u, deps, ctx) {
             const L = SC.BOOK_IDS && SC.BOOK_IDS.includes(id) ? await bookSignal(id, sym, c, pr) : SC.liveSignal(id, c, p);
             if (!L) continue;
             const price = +(tick.get(sym) || {}).lastPrice;
-            const pl = SC.plan(0, L.sig, price, L.natr, pr);
+            const exits = x.exits || null;
+            let F = null;                                                        // свої виходи: тіки — крок ціни біржі
+            if (exits) { try { F = await ex.filt(sym); } catch (e) { notes.push(`${sym}: правила ціни біржі не отримано (${short(e)})`); continue; } }
+            const pl = SC.plan(0, L.sig, price, L.natr, pr, exits, F && F.tick);
+            if (!pl && exits && !(F && F.tick > 0) && [exits.sl, exits.tp].some(d => d && d.u === 'tick')) { notes.push(`${sym}: сигнал «${name}» пропущено — біржа не дала крок ціни для виходів у тіках`); continue; }
             if (!pl) { notes.push(`${sym}: сигнал «${name}» пропущено — ціна вже за стопом або тейком`); continue; }
             const notional = Math.floor(Math.min(BOS_MAX_USD, s.deposit * s.riskPct / 100 / (Math.abs(pl.entry - pl.stop) / pl.entry)));
             if (notional < 5) { notes.push(`${sym}: сигнал «${name}» пропущено — сума за ризиком менша за 5 USDT`); continue; }
-            const opt = SC.mgOpt(pr);
+            const opt = SC.mgOpt(pr, exits, pl, F && F.tick);
             const plan = { v: 1, t: lastT + 1, sig: lastT, dir: pl.dir, entry: pl.entry, stop: pl.stop, target: pl.target, takes: pl.takes,
                 level: pl.level, cas: [], natr: pl.natr, u: pl.u, opt: packOpt(opt), shares: deps.B.openTrade(pl, opt).shares, strat: id, prof: p,
-                ...(L.sig.wall ? { wall: L.sig.wall } : {}) };
+                ...(L.sig.wall ? { wall: L.sig.wall } : {}), ...(exits ? { exits: true } : {}) };
             if (await enter(sym, plan, price, { strategy: id, notional, label: name })) return true;
         }
         notes.push(queue.length ? `Стратегії каталогу: сигналу немає (${lives.length} стратегій, ${checked} перевірок монет).` : 'Стратегії: усі вибрані монети зайняті.');

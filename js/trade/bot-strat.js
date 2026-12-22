@@ -2,7 +2,7 @@
 // Логіка — js/trade/strat-core.js, тексти — js/trade/strat-catalog.js. Перевірка: хвилинні свічки публічного Bybit
 // (до 5 сторінок по 1000 ≈ 3,5 доби) для однієї монети, усі три профілі одразу. Перемикач «Торгувати на Bybit Demo»
 // (стратегії S.SAVE_IDS: за сигналом — S.LIVE_IDS, усереднення — S.DCA_ID) зберігає settings.strat = { id: { p, live, syms } } через bot.js → bot_save (2FA); сервер торгує
-// лише live === true. syms — свої монети стратегії (будь-які пари USDT Bybit, до S.STRAT_SYMS_MAX; не вибрано — пари бота).
+// лише live === true. exits — свої виходи (S.normExits; не для DCA) замість виходів профілю, і на історії, і на сервері. syms — свої монети стратегії (будь-які пари USDT Bybit, до S.STRAT_SYMS_MAX; не вибрано — пари бота).
 // Профіль і монети стратегії, що торгує, зберігаються на сервері одразу; решта — лише в цьому браузері, доки торгівлю не ввімкнуто.
 // Конструктор (#seBox): вибрати готову стратегію, шаблон заповнює всі поля; змінили будь-яке — профіль «Своє» (p: 'own',
 // base — шаблон, own — зміни, S.normOwn). Своє зберігається так само, як профіль: на сервері, якщо стратегія торгує.
@@ -21,6 +21,11 @@
     try { prof = JSON.parse(localStorage.getItem(STORE) || '{}') || {}; } catch (e) { prof = {}; }
     let coins = {};                        // id → [монети] у цьому браузері (для стратегії, що торгує, — як на сервері)
     try { coins = JSON.parse(localStorage.getItem(SYMS_STORE) || '{}') || {}; } catch (e) { coins = {}; }
+    // Свої виходи (S.normExits) у вигляді полів форми: id → { on, slU, slV, tpV, tpU, grid, gridPct, be, beOff, trU, trV, trFromV, trFromU, tmr }
+    const EXITS_STORE = 'stExits';
+    let xs = {};
+    try { xs = JSON.parse(localStorage.getItem(EXITS_STORE) || '{}') || {}; } catch (e) { xs = {}; }
+    const openEx = new Set();
     let allSyms = null, allLoading = null;  // усі пари USDT Bybit (для підказки й перевірки назви)
     let saved = {};                        // що збережено на сервері: { id: { p, live, syms } }
     const msgs = {};
@@ -45,7 +50,27 @@
     const coinsOf = id => S.normSyms(coins[id]) || [];
     const base = x => x.replace(/USDT$/, '');
     const coinsTxt = id => { const l = coinsOf(id); return l.length ? 'монетах ' + l.map(base).join(', ') : 'парах із налаштувань бота'; };
-    const entry = (id, live, p = profOf(id)) => { const l = coinsOf(id), o = ownOf(id); return { p, live, ...(l.length ? { syms: l } : {}), ...(o ? { base: o.base, own: o.own } : {}) }; };
+    const hasExits = id => id !== S.DCA_ID && S.SAVE_IDS.includes(id);
+    const exitsOf = id => (hasExits(id) && xs[id] ? S.normExits(toExits(xs[id])) : null);
+    const entry = (id, live, p = profOf(id)) => { const l = coinsOf(id), o = ownOf(id), e = exitsOf(id);
+        return { p, live, ...(l.length ? { syms: l } : {}), ...(o ? { base: o.base, own: o.own } : {}), ...(e ? { exits: e } : {}) }; };
+
+    // Поля форми ↔ виходи. Без своїх виходів поля заповнено з профілю (щоб було від чого почати)
+    function toExits(f) {
+        const d = (u, v) => (u && u !== 'off' && u !== 'struct' ? { v: +v, u } : null);
+        return { on: f.on === true, sl: d(f.slU, f.slV), tp: d(f.tpU, f.tpV), grid: +f.grid, gridPct: +f.gridPct, be: +f.be, beOff: +f.beOff,
+            tr: d(f.trU, f.trV), trFrom: d(f.trFromU, f.trFromV), tmr: +f.tmr };
+    }
+    function fromExits(e, on) {
+        return { on, slU: e.sl ? e.sl.u : 'struct', slV: e.sl ? e.sl.v : 1, tpV: e.tp.v, tpU: e.tp.u, grid: e.grid, gridPct: e.gridPct, be: e.be, beOff: e.beOff,
+            trU: e.tr ? e.tr.u : 'off', trV: e.tr ? e.tr.v : 1, trFromV: e.trFrom.v, trFromU: e.trFrom.u, tmr: e.tmr };
+    }
+    function formOf(id) {
+        if (xs[id]) return xs[id];
+        const pr = S.profile(id, specOf(id)) || {}, D = S.EXITS_DEFAULT;
+        return fromExits({ ...D, tp: { v: pr.rr || D.tp.v, u: 'rr' }, grid: pr.grid || 1, gridPct: pr.gridPct || 100, be: pr.be || 0,
+            tr: pr.trail ? { v: pr.trail, u: 'natr' } : null, trFrom: { v: pr.trailFrom || D.trFrom.v, u: 'natr' }, tmr: pr.tmr || 0 }, false);
+    }
 
     function badge(x) {
         if (isLive(x.id)) return '<span class="st-badge" data-k="live">Торгує на Bybit Demo</span>';
@@ -68,7 +93,7 @@
 <span class="st-sm">${x.n} угод · ${x.n ? nf(x.winPct, 0) + ' % у плюс' : 'сигналів не було'}</span></div>`;
         }).join('');
         return `<div class="st-res" role="status" aria-label="Перевірка на історії ${esc(r.sym)}">
-<p class="st-note">${esc(r.sym.replace(/USDT$/, ''))}, ${esc(r.span)} хвилинних свічок Bybit. Сума % — разом за всі угоди, від суми угоди, з комісіями.</p>
+<p class="st-note">${esc(r.sym.replace(/USDT$/, ''))}, ${esc(r.span)} хвилинних свічок Bybit${r.ex ? ', зі своїми виходами' : ''}. Сума % — разом за всі угоди, від суми угоди, з комісіями.</p>
 <div class="st-cols">${cols}</div></div>`;
     }
 
@@ -77,14 +102,15 @@
         const o = ownOf(x.id), pick = [...S.PROFS, ...(o ? [S.OWN] : [])];
         const seg = pick.map(q => { const t = q === S.OWN ? T.OWN_TXT : T.PROFILE_TXT[q];
             return `<button type="button" role="radio" data-prof="${q}" aria-checked="${q === p}" title="${esc(t.hint)}">${esc(t.title)}</button>`; }).join('');
-        const facts = T.facts(x.id, S.profile(x.id, specOf(x.id))).map(f => `<li>${esc(f)}</li>`).join('');
+        const ex = exitsOf(x.id);
+        const facts = [...T.facts(x.id, S.profile(x.id, specOf(x.id))), ...(ex ? [T.exitsTxt(ex)] : [])].map(f => `<li>${esc(f)}</li>`).join('');
         const on = o && `на основі «${esc(T.PROFILE_TXT[o.base].title)}»`, nOwn = o && `${Object.keys(o.own).length} з ${keysOf(x.id).length}`;
         const ownNote = !o ? '' : p === S.OWN ? `<p class="st-note st-own">Своє ${on}: змінено ${nOwn} полів.</p>`
             : `<p class="st-note st-own">Збережено своє ${on} (змінено ${nOwn}) — щоб ${S.SAVE_IDS.includes(x.id) ? 'торгувати' : 'перевіряти'} ним, виберіть «${esc(T.OWN_TXT.title)}».</p>`;
         const act = (x.needs === 'book'
             ? '<p class="st-note">На історії не перевірити: історії стакану в Scope немає. Бот дивиться стакан Bybit раз на хвилину — це спрощена версія стратегії.</p>'
             : `<button type="button" class="lv-btn" data-test>Перевірити на історії</button>`) + (S.SAVE_IDS.includes(x.id)
-                ? coinsHtml(x) + `<label class="st-live"><input type="checkbox" data-live${isLive(x.id) ? ' checked' : ''}> Торгувати на Bybit Demo</label>`
+                ? coinsHtml(x) + (hasExits(x.id) ? exitsHtml(x) : '') + `<label class="st-live"><input type="checkbox" data-live${isLive(x.id) ? ' checked' : ''}> Торгувати на Bybit Demo</label>`
                 : '')
             + (msgs[x.id] ? `<p class="st-note" role="status">${esc(msgs[x.id])}</p>` : '');
         return `<article class="st-card" data-id="${x.id}" data-fam="${x.family}">
@@ -102,6 +128,40 @@ ${act}${statsHtml(x.id)}<div class="st-out">${resHtml(x.id)}</div></article>`;
         const x = stats && stats[id];
         if (!St || !stats || (!x && !isLive(id))) return '';
         return `<p class="st-live-res ${St.sign(x)}" role="status"><b>На Bybit Demo за 30 днів:</b> ${esc(St.line(x))}</p>`;
+    }
+
+    // «Свої виходи»: стоп, тейк, сітка й частка позиції, беззбиток, трейлінг, таймер — у %, × NATR або тіках
+    function exitsHtml(x) {
+        const f = formOf(x.id), id = x.id;
+        const opt = (k, list) => `<select data-x="${k}" aria-label="${esc(list.label)}">${list.o.map(([v, t]) => `<option value="${v}"${String(f[k]) === v ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+        const off = k => (k === 'slV' && f.slU === 'struct') || ((k === 'trV' || k === 'trFromV' || k === 'trFromU') && f.trU === 'off');
+        const num = (k, min, max, step, label) => `<input type="number" inputmode="decimal" data-x="${k}" min="${min}" max="${max}" step="${step}" value="${esc(f[k])}" aria-label="${esc(label)}"${off(k) ? ' hidden' : ''}>`;
+        const U = [['pct', '% ціни'], ['natr', '× NATR'], ['tick', 'тіків']];
+        return `<details class="st-exits"${openEx.has(id) ? ' open' : ''}><summary>Свої виходи${exitsOf(id) ? ' — увімкнено' : ''}</summary>
+<label class="st-live"><input type="checkbox" data-x="on"${f.on ? ' checked' : ''}> Свої виходи замість профілю</label>
+<div class="st-x">
+<span class="st-xl">Стоп</span><span class="st-xr">${opt('slU', { label: 'Стоп: де', o: [['struct', 'за структурою'], ...U] })}${num('slV', 0.05, 10000, 'any', 'Стоп: відстань')}</span>
+<span class="st-xl">Тейк</span><span class="st-xr">${num('tpV', 0.05, 10000, 'any', 'Тейк: відстань')}${opt('tpU', { label: 'Тейк: одиниці', o: [['rr', 'стопів'], ...U] })}</span>
+<span class="st-xl">Сітка</span><span class="st-xr">${num('grid', 1, 10, 1, 'Тейків сіткою')}<i>тейків закривають</i>${num('gridPct', 10, 100, 5, 'Частка позиції, %')}<i>% позиції</i></span>
+<span class="st-xl">Беззбиток</span><span class="st-xr"><i>після тейка №</i>${num('be', 0, 10, 1, 'Беззбиток після тейка №')}<i>+</i>${num('beOff', 0, 5, 0.01, 'Зсув беззбитку, %')}<i>%</i></span>
+<span class="st-xl">Трейлінг</span><span class="st-xr">${opt('trU', { label: 'Трейлінг: одиниці', o: [['off', 'без трейлінгу'], ...U] })}${num('trV', 0.05, 10000, 'any', 'Трейлінг: відстань')}</span>
+<span class="st-xl"></span><span class="st-xr" data-xtr${f.trU === 'off' ? ' hidden' : ''}><i>вмикати після ходу</i>${num('trFromV', 0.05, 10000, 'any', 'Трейлінг після ходу')}${opt('trFromU', { label: 'Хід: одиниці', o: U })}</span>
+<span class="st-xl">Таймер</span><span class="st-xr">${num('tmr', 0, 10080, 1, 'Таймер, хв')}<i>хв (0 — без таймера)</i></span>
+</div>
+<p class="st-note">Відстані — від ціни входу. Тік — крок ціни біржі (на історії його оцінено за свічками). Стоп — не далі 5 % від входу: далі бот підтягує його до 5 %. Решту позиції після сітки закриває стоп, трейлінг або таймер.</p>
+<button type="button" class="lv-btn" data-xsave>Зберегти виходи</button></details>`;
+    }
+    function readForm(card) {
+        const f = {};
+        for (const el of card.querySelectorAll('[data-x]')) f[el.dataset.x] = el.type === 'checkbox' ? el.checked : el.value;
+        return f;
+    }
+    function saveExits(id, card) {
+        const f = readForm(card), e = S.normExits(toExits(f));
+        xs = { ...xs, [id]: e ? fromExits(e, true) : { ...f, on: false } };
+        try { localStorage.setItem(EXITS_STORE, JSON.stringify(xs)); } catch (err) { /* лише зручність цього браузера */ }
+        if (isLive(id)) save(id, entry(id, true), e ? 'Виходи збережено: бот веде з ними нові угоди (відкриті — як були).' : 'Виходи — як у профілі. Збережено.');
+        else { msgs[id] = e ? 'Виходи збережено в цьому браузері; на сервер — коли ввімкнете «Торгувати на Bybit Demo». Перевірка на історії вже бере їх.' : 'Виходи — як у профілі.'; render(); }
     }
 
     function coinsHtml(x) {
@@ -300,10 +360,11 @@ ${msgs[id] ? `<p class="st-note" role="status">${esc(msgs[id])}</p>` : ''}${isLi
             const c = await candles(s);
             if (c.t.length < 300) throw new Error('Замало свічок для перевірки.');
             const res = {};
-            for (const p of S.PROFS) res[p] = S.summary(S.run(id, c, p), 100, 1000);
+            const ex = exitsOf(id);
+            for (const p of S.PROFS) res[p] = S.summary(S.run(id, c, p, -Infinity, Infinity, ex), 100, 1000);
             const o = own === undefined ? ownOf(id) && { p: ownOf(id).base, own: ownOf(id).own } : own;
-            if (o) res[S.OWN] = S.summary(S.run(id, c, o), 100, 1000);
-            results[id] = { sym: s, span: span(c), res, draft: !!(o && draft) };
+            if (o) res[S.OWN] = S.summary(S.run(id, c, o, -Infinity, Infinity, ex), 100, 1000);
+            results[id] = { sym: s, span: span(c), res, draft: !!(o && draft), ex: !!ex };
         } catch (e) {
             results[id] = { err: 'Не вдалося перевірити: ' + (e && e.message ? e.message : 'помилка мережі') };
         }
@@ -327,12 +388,24 @@ ${msgs[id] ? `<p class="st-note" role="status">${esc(msgs[id])}</p>` : ''}${isLi
             }
             if (b.dataset.test !== undefined) test(id);
             if (b.dataset.add !== undefined) addCoin(id);
+            if (b.dataset.xsave !== undefined) saveExits(id, el);
             if (b.dataset.rm) setCoins(id, coinsOf(id).filter(c => c !== b.dataset.rm), `Прибрано ${base(b.dataset.rm)}.`);
         });
         box.addEventListener('keydown', e => {
             const el = e.target.closest('[data-coin]'), card = el && el.closest('.st-card');
             if (card && e.key === 'Enter') { e.preventDefault(); addCoin(card.dataset.id); }
         });
+        // поля, що не мають сенсу (відстань стопа «за структурою», трейлінг вимкнено), ховаються
+        box.addEventListener('change', e => {
+            const el = e.target.closest('[data-x="slU"], [data-x="trU"]'), card = el && el.closest('.st-card');
+            if (!card) return;
+            if (el.dataset.x === 'slU') card.querySelector('[data-x="slV"]').hidden = el.value === 'struct';
+            else { card.querySelector('[data-x="trV"]').hidden = el.value === 'off'; card.querySelector('[data-xtr]').hidden = el.value === 'off'; }
+        });
+        box.addEventListener('toggle', e => {
+            const d = e.target, card = d.classList && d.classList.contains('st-exits') && d.closest('.st-card');
+            if (card) { if (d.open) openEx.add(card.dataset.id); else openEx.delete(card.dataset.id); }
+        }, true);
         document.addEventListener('focusin', e => { if (e.target.closest && e.target.closest('[data-coin], #stSym')) loadAll(); });
         box.addEventListener('change', e => {
             const el = e.target.closest('[data-live]'), card = el && el.closest('.st-card');
@@ -374,6 +447,7 @@ ${msgs[id] ? `<p class="st-note" role="status">${esc(msgs[id])}</p>` : ''}${isLi
         for (const [id, x] of Object.entries(saved)) {
             if (x.live || x.syms) coins = { ...coins, [id]: x.syms || [] };   // сервер головний
             if (x.own) owns = { ...owns, [id]: { base: x.base, own: x.own } };
+            if (x.live && hasExits(id)) xs = { ...xs, [id]: x.exits ? fromExits(x.exits, true) : { ...formOf(id), on: false } };
         }
         render();
     };
