@@ -2,6 +2,7 @@
 // блок монети після збитків, пауза на різкому русі BTC, стеля маржі.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { normalizeGuards, guardState, btcMovePct, GUARD_DEFAULTS } from '../supabase/functions/bot/guards.mjs';
 
 const NOW = Date.parse('2026-12-21T12:00:00Z');
@@ -95,4 +96,11 @@ test('стеля маржі: відкрита угода усереднення 
     const dca = { symbol: 'SOLUSDT', status: 'open', notional: 40, lev: 2, created_at: ago(10), plan: { kind: 'dca', budget: 300 } };
     assert.equal(guardState(g, [dca], NOW, null).marginLeft, 50);
     assert.equal(guardState(g, [{ ...dca, plan: { kind: 'dca' } }], NOW, null).marginLeft, 180, 'без бюджету — сума входу');
+});
+
+test('функція bot: guards.mjs у переліку файлів, число в шапці index.ts = файлів у теці', () => {
+    const dir = new URL('../supabase/functions/bot/', import.meta.url);
+    const src = fs.readFileSync(new URL('index.ts', dir), 'utf8');
+    const n = fs.readdirSync(dir).filter(f => !f.startsWith('.')).length;
+    assert.match(src, new RegExp(`Розгортати ВСІ файли теки разом \\(${n}\\):[^\\n]*guards\\.mjs`));
 });

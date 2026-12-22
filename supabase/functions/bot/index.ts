@@ -2,7 +2,7 @@
 // Викликається розкладом pg_cron раз на хвилину (міграція *_bot_schedule.sql) із секретом у заголовку x-bot-secret;
 // секрет лежить у Vault і перевіряється RPC bot_cron_ok. verify_jwt = false (розклад не має JWT користувача).
 // Уся логіка — у runner.mjs / core.mjs / market.mjs (тестуються без Deno); тут лише зʼєднання.
-// Розгортати ВСІ файли теки разом (16): index.ts, runner.mjs, core.mjs, market.mjs, exchanges.ts, sign.js, assist-core.js, metrics.js,
+// Розгортати ВСІ файли теки разом (17): index.ts, runner.mjs, core.mjs, guards.mjs (запобіжники), market.mjs, exchanges.ts, sign.js, assist-core.js, metrics.js,
 // bos-runner.mjs, bos-live.mjs, dca-live.mjs (усереднення), den-live.mjs (плотності), bos-core.js, bos-config.js (стратегія «Злам структури»),
 // strat-core.js (каталог стратегій; копії з js/trade/, strat-core.js імпортується після bos-core.js), density.js (копія з js/density/).
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
