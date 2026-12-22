@@ -984,7 +984,7 @@ async function run(name, fn, browser) {
         // профіль: вибір видно одразу й пам'ятається після перезавантаження
         await page.click('#stGrid [data-id="lvlBreak"] [data-prof="agro"]');
         assert.equal(await page.getAttribute('#stGrid [data-id="lvlBreak"] [data-prof="agro"]', 'aria-checked'), 'true');
-        assert.match(await page.textContent('#stGrid [data-id="lvlBreak"] .st-facts'), /пробій ≥ 0,2 NATR/);
+        assert.match(await page.textContent('#stGrid [data-id="lvlBreak"] .st-facts'), /тейк 4 NATR/);
         await page.reload(); await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot'))); await page.waitForTimeout(300);
         assert.equal(await page.getAttribute('#stGrid [data-id="lvlBreak"] [data-prof="agro"]', 'aria-checked'), 'true');
         // перевірка на історії: 5 сторінок свічок, три профілі
@@ -1006,6 +1006,81 @@ async function run(name, fn, browser) {
         // без горизонтального прокручування на телефоні
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
         await page.click('#stGrid [data-fam="bos"] [data-bos]');
+    }, browser);
+
+    await run('bot tab: own strategy from a ready one — template fills fields, any change makes «Своє», saved and shown on the card', async page => {
+        await tradeSetup(page, { session: null });
+        const now = Math.floor(Date.now() / 60000) * 60000;
+        const ok = body => ({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ retCode: 0, retMsg: 'OK', result: body }) });
+        await page.route('**/api.bybit.com/**', route => {
+            const u = new URL(route.request().url());
+            const end = +(u.searchParams.get('end') || now), n = +u.searchParams.get('limit');
+            const list = Array.from({ length: n }, (_, i) => { const t = end - (end % 60000) - i * 60000, k = t / 60000, c = 100 + 3 * Math.sin(k / 40) + (k % 97 === 0 ? 2 : 0);
+                return [String(t), String(c), String(c + 0.3), String(c - 0.3), String(c), '10', String(k % 97 === 0 ? 9000 : 1000)]; });
+            return route.fulfill(ok({ list }));
+        });
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForTimeout(300);
+        // без вибору — лише підказка; на картці «Своє» ще немає
+        assert.equal(await page.locator('#seBox [data-se-k]').count(), 0);
+        assert.equal(await page.locator('#stGrid [data-id="lvlBreak"] [data-prof="own"]').count(), 0);
+        assert.equal(await page.locator('#stGrid [data-edit]').count(), 9);
+        // «Налаштувати під себе» на картці: стратегія вибрана, шаблон — вибраний на картці, поля з його числами
+        await page.click('#stGrid [data-id="lvlBreak"] [data-edit]');
+        assert.equal(await page.inputValue('#seSel'), 'lvlBreak');
+        assert.equal(await page.getAttribute('#seBox [data-se-base="mid"]', 'aria-checked'), 'true');
+        assert.equal(await page.isDisabled('#seBox [data-se-own]'), true);
+        assert.equal(await page.inputValue('#seBox [data-se-k="sl"]'), '1');
+        assert.equal(await page.inputValue('#seBox [data-se-k="tp"]'), '3');
+        assert.match(await page.textContent('#seBox .se-state'), /Усі поля як у шаблоні «Помірний»/);
+        // змінили поле — «Своє», шаблон знято, поле підсвічене; без збереження картка не змінюється
+        await page.fill('#seBox [data-se-k="sl"]', '0.7');
+        assert.equal(await page.getAttribute('#seBox [data-se-own]', 'aria-checked'), 'true');
+        assert.equal(await page.getAttribute('#seBox [data-se-base="mid"]', 'aria-checked'), 'false');
+        assert.match(await page.textContent('#seBox .se-state'), /Змінено полів: 1 — це «Своє» на основі шаблону «Помірний».*Не збережено/);
+        assert.equal(await page.locator('#seBox .se-f.chg [data-se-k="sl"]').count(), 1);
+        assert.match(await page.textContent('#stGrid [data-id="lvlBreak"] .st-facts'), /стоп 1 NATR від входу/);
+        // перевірка на історії з незбереженим своїм: четверта колонка
+        await page.click('#seBox [data-se-test]');
+        await page.waitForSelector('#seBox .st-res', { timeout: 8000 });
+        assert.equal(await page.locator('#seBox .st-col').count(), 4);
+        assert.match(await page.textContent('#seBox .st-res'), /Своє \(не збережено\)/);
+        // зберегли — на картці «Своє» вибрано, числа свої, напис про основу
+        await page.click('#seBox [data-se-save]');
+        assert.equal(await page.getAttribute('#stGrid [data-id="lvlBreak"] [data-prof="own"]', 'aria-checked'), 'true');
+        assert.match(await page.textContent('#stGrid [data-id="lvlBreak"] .st-facts'), /стоп 0,7 NATR від входу/);
+        assert.match(await page.textContent('#stGrid [data-id="lvlBreak"] .st-own'), /Своє на основі «Помірний»: змінено 1 з 9 полів/);
+        assert.match(await page.textContent('#seBox'), /Збережено: своє на основі «Помірний» \(змінено 1\)\. На сервер піде, коли ввімкнете/);
+        assert.doesNotMatch(await page.textContent('#seBox .se-state'), /Не збережено/);
+        // після перезавантаження своє на місці; шаблон на картці — торгує шаблон, своє лишається
+        await page.reload(); await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot'))); await page.waitForTimeout(300);
+        assert.equal(await page.getAttribute('#stGrid [data-id="lvlBreak"] [data-prof="own"]', 'aria-checked'), 'true');
+        await page.click('#stGrid [data-id="lvlBreak"] [data-prof="agro"]');
+        assert.match(await page.textContent('#stGrid [data-id="lvlBreak"] .st-facts'), /стоп 1,5 NATR від входу/);
+        assert.match(await page.textContent('#stGrid [data-id="lvlBreak"] .st-own'), /Збережено своє на основі «Помірний» \(змінено 1 з 9\) — щоб торгувати ним, виберіть «Своє»/);
+        // конструктор відкриває своє; інший шаблон заповнює всі поля його числами, «Повернути шаблон» скидає зміни
+        await page.click('#stGrid [data-id="lvlBreak"] [data-edit]');
+        assert.equal(await page.inputValue('#seBox [data-se-k="sl"]'), '0.7');
+        await page.click('#seBox [data-se-base="agro"]');
+        assert.equal(await page.inputValue('#seBox [data-se-k="sl"]'), '1.5');
+        assert.equal(await page.inputValue('#seBox [data-se-k="part"]'), '0');
+        await page.fill('#seBox [data-se-k="tp"]', '5');
+        await page.click('#seBox [data-se-reset]');
+        assert.equal(await page.inputValue('#seBox [data-se-k="tp"]'), '4');
+        // «Своє» повертає збережене
+        await page.click('#seBox [data-se-own]');
+        assert.equal(await page.inputValue('#seBox [data-se-k="sl"]'), '0.7');
+        // поля «Усереднення»: стоп у % від першого входу, 0 — без стопу
+        await page.selectOption('#seSel', 'dca');
+        assert.match(await page.textContent('#seBox'), /Стоп від першого входу.*0 — без стопу/s);
+        assert.equal(await page.locator('#seBox [data-se-k]').count(), 7);
+        // плотності — без перевірки на історії; «Злам структури» — свій конструктор нижче
+        await page.selectOption('#seSel', 'denBounce');
+        assert.equal(await page.locator('#seBox [data-se-test]').count(), 0);
+        await page.selectOption('#seSel', 'bos');
+        assert.equal(await page.locator('#seBox [data-se-k]').count(), 0);
+        await page.click('#seBox [data-se-bos]');
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
     }, browser);
 
     await run('bot tab: shows settings and journal, enabling asks for confirmation and saves once via bot_save', async page => {
@@ -1125,11 +1200,11 @@ async function run(name, fn, browser) {
         await page.uncheck('#stGrid [data-id="impFade"] [data-live]');
         await page.waitForFunction(() => /більше не входить/.test(document.querySelector('#stGrid [data-id="impFade"]').textContent));
         assert.equal(saved[2].p_settings.strat.impFade.live, false);
-        // усереднення: окреме попередження (вхід без сигналу, стоп профілю), зберігається як інші
+        // усереднення: окреме попередження (вхід без сигналу, без стопу), зберігається як інші
         await page.click('#stGrid [data-id="dca"] [data-prof="calm"]');
         await page.check('#stGrid [data-id="dca"] [data-live]');
         await page.waitForFunction(() => /Бот торгує цією стратегією/.test(document.querySelector('#stGrid [data-id="dca"]').textContent));
-        assert.match(dialogs.at(-1), /Сигналу тут немає: бот одразу купить.*не більше 1000 \$ і не більше депозиту.*у найгіршому випадку .* до 81 \$.*Стоп на біржі на 12 % нижче/);
+        assert.match(dialogs.at(-1), /Сигналу тут немає: бот одразу купить.*не більше 1000 \$ і не більше депозиту.*Стопа немає.*збиток може сягнути всієї суми угоди\..*найгірший збиток для всіх разом — до 1000 \$/);
         assert.deepEqual(saved.at(-1).p_settings.strat.dca, { p: 'calm', live: true });
         await page.click('#boSave');
         await page.waitForFunction(n => document.getElementById('boMsg').textContent.includes('Збережено'), 3);
@@ -1139,6 +1214,42 @@ async function run(name, fn, browser) {
         await page.waitForFunction(() => /Бот торгує цією стратегією/.test(document.querySelector('#stGrid [data-id="denBounce"]').textContent));
         assert.match(dialogs.at(-1), /«Відскок від плотності».*стакан Bybit на парах із налаштувань бота раз на хвилину.*не перевірено на історії.*спрощена версія/);
         assert.deepEqual(saved.at(-1).p_settings.strat.denBounce, { p: 'mid', live: true });
+    }, browser);
+
+    await run('bot tab: own settings of a live strategy go to bot_save at once; turning live on sends own with the strategy', async page => {
+        await tradeSetup(page);
+        const saved = await botRoutes(page, {
+            row: { enabled: true, settings: { exchange: 'bybit', symbols: ['ETHUSDT'], deposit: 1000, strat: { impFade: { p: 'own', base: 'calm', own: { tpPct: 5 }, live: true } } }, last_run_at: null, last_note: null },
+        });
+        const dialogs = [];
+        page.on('dialog', d => { dialogs.push(d.message()); d.accept(); });
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForFunction(() => !document.getElementById('boMain').hidden && document.querySelector('#stGrid [data-id="impFade"] [data-k="live"]'));
+        // своє з сервера: вибрано «Своє», числа свої
+        assert.equal(await page.getAttribute('#stGrid [data-id="impFade"] [data-prof="own"]', 'aria-checked'), 'true');
+        assert.match(await page.textContent('#stGrid [data-id="impFade"] .st-facts'), /тейк 5 %/);
+        // зміна в конструкторі стратегії, що торгує, — одразу на сервер
+        await page.click('#stGrid [data-id="impFade"] [data-edit]');
+        assert.equal(await page.inputValue('#seBox [data-se-k="tpPct"]'), '5');
+        await page.fill('#seBox [data-se-k="slPct"]', '12');
+        await page.click('#seBox [data-se-save]');
+        await page.waitForFunction(() => /Збережено: бот торгує — своє/.test(document.getElementById('seBox').textContent));
+        assert.equal(saved.length, 1); assert.equal(dialogs.length, 0);
+        assert.deepEqual(saved[0].p_settings.strat.impFade, { p: 'own', live: true, base: 'calm', own: { tpPct: 5, slPct: 12 } });
+        // своє стратегії, що не торгує, — на сервер лише з увімкненням, у підтвердженні названо «Своє»
+        await page.click('#stGrid [data-id="lvlBreak"] [data-edit]');
+        await page.fill('#seBox [data-se-k="tp"]', '2.5');
+        await page.click('#seBox [data-se-save]');
+        assert.equal(saved.length, 1);
+        await page.check('#stGrid [data-id="lvlBreak"] [data-live]');
+        await page.waitForFunction(() => /Бот торгує цією стратегією/.test(document.querySelector('#stGrid [data-id="lvlBreak"]').textContent));
+        assert.match(dialogs[0], /«Пробій рівня» \(профіль «Своє \(на основі «Помірний»\)»\)/);
+        assert.deepEqual(saved[1].p_settings.strat.lvlBreak, { p: 'own', live: true, base: 'mid', own: { tp: 2.5 } });
+        // повернути шаблон і зберегти — своє прибрано, торгує шаблон
+        await page.click('#seBox [data-se-reset]');
+        await page.click('#seBox [data-se-save]');
+        await page.waitForFunction(() => /бот торгує — шаблон «Помірний»/.test(document.getElementById('seBox').textContent));
+        assert.deepEqual(saved[2].p_settings.strat.lvlBreak, { p: 'mid', live: true });
     }, browser);
 
     await run('bot tab: each strategy has its own coins from the whole Bybit list — chips, check, saved with the strategy', async page => {

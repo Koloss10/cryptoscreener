@@ -38,7 +38,7 @@
 .st-note { margin: 0; font-size: 12px; color: var(--mu); }
 .st-err { color: var(--dn); }
 .st-res { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px solid color-mix(in srgb, var(--ln) 70%, transparent); }
-.st-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.st-cols { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
 .st-col { display: flex; flex-direction: column; gap: 3px; padding: 8px; border-radius: 10px; border: 1px solid transparent; background: color-mix(in srgb, var(--pan) 70%, transparent); min-width: 0; }
 .st-col.on { border-color: color-mix(in srgb, var(--fam) 55%, var(--ln)); }
 .st-col b { font-size: 11px; font-weight: 600; color: var(--mu); }
@@ -68,6 +68,26 @@
 .st-live-res b { font-weight: 600; color: var(--mu); }
 .st-live-res.up { border-left-color: var(--up); }
 .st-live-res.dn { border-left-color: var(--dn); }
+
+/* Конструктор «своєї» стратегії з готової (bot-strat.js, #seBox) */
+.se { margin-top: 18px; }
+#seBox { display: flex; flex-direction: column; gap: 10px; }
+.st-card > .st-edit { align-self: flex-start; }
+.st-own { color: var(--tx); }
+.se-seg button:disabled { opacity: .45; cursor: default; }
+.se-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 10px; }
+.se-g { margin: 0; padding: 8px 12px 10px; border: 1px solid var(--ln); border-radius: 14px; background: var(--pan2); min-width: 0; }
+.se-g legend { padding: 0 6px; font: 600 13px 'Space Grotesk', Inter, sans-serif; }
+.se-f { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; padding: 6px 0; border-top: 1px solid color-mix(in srgb, var(--ln) 50%, transparent); }
+.se-f:first-of-type { border-top: 0; }
+.se-l { font-size: 13px; }
+.se-in { display: inline-flex; align-items: center; gap: 6px; }
+.se-u { font-size: 12px; color: var(--mu); }
+.se-f small { grid-column: 1 / -1; font-size: 11px; color: var(--mu); }
+.se-f.chg .se-l { color: var(--ac); }
+.se-f.chg .bc-num { border-color: var(--ac); }
+.se-out:empty { display: none; }
+
 /* Свої виходи стратегії: згорнута форма на картці */
 .st-exits { padding: 8px; border-radius: 12px; background: color-mix(in srgb, var(--pan) 60%, transparent); }
 .st-exits summary { cursor: pointer; font-size: 13px; font-weight: 600; min-height: 28px; display: flex; align-items: center; }

@@ -1,5 +1,5 @@
 // Один запуск стратегій для користувача (викликає runner.mjs після звірки з біржею): «Злам структури» (strategy = 'bos')
-// і стратегії каталогу (js/trade/strat-core.js, копія поруч; strategy = id, налаштування — settings.strat[id] = { p, live, syms? }).
+// і стратегії каталогу (js/trade/strat-core.js, копія поруч; strategy = id, налаштування — settings.strat[id] = { p, live, syms?, base?, own? }; p = 'own' — своє: шаблон base зі змінами own).
 // Без мережі й бази: усе через deps. Тести: tests/bot-bos-live.test.mjs, tests/bot-strat-live.test.mjs.
 //
 // 1) Відкриті угоди будь-якої стратегії (план угоди несе свої параметри ведення в plan.opt): нові закриті свічки → модель (стоп, тейки, аварійні виходи); позиції вже немає →
@@ -25,6 +25,8 @@ const MIN = 60e3;
 const DUP = 110072;   // Bybit: ордер з таким orderLinkId уже є
 // Скільки часу запуск шукає сигнали на монетах стратегій (свічки — 2 запити на монету); решта монет — наступного запуску
 export const SCAN_MS = 45e3;
+// Дочитування результату угоди з біржі (fillPnl): скільки угод за запуск, наскільки старі, вікно після закриття
+const FILL_MAX = 5, FILL_AGE_MS = 2 * 864e5, FILL_AFTER_MS = 10 * MIN;
 const short = e => (e && e.message ? String(e.message).slice(0, 160) : 'error');
 // Параметри ведення угоди зберігаються в угоді (зміна налаштувань не змінює вже відкриту угоду); Infinity → 'Inf' для JSON
 const MG_KEYS = ['fakeNatr', 'fakeMin', 'timerMin', 'trailNatr', 'trailFrom', 'trailAfterTp', 'beAfter', 'beOff', 'beMove', 'stepStop',
@@ -74,6 +76,7 @@ export async function runBos(u, deps, ctx) {
     for (const t of rows.filter(r => r.status === 'open')) {
         try { await manageOne(t); } catch (e) { log.push(`${t.symbol}: супровід не вдався (${short(e)}), повторю наступного запуску`); }
     }
+    await fillPnl();
     const bosOn = !!(eng && eng.live);
     if (!bosOn && !allLive.length) return;
     if (!s.enabled) { if (!ctx.paused) notes.push('Стратегії: бот вимкнено, нових угод немає.'); return; }
@@ -171,6 +174,29 @@ export async function runBos(u, deps, ctx) {
         return next;
     }
 
+    // Результат закритої угоди без pnl: одразу після закриття ринком Bybit іноді ще не віддає запис closed-pnl, і угода
+    // лишалась без результату (так 21.12 закрились 26 із 32 угод «Відскоку від плотності»), а запобіжники й денний ліміт
+    // не бачили збитку. Дочитуємо наступними запусками: до FILL_MAX угод за запуск, закриті не давніше FILL_AGE_MS;
+    // беремо записи між відкриттям угоди і відкриттям наступної угоди на цій монеті (не пізніше FILL_AFTER_MS після закриття).
+    async function fillPnl() {
+        const at = r => Date.parse(r.opened_at || r.created_at);
+        const todo = rows.filter(r => r.status === 'closed' && (r.pnl === null || r.pnl === undefined) && r.closed_at
+            && nowMs - Date.parse(r.closed_at) < FILL_AGE_MS).slice(-FILL_MAX);
+        for (const t of todo) {
+            const from = at(t), closed = Date.parse(t.closed_at);
+            if (!Number.isFinite(from) || !Number.isFinite(closed)) continue;
+            const to = Math.min(closed + FILL_AFTER_MS, ...rows.filter(r => r.symbol === t.symbol && r.id !== t.id && at(r) > from).map(at));
+            try {
+                const list = (await ex.closedPnl(t.symbol, from)).filter(x => x.t >= from && x.t <= to);
+                if (!list.length) continue;
+                const pnl = list.reduce((a, x) => a + x.pnl, 0), exit = t.exit || list[0].px || null;
+                await deps.updateTrade(t.id, { pnl, exit });
+                t.pnl = pnl; t.exit = exit;
+                log.push(`${t.symbol}: результат угоди дочитано з біржі (${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)} USDT)`);
+            } catch (e) { /* біржа не відповіла — наступного запуску */ }
+        }
+    }
+
     async function finish(t, reason, text) {
         for (const k of (t.plan && t.plan.legs) || []) {
             try { await ex.cancel(t.symbol, legLink(t.link, k)); } catch (e) { log.push(`${t.symbol}: тейк ${k + 1} не знято (${short(e)})`); }
@@ -238,7 +264,7 @@ export async function runBos(u, deps, ctx) {
         const off = all.length ? nowMin % all.length : 0, queue = [...all.slice(off), ...all.slice(0, off)];
         let checked = 0;
         for (const { x, sym } of queue) {
-            const { id, p } = x, pr = SC.profile(id, p), name = SC.LIST.find(q => q.id === id).name;
+            const { id } = x, p = x.spec || x.p, pr = SC.profile(id, p), name = SC.LIST.find(q => q.id === id).name;
             if (deps.now() - nowMs > SCAN_MS) { notes.push(`Стратегії: за цей запуск перевірено ${checked} з ${queue.length} монет, решта — наступних запусків.`); return false; }
             checked++;
             const mine = rows.filter(r => r.symbol === sym && r.strategy === id);
@@ -296,7 +322,7 @@ export async function runBos(u, deps, ctx) {
     // Усереднення: вхід без сигналу на першій вільній зі своїх монет (не вибрано — пар бота) після паузи профілю;
     // кілька угод на різних монетах, бюджети всіх угод DCA разом — у межах спільної стелі (dcaEntrySize, used)
     async function tryDca() {
-        const SC = deps.SC, { p } = dcaLive, pr = SC.profile(SC.DCA_ID, p);
+        const SC = deps.SC, p = dcaLive.spec || dcaLive.p, pr = SC.profile(SC.DCA_ID, p);
         const active = rows.filter(r => r.status === 'open' || r.status === 'opening');
         const used = active.filter(r => r.strategy === SC.DCA_ID).reduce((a, r) => a + dcaBudgetOf(SC, r.plan), 0);
         // DCA входить без сигналу: коли торгують і інші стратегії, лишаємо їм хоча б одне місце
@@ -318,7 +344,7 @@ export async function runBos(u, deps, ctx) {
             const z = dcaEntrySize(SC, p, s, F, price, used);
             if (z.skip) { small.push(`${sym}: ${z.skip}`); continue; }
             const plan = dcaNewPlan(SC, p, nowMin, z.first);
-            if (await enter(sym, { ...plan, budget: z.budget, stop: price * (1 - plan.dir * plan.slPct / 100), target: price * (1 + plan.dir * plan.tpPct / 100) }, price,
+            if (await enter(sym, { ...plan, budget: z.budget, stop: plan.slPct > 0 ? price * (1 - plan.dir * plan.slPct / 100) : null, target: price * (1 + plan.dir * plan.tpPct / 100) }, price,
                 { strategy: SC.DCA_ID, notional: z.first, label: 'Усереднення', budget: z.budget, loss: z.loss, over: z.over })) return true;
         }
         notes.push(small.length ? `«Усереднення» не входить — ${small.join('; ')}.` : '«Усереднення»: вільної пари немає або триває пауза після угоди.');

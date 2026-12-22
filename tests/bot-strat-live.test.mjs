@@ -17,7 +17,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 // Боковик під рівнем 102 і пробій на свічці 401 (як у tests/strat-core.test.js): «Пробій рівня», профіль «Агресивний»
 const saw = (n, p, a) => Array.from({ length: n }, (_, i) => { const x = p + (i % 2 ? a : -a) * 0.3; return [x, x + a, x - a, x, 1000]; });
-const ROWS = [...saw(200, 100, 0.2), [100, 102, 99.8, 100.2, 1000], ...saw(200, 100.5, 0.2), [100.6, 102.7, 100.5, 102.6, 5000], ...saw(300, 102.8, 0.2)];
+let ROWS = [...saw(200, 100, 0.2), [100, 102, 99.8, 100.2, 1000], ...saw(200, 100.5, 0.2), [100.6, 102.7, 100.5, 102.6, 5000], ...saw(300, 102.8, 0.2)];
 const SIG = 401;
 const M0 = 29500000;
 const nowAt = k => (M0 + k + 1) * 60e3 + 30e3;
@@ -72,8 +72,9 @@ test('вхід «Пробою рівня»: запис до ордера, сум
     assert.equal(o.symbol, 'ZZZUSDT'); assert.equal(o.side, 'BUY'); assert.equal(o.notional, 100); assert.equal(o.lev, 3);
     assert.equal(t.strategy, 'lvlBreak'); assert.equal(t.status, 'open');
     assert.equal(t.plan.strat, 'lvlBreak'); assert.equal(t.plan.prof, 'agro'); assert.equal(t.plan.sig, M0 + SIG);
-    assert.ok(t.plan.stop < 102 && t.plan.stop > 101, 'стоп під рівнем');
-    assert.equal(t.plan.opt.timerMin, 120);
+    assert.ok(Math.abs(t.plan.stop - (t.plan.entry - 1.5 * t.plan.u)) < 1e-9, 'стоп 1,5 NATR від входу');
+    assert.ok(Math.abs(t.plan.target - (t.plan.entry + 4 * t.plan.u)) < 1e-9, 'тейк 4 NATR від входу');
+    assert.equal(t.plan.opt.timerMin, 'Inf'); assert.equal(t.plan.opt.fakeNatr, 0.2); assert.equal(t.plan.opt.trailNatr, 1.5);
     assert.equal(w.calls.stops.length, 1); assert.equal(w.calls.stops[0].sl, Math.round(t.plan.stop * 100) / 100);
     assert.match(w.db.status, /«Пробій рівня» — вхід LONG на 100 USDT/);
     assert.ok(w.db.events.some(e => e.kind === 'trade' && e.symbol === 'ZZZUSDT'));
@@ -96,8 +97,8 @@ test('одна спроба на свічку, пауза після угоди,
     w.deps.marketNotional = async (e, symbol, side, notional, lev, link) => { w.calls.orders.push({ link }); const er = new Error('rejected'); er.expose = true; throw er; };
     await runAll(w.deps); await runAll(w.deps);
     assert.equal(w.calls.orders.length, 1);
-    // угода цієї стратегії на монеті закрилась 5 хв тому — пауза профілю 15 хв
-    const recent = { strategy: 'lvlBreak', symbol: 'ZZZUSDT', status: 'closed', closed_at: new Date(nowAt(SIG) - 5 * 60e3).toISOString(), plan: { sig: 1 } };
+    // угода цієї стратегії на монеті закрилась хвилину тому — пауза профілю 1,5 хв
+    const recent = { strategy: 'lvlBreak', symbol: 'ZZZUSDT', status: 'closed', closed_at: new Date(nowAt(SIG) - 60e3).toISOString(), plan: { sig: 1 } };
     const w2 = world({ trades: [recent] });
     await runAll(w2.deps);
     assert.equal(w2.calls.orders.length, 0);
@@ -109,7 +110,9 @@ test('одна спроба на свічку, пауза після угоди,
     assert.match(w3.db.status, /відкрито 1 з 1/);
 });
 
-test('супровід: помічник не чіпає угоду стратегії; через 2 год модель закриває її за таймером профілю', async () => {
+test('супровід: помічник не чіпає угоду стратегії; модель закриває її, коли ціна пройшла стоп профілю', async () => {
+    const keep = ROWS;
+    ROWS = [...keep.slice(0, SIG + 100), ...saw(200, 101.5, 0.2)];   // через 100 хв ціна нижче стопу
     const w = world();
     await runAll(w.deps);
     const t = w.db.trades[0];
@@ -120,16 +123,17 @@ test('супровід: помічник не чіпає угоду страте
     assert.equal(w.calls.closes.length, 0);
     w.setAt(SIG + 125);
     await runAll(w.deps);
-    assert.equal(t.status, 'closed', w.db.status); assert.equal(t.reason, 'timer');
+    ROWS = keep;
+    assert.equal(t.status, 'closed', w.db.status); assert.equal(t.reason, 'stop');
     assert.equal(w.calls.closes.length, 1); assert.equal(w.calls.closes[0].link, t.link + 'x');
     assert.equal(t.pnl, 0.3);
     assert.equal(w.calls.orders.length, 1);             // після виходу — пауза, нового входу на тих самих свічках немає
 });
 
 test('ціна відкотилась після сигналу: наступний запуск не «виконує» тейки за закриттям свічки сигналу', async () => {
-    // сигнал закрився на 102,6, а входимо за 102,05: тейк від нижчої ціни входу нижчий за це закриття.
+    // сигнал закрився на 102,6, а входимо за 100,5: тейк від нижчої ціни входу нижчий за це закриття.
     // Свічка входу — наступна після сигналу; поки вона не закрилась, модель угоди нічого не вирішує.
-    const w = world({ last: '102.05' });
+    const w = world({ last: '100.5' });
     await runAll(w.deps);
     assert.equal(w.calls.orders.length, 1, w.db.status);
     const t = w.db.trades[0];
@@ -194,6 +198,18 @@ test('багато монет: пошук сигналів зупиняєтьс�
     assert.deepEqual([...new Set(seen)].sort(), ['AAAUSDT', 'BBBUSDT', 'ZZZUSDT'], 'за три запуски черга дійшла до всіх монет: ' + seen);
 });
 
+test('своя стратегія з готової: сервер входить зі своїми стопом, тейком і виходами; у плані — з чим саме увійшли', async () => {
+    const w = world({ strat: { lvlBreak: { p: 'own', base: 'agro', own: { sl: 1.2, tp: 3.5, fake: 0 }, live: true } } });
+    await runAll(w.deps);
+    assert.equal(w.calls.orders.length, 1, w.db.status);
+    const t = w.db.trades[0];
+    assert.deepEqual(t.plan.prof, { p: 'agro', own: { sl: 1.2, tp: 3.5, fake: 0 } });
+    assert.ok(Math.abs(t.plan.stop - (t.plan.entry - 1.2 * t.plan.u)) < 1e-9, 'свій стоп 1,2 NATR від входу');
+    assert.ok(Math.abs(t.plan.target - (t.plan.entry + 3.5 * t.plan.u)) < 1e-9, 'свій тейк 3,5 NATR від входу');
+    assert.equal(t.plan.opt.fakeNatr, 'Inf', 'вихід на хибному пробої вимкнено (0)');
+    assert.equal(t.plan.opt.trailNatr, 1.5, 'чого не змінювали — як у шаблоні');
+});
+
 test('запобіжники для стратегій: стеля маржі й блок монети після збитків', async () => {
     // 100 USDT при плечі 3 → маржа ≈ 33 USDT
     const tight = world({ guards: { marginCap: 30 } });
@@ -210,6 +226,40 @@ test('запобіжники для стратегій: стеля маржі й
     await runAll(cold.deps);
     assert.equal(cold.calls.orders.length, 0);
     assert.match(cold.db.status, /ZZZUSDT: 2 збитки за 240 хв — монету заблоковано/);
+});
+
+test('результат угоди без pnl (біржа ще не віддала запис при закритті) дочитується наступними запусками; чужі записи не беруться', async () => {
+    const T = nowAt(SIG), iso = ms => new Date(ms).toISOString();
+    const closed = (id, openedMin, closedMin) => ({ strategy: 'denBounce', symbol: 'APTUSDT', status: 'closed', reason: 'wall', pnl: null, exit: null,
+        notional: 100, lev: 3, plan: { sig: id }, created_at: iso(T - openedMin * 60e3), opened_at: iso(T - openedMin * 60e3), closed_at: iso(T - closedMin * 60e3) });
+    const w = world({ strat: {}, trades: [closed(1, 120, 119), closed(2, 60, 59), { ...closed(3, 30, 29), pnl: 0.5 }] });
+    w.ex.closedPnl = async (sym, start) => [
+        { t: T - 119 * 60e3 + 5e3, pnl: -0.17, px: 0.357 },          // угода 1
+        { t: T - 59 * 60e3 + 5e3, pnl: -0.2, px: 0.358 },            // угода 2
+        { t: T - 29 * 60e3 + 5e3, pnl: 0.5, px: 0.36 },              // угода 3 (уже з результатом)
+    ].filter(x => x.t >= start);
+    await runAll(w.deps);
+    assert.equal(w.db.trades[0].pnl, -0.17); assert.equal(w.db.trades[0].exit, 0.357);
+    assert.equal(w.db.trades[1].pnl, -0.2, 'запис угоди 3 не додається до угоди 2');
+    assert.equal(w.db.trades[2].pnl, 0.5);
+    // біржа ще не віддала запис — лишається порожнім до наступного запуску
+    const w2 = world({ strat: {}, trades: [closed(1, 10, 9)] });
+    w2.ex.closedPnl = async () => [];
+    await runAll(w2.deps);
+    assert.equal(w2.db.trades[0].pnl, null);
+});
+
+test('ліміт входів на монету за добу зупиняє повторні входи стратегії на тій самій монеті', async () => {
+    const T = nowAt(SIG), iso = ms => new Date(ms).toISOString();
+    const done = { strategy: 'lvlBreak', symbol: 'ZZZUSDT', status: 'closed', reason: 'wall', pnl: -0.2, notional: 100, lev: 3, plan: { sig: 1 },
+        created_at: iso(T - 30 * 60e3), opened_at: iso(T - 30 * 60e3), closed_at: iso(T - 20 * 60e3) };
+    const w = world({ trades: [done], guards: { coinDayMax: 1 } });
+    await runAll(w.deps);
+    assert.equal(w.calls.orders.length, 0);
+    assert.match(w.db.status, /ZZZUSDT: уже 1 вхід сьогодні \(ліміт 1\)/);
+    const free = world({ trades: [done], guards: { coinDayMax: 2 } });
+    await runAll(free.deps);
+    assert.equal(free.calls.orders.length, 1, free.db.status);
 });
 
 test('свої виходи стратегії: стоп у % від входу на біржі, тейки сіткою в тіках біржі, трейлінг і беззбиток — у плані', async () => {
