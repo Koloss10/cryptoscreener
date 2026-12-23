@@ -1,7 +1,7 @@
 // Вкладка «Бот»: каталог стратегій (картки з профілями «Спокійний / Помірний / Агресивний» і перевіркою на історії).
 // Логіка — js/trade/strat-core.js, тексти — js/trade/strat-catalog.js. Перевірка: хвилинні свічки публічного Bybit
 // (до 5 сторінок по 1000 ≈ 3,5 доби) для однієї монети, усі три профілі одразу. Перемикач «Торгувати на Bybit Demo»
-// (стратегії S.SAVE_IDS: за сигналом — S.LIVE_IDS, усереднення — S.DCA_ID) зберігає settings.strat = { id: { p, live, syms } } через bot.js → bot_save (2FA); сервер торгує
+// (стратегії S.SAVE_IDS: за сигналом — S.LIVE_IDS, усереднення — S.DCA_ID) зберігає settings.strat = { id: { p, live, own, syms } } через bot.js → bot_save (2FA); сервер торгує
 // лише live === true. exits — свої виходи (S.normExits; не для DCA) замість виходів профілю, і на історії, і на сервері. syms — свої монети стратегії (будь-які пари USDT Bybit, до S.STRAT_SYMS_MAX; не вибрано — пари бота).
 // Профіль і монети стратегії, що торгує, зберігаються на сервері одразу; решта — лише в цьому браузері, доки торгівлю не ввімкнуто.
 (function () {
@@ -24,6 +24,10 @@
     let xs = {};
     try { xs = JSON.parse(localStorage.getItem(EXITS_STORE) || '{}') || {}; } catch (e) { xs = {}; }
     const openEx = new Set();
+    // Профіль «Свій»: id → { on, p, v } — основа й змінені числа (S.normOwn); редагує конструктор (bot-own.js)
+    const OWN_STORE = 'stOwn';
+    let owns = {};
+    try { owns = JSON.parse(localStorage.getItem(OWN_STORE) || '{}') || {}; } catch (e) { owns = {}; }
     // «Де шукати» (window.ScanCore): чернетка форми id → { on, mode, flt: [{ m, from, to }] у одиницях форми, bl: текст, tf, days, ses, h1, h2 }
     const X = window.ScanCore, SCAN_STORE = 'stScan';
     let ws = {};                           // збережене в цьому браузері (для стратегії, що торгує, — як на сервері), вигляд X.normScan
@@ -33,8 +37,10 @@
     let saved = {};                        // що збережено на сервері: { id: { p, live, syms } }
     const msgs = {};
     let stats = null;                      // підсумки угод стратегій на Bybit Demo (bot.js → botStratStats), null — ще не прочитано
-    const profOf = id => S.normProfile(saved[id] && saved[id].live ? saved[id].p : prof[id]);
+    const profOf = id => S.normProfile(saved[id] && saved[id].live ? saved[id].p : prof[id]);   // для «Свого» — основа
     const isLive = id => !!(saved[id] && saved[id].live);
+    const ownOf = id => (isLive(id) ? saved[id].own || null : owns[id] && owns[id].on ? S.normOwn(id, profOf(id), owns[id].v) : null);
+    const cfgOf = id => { const own = ownOf(id); return { p: profOf(id), ...(own ? { own } : {}) }; };
     const coinsOf = id => S.normSyms(coins[id]) || [];
     const base = x => x.replace(/USDT$/, '');
     const scanOf = id => X.normScan(ws[id], { market: id !== S.DCA_ID });
@@ -42,7 +48,7 @@
     const coinsTxt = id => { if (isMarket(id)) return `монетах з усього ринку Bybit (до ${X.MARKET_MAX} за запуск, за вашими фільтрами)`; const l = coinsOf(id); return l.length ? 'монетах ' + l.map(base).join(', ') : 'парах із налаштувань бота'; };
     const hasExits = id => id !== S.DCA_ID && S.SAVE_IDS.includes(id);
     const exitsOf = id => (hasExits(id) && xs[id] ? S.normExits(toExits(xs[id])) : null);
-    const entry = (id, live, p = profOf(id)) => { const l = coinsOf(id), e = exitsOf(id), w = scanOf(id); return { p, live, ...(l.length ? { syms: l } : {}), ...(e ? { exits: e } : {}), ...(w ? { scan: w } : {}) }; };
+    const entry = (id, live, c = cfgOf(id)) => { const l = coinsOf(id), e = exitsOf(id), w = scanOf(id); return { p: c.p, live, ...(c.own ? { own: c.own } : {}), ...(l.length ? { syms: l } : {}), ...(e ? { exits: e } : {}), ...(w ? { scan: w } : {}) }; };
 
     // Поля форми ↔ виходи. Без своїх виходів поля заповнено з профілю (щоб було від чого почати)
     function toExits(f) {
@@ -56,7 +62,7 @@
     }
     function formOf(id) {
         if (xs[id]) return xs[id];
-        const pr = S.profile(id, profOf(id)) || {}, D = S.EXITS_DEFAULT;
+        const pr = S.profile(id, cfgOf(id)) || {}, D = S.EXITS_DEFAULT;
         return fromExits({ ...D, tp: { v: pr.rr || D.tp.v, u: 'rr' }, grid: pr.grid || 1, gridPct: pr.gridPct || 100, be: pr.be || 0,
             tr: pr.trail ? { v: pr.trail, u: 'natr' } : null, trFrom: { v: pr.trailFrom || D.trFrom.v, u: 'natr' }, tmr: pr.tmr || 0 }, false);
     }
@@ -67,42 +73,42 @@
         return `<span class="st-badge" data-k="check">${S.SAVE_IDS.includes(x.id) ? 'Перевірка й торгівля' : 'Перевірка на історії'}</span>`;
     }
 
-    function resHtml(id) {
-        const r = results[id];
+    // active — чий стовпчик виділити: профіль або 'own'
+    function resHtml(r, active) {
         if (!r) return '';
         if (r.busy) return '<p class="st-note" role="status">Завантажую свічки й рахую…</p>';
         if (r.err) return `<p class="st-note st-err" role="status">${esc(r.err)}</p>`;
-        const max = Math.max(1, ...S.PROFS.map(p => Math.abs(r.res[p].sumPct)));
-        const cols = S.PROFS.map(p => {
+        const list = Object.keys(r.res), max = Math.max(1, ...list.map(p => Math.abs(r.res[p].sumPct)));
+        const cols = list.map(p => {
             const x = r.res[p], cls = x.sumPct > 0 ? 'up' : x.sumPct < 0 ? 'dn' : '';
-            return `<div class="st-col${p === profOf(id) ? ' on' : ''}"><b>${esc(T.PROFILE_TXT[p].title)}</b>
+            return `<div class="st-col${p === active ? ' on' : ''}"><b>${esc(T.PROFILE_TXT[p].title)}</b>
 <span class="st-big ${cls}">${x.n ? sign(x.sumPct) + ' %' : '—'}</span>
 <span class="st-bar"><i class="${cls}" style="--w:${(Math.abs(x.sumPct) / max * 100).toFixed(0)}%"></i></span>
 <span class="st-sm">${x.n} угод · ${x.n ? nf(x.winPct, 0) + ' % у плюс' : 'сигналів не було'}</span></div>`;
         }).join('');
         return `<div class="st-res" role="status" aria-label="Перевірка на історії ${esc(r.sym)}">
 <p class="st-note">${esc(r.sym.replace(/USDT$/, ''))}, ${esc(r.span)} хвилинних свічок Bybit${r.ex ? ', зі своїми виходами' : ''}. Сума % — разом за всі угоди, від суми угоди, з комісіями.</p>
-<div class="st-cols">${cols}</div></div>`;
+<div class="st-cols${list.length > 3 ? ' four' : ''}">${cols}</div></div>`;
     }
 
     function card(x) {
-        const t = T.TEXT[x.id], fam = T.FAMILIES[x.family], p = profOf(x.id);
-        const seg = S.PROFS.map(q => `<button type="button" role="radio" data-prof="${q}" aria-checked="${q === p}" title="${esc(T.PROFILE_TXT[q].hint)}">${esc(T.PROFILE_TXT[q].title)}</button>`).join('');
+        const t = T.TEXT[x.id], fam = T.FAMILIES[x.family], own = ownOf(x.id), p = own ? 'own' : profOf(x.id);
+        const seg = [...S.PROFS, ...(S.SAVE_IDS.includes(x.id) ? ['own'] : [])].map(q => `<button type="button" role="radio" data-prof="${q}" aria-checked="${q === p}" title="${esc(T.PROFILE_TXT[q].hint)}">${esc(T.PROFILE_TXT[q].title)}</button>`).join('');
         const ex = exitsOf(x.id);
-        const facts = [...T.facts(x.id, S.profile(x.id, p)), ...(ex ? [T.exitsTxt(ex)] : []), ...(scanOf(x.id) ? [X.summary(scanOf(x.id))] : [])].map(f => `<li>${esc(f)}</li>`).join('');
+        const facts = [...T.facts(x.id, S.profile(x.id, cfgOf(x.id))), ...(ex ? [T.exitsTxt(ex)] : []), ...(scanOf(x.id) ? [X.summary(scanOf(x.id))] : [])].map(f => `<li>${esc(f)}</li>`).join('');
         const act = (x.needs === 'book'
             ? '<p class="st-note">На історії не перевірити: історії стакану в Scope немає. Бот дивиться стакан Bybit раз на хвилину — це спрощена версія стратегії.</p>'
             : `<button type="button" class="lv-btn" data-test>Перевірити на історії</button>`) + (S.SAVE_IDS.includes(x.id)
                 ? (isMarket(x.id) ? '' : coinsHtml(x)) + scanHtml(x.id) + (hasExits(x.id) ? exitsHtml(x) : '') + `<label class="st-live"><input type="checkbox" data-live${isLive(x.id) ? ' checked' : ''}> Торгувати на Bybit Demo</label>`
                 : '')
-            + (msgs[x.id] ? `<p class="st-note" role="status">${esc(msgs[x.id])}</p>` : '');
+            + (S.SAVE_IDS.includes(x.id) ? '<button type="button" class="lv-btn" data-own>Налаштувати в конструкторі</button>' : '') + (msgs[x.id] ? `<p class="st-note" role="status">${esc(msgs[x.id])}</p>` : '');
         return `<article class="st-card" data-id="${x.id}" data-fam="${x.family}">
 <header><span class="st-fam"><span aria-hidden="true">${fam.icon}</span> ${esc(fam.title)}</span>${badge(x)}</header>
 <h4>${esc(x.name)}</h4><p class="st-short">${esc(t.short)}</p>
 <span class="st-seg" role="radiogroup" aria-label="Профіль ризику">${seg}</span>
 <ul class="st-facts">${facts}</ul>
 <details class="st-how"><summary>Як працює</summary><ol>${t.how.map(h => `<li>${esc(h)}</li>`).join('')}</ol></details>
-${act}${statsHtml(x.id)}<div class="st-out">${resHtml(x.id)}</div></article>`;
+${act}${statsHtml(x.id)}<div class="st-out">${resHtml(results[x.id], p)}</div></article>`;
     }
 
     // Результат стратегії на Bybit Demo за 30 днів: показуємо, якщо стратегія торгує або вже мала угоди
@@ -296,20 +302,21 @@ ${l.length ? `<ul class="st-chips">${chips}</ul>` : ''}<span class="st-add"><inp
 
     const span = c => { const h = c.t.length / 60; return h >= 48 ? nf(h / 24, 1) + ' доби' : nf(h, 0) + ' год'; };
 
-    async function test(id) {
+    async function compute(id, s, cfg) {
+        const c = await candles(s);
+        if (c.t.length < 300) throw new Error('Замало свічок для перевірки.');
+        const ex = exitsOf(id), one = x => S.summary(S.run(id, c, x, -Infinity, Infinity, ex), 100, 1000);
+        const res = Object.fromEntries([...S.PROFS.map(p => [p, one(p)]), ...(cfg.own ? [['own', one(cfg)]] : [])]);
+        return { sym: s, span: span(c), res, ex: !!ex };
+    }
+    async function test(id) { results[id] = { busy: true }; render(); results[id] = await check(id, cfgOf(id)); render(); }
+    // Три готові профілі й свій варіант cfg = { p, own } на історії монети з поля «Монета для перевірки»
+    async function check(id, cfg) {
         const s = sym($('stSym') && $('stSym').value);
-        if (!s) { results[id] = { err: 'Вкажіть монету, наприклад BTC.' }; render(); return; }
-        results[id] = { busy: true }; render();
+        if (!s) return { err: 'Вкажіть монету, наприклад BTC.' };
         try {
-            const c = await candles(s);
-            if (c.t.length < 300) throw new Error('Замало свічок для перевірки.');
-            const res = {};
-            for (const p of S.PROFS) res[p] = S.summary(S.run(id, c, p, -Infinity, Infinity, exitsOf(id)), 100, 1000);
-            results[id] = { sym: s, span: span(c), res, ex: !!exitsOf(id) };
-        } catch (e) {
-            results[id] = { err: 'Не вдалося перевірити: ' + (e && e.message ? e.message : 'помилка мережі') };
-        }
-        render();
+            return await compute(id, s, cfg);
+        } catch (e) { return { err: 'Не вдалося перевірити: ' + (e && e.message ? e.message : 'помилка мережі') }; }
     }
 
     function bind() {
@@ -318,14 +325,10 @@ ${l.length ? `<ul class="st-chips">${chips}</ul>` : ''}<span class="st-add"><inp
             const b = e.target.closest('button');
             const el = b && b.closest('.st-card');
             if (!b || !el) return;
-            if (b.dataset.bos !== undefined) { const t = $('bcTitle'); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+            if (b.dataset.bos !== undefined) { if (window.botOwnOpen) window.botOwnOpen('bos'); return; }
             const id = el.dataset.id;
-            if (b.dataset.prof) {
-                prof = { ...prof, [id]: b.dataset.prof };
-                try { localStorage.setItem(STORE, JSON.stringify(prof)); } catch (err) { /* лише зручність цього браузера */ }
-                if (isLive(id)) save(id, entry(id, true, b.dataset.prof), 'Профіль збережено: бот торгує з ним.');
-                render(); return;
-            }
+            if (b.dataset.own !== undefined && window.botOwnOpen) { window.botOwnOpen(id); return; }
+            if (b.dataset.prof) { chooseProfile(id, b.dataset.prof); return; }
             if (b.dataset.test !== undefined) test(id);
             if (b.dataset.add !== undefined) addCoin(id);
             if (b.dataset.xsave !== undefined) saveExits(id, el);
@@ -376,22 +379,54 @@ ${l.length ? `<ul class="st-chips">${chips}</ul>` : ''}<span class="st-add"><inp
         render();
     }
 
+    const keep = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch (err) { /* лише зручність цього браузера */ } };
+    // «Свій» без чисел відкриває конструктор; готовий профіль вимикає свої числа, але в браузері вони лишаються
+    function chooseProfile(id, q) {
+        const mine = owns[id], own = q === 'own' ? S.normOwn(id, mine && mine.p, mine && mine.v) : null;
+        if (q === 'own' && !own) { if (window.botOwnOpen) window.botOwnOpen(id); return; }
+        setProfile(id, own ? { p: S.normProfile(mine.p), own } : { p: q }, 'Профіль збережено: бот торгує з ним.');
+        render();
+    }
+    function setProfile(id, c, ok) {
+        prof = { ...prof, [id]: c.p }; keep(STORE, prof);
+        owns = { ...owns, [id]: c.own ? { on: true, p: c.p, v: c.own } : { ...owns[id], on: false } }; keep(OWN_STORE, owns);
+        return isLive(id) ? save(id, entry(id, true, c), ok) : null;
+    }
+    // Для конструктора (bot-own.js)
+    window.botStratOwn = {
+        get: id => ({ ...cfgOf(id), live: isLive(id), exits: !!exitsOf(id) }),
+        check, resHtml,
+        async set(id, c) {
+            const what = c.own ? 'Свій варіант' : `Профіль «${T.PROFILE_TXT[c.p].title}»`;
+            if (!isLive(id)) {
+                setProfile(id, c); msgs[id] = ''; render();
+                return { ok: true, msg: `${what} збережено в цьому браузері; на сервер — коли ввімкнете «Торгувати на Bybit Demo» на картці.` };
+            }
+            const was = [prof, owns], ok = await setProfile(id, c, `${what} збережено: бот бере його для нових угод.`);
+            if (!ok) { [prof, owns] = was; keep(STORE, prof); keep(OWN_STORE, owns); render(); }
+            return { ok, msg: msgs[id] };
+        },
+    };
+
     const ASSIST = 'Поки торгує будь-яка стратегія, помічник бота власних нових угод не відкриває.';
     function confirmText(id, name) {
-        const p = profOf(id), title = T.PROFILE_TXT[p].title;
+        const title = T.PROFILE_TXT[ownOf(id) ? 'own' : profOf(id)].title;
         if (S.BOOK_IDS.includes(id)) return `Увімкнути торгівлю стратегією «${name}» (профіль «${title}»)? Бот дивитиметься стакан Bybit на ${coinsTxt(id)} раз на хвилину і входитиме від великої заявки на Bybit Demo, до 100 $ на угоду, на одній монеті — не більше однієї угоди, сума — за вашим ризиком. Увага: цю стратегію не перевірено на історії (історії стакану немає), а справжні трейдери дивляться стакан щосекунди — тут лише спрощена версія. Працює лише при увімкненому боті. ${ASSIST}`;
         if (id !== S.DCA_ID) return `Увімкнути торгівлю стратегією «${name}» (профіль «${title}»)? Бот сам відкриватиме й закриватиме угоди на Bybit Demo на ${coinsTxt(id)}, до 100 $ на угоду, на одній монеті — не більше однієї угоди, сума — за вашим ризиком. Працює лише при увімкненому боті. ${ASSIST} Профілі не перевірені на довгій історії — це спостереження на демо-рахунку.`;
-        const pr = S.profile(id, p), worst = Math.ceil(S.DCA_MAX_USD * S.dcaSize(pr, 1, 1, Infinity).lossFrac);
+        const pr = S.profile(id, cfgOf(id)), worst = Math.ceil(S.DCA_MAX_USD * S.dcaSize(pr, 1, 1, Infinity).lossFrac);
         return `Увімкнути «${name}» (профіль «${title}»)? Сигналу тут немає: бот одразу купить на першій вільній з ${coinsOf(id).length ? 'вибраних монет (' + coinsOf(id).map(base).join(', ') + ')' : 'пар із налаштувань бота'} на Bybit Demo і поставить докупівлі нижче. Сума угоди — за вашим ризиком; якщо перший ордер виходить меншим за мінімум біржі, бот збільшує його до мінімуму, але вся угода разом із докупівлями — не більше ${S.DCA_MAX_USD} $ і не більше депозиту з налаштувань бота. Тоді збиток може бути більшим за ваш ризик: у найгіршому випадку (купив усі докупівлі, потім стоп) — до ${worst} $. Стоп на біржі на ${pr.sl} % нижче першої покупки. Кілька таких угод можуть іти одночасно на різних монетах (скільки — задає «Угод одночасно» в налаштуваннях бота; поруч з іншими стратегіями усереднення лишає їм хоча б одне місце), але всі угоди усереднення разом — не більше ${S.DCA_MAX_USD} $ і не більше депозиту, тож і найгірший збиток для всіх разом — до ${worst} $. Угода, довша за «Макс. час угоди» бота, закривається ринком (можливо, у мінусі). Якщо цієї стелі замало для мінімуму біржі на парі, бот її пропускає і пише чому. ${ASSIST}`;
     }
 
     async function save(id, v, ok) {
-        if (typeof window.botSaveStrat !== 'function') return;
+        if (typeof window.botSaveStrat !== 'function') return false;
         const next = { ...saved, [id]: v };
+        let done = false;
         msgs[id] = 'Зберігаю…'; render();
-        try { await window.botSaveStrat(next); saved = S.normLive(next); msgs[id] = ok; }
+        try { await window.botSaveStrat(next); saved = S.normLive(next); msgs[id] = ok; done = true; }
         catch (e) { msgs[id] = 'Не збережено: ' + (e && e.message ? e.message : e); }
         render();
+        if (window.botOwnSync) window.botOwnSync();
+        return done;
     }
 
     // bot.js викликає після читання угод стратегій (за 30 днів і відкриті)
@@ -404,10 +439,13 @@ ${l.length ? `<ul class="st-chips">${chips}</ul>` : ''}<span class="st-add"><inp
             if (x.live || x.syms) coins = { ...coins, [id]: x.syms || [] };   // сервер головний
             // стратегія торгує — головний сервер; вимкнена — із сервера, якщо в цьому браузері своїх налаштувань ще немає
             const take = (mine, v) => x.live || (v && !Object.hasOwn(mine, id));
+            if (take(owns, x.own)) owns = { ...owns, [id]: x.own ? { on: true, p: x.p, v: x.own } : { ...owns[id], on: false } };
+            if (!x.live && x.own && owns[id].on) prof = { ...prof, [id]: owns[id].p };
             if (take(ws, x.scan)) { ws = { ...ws, [id]: x.scan || null }; delete drafts[id]; }
             if (take(xs, x.exits) && hasExits(id)) xs = { ...xs, [id]: x.exits ? fromExits(x.exits, true) : { ...formOf(id), on: false } };
         }
         render();
+        if (window.botOwnSync) window.botOwnSync();
     };
 
     window.addEventListener('DOMContentLoaded', () => { if ($('stGrid') && S && T && X) bind(); });

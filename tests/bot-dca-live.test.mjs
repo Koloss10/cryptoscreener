@@ -19,7 +19,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const T0 = Date.UTC(2026, 11, 20, 10, 0, 30);
 const r2 = v => Math.round(v * 100) / 100;
 
-function world({ p = 'calm', symbols = ['ZZZUSDT'], trades = [], maxOpen = 2, maxHoldH = 24, scan } = {}) {
+function world({ p = 'calm', symbols = ['ZZZUSDT'], trades = [], maxOpen = 2, maxHoldH = 24, scan, own } = {}) {
     const db = { trades: trades.map((t, i) => ({ id: i + 1, ...t })), status: null, nextId: 100, events: [] };
     const calls = { orders: [], closes: [], stops: [], limits: [], cancels: [] };
     const orders = new Map();
@@ -55,7 +55,7 @@ function world({ p = 'calm', symbols = ['ZZZUSDT'], trades = [], maxOpen = 2, ma
             if (url.includes('/kline')) return { retCode: 0, result: { list: [] } };
             return { retCode: 0, result: { list: symbols.map(symbol => ({ symbol, lastPrice: '100', turnover24h: '9e8', lowPrice24h: '99', highPrice24h: '103', price24hPcnt: '0.01' })) } };
         },
-        listUsers: async () => [{ user_id: 'u1', settings: { enabled: true, exchange: 'bybit', symbols, deposit: 1000, riskPct: 1, lev: 3, maxOpen, maxHoldH, strat: { dca: { p, live: true, ...(scan ? { scan: { on: true, ...scan } } : {}) } } } }],
+        listUsers: async () => [{ user_id: 'u1', settings: { enabled: true, exchange: 'bybit', symbols, deposit: 1000, riskPct: 1, lev: 3, maxOpen, maxHoldH, strat: { dca: { p, live: true, ...(own ? { own } : {}), ...(scan ? { scan: { on: true, ...scan } } : {}) } } } }],
         openTrades: async () => db.trades.filter(t => t.status === 'opening' || t.status === 'open').map(t => ({ ...t })),
         stratTrades: async () => db.trades.filter(t => t.strategy).map(t => ({ ...t })),
         closedToday: async () => [], lastOpenAt: async () => null,
@@ -322,4 +322,12 @@ test('«Де шукати» для усереднення: фільтр тіке
     const day = new Date(T0).getUTCDay();
     assert.equal((await n({ days: day % 6 ? 'we' : 'wd' })).n, 0);
     assert.equal((await n({ days: day % 6 ? 'wd' : 'we' })).n, 1);
+});
+
+test('профіль «Свій» усереднення: тейк, стоп і кількість докупівель — числа власника', async () => {
+    const w = world({ own: { tp: 2.5, so: 2, sl: 9 } });
+    await runAll(w.deps);
+    const p = w.db.trades[0].plan;
+    assert.equal(p.prof, 'own'); assert.equal(p.tpPct, 2.5); assert.equal(p.slPct, 9);
+    assert.equal(SC.dcaSize(SC.profile('dca', { p: 'calm', own: { so: 2 } }), 1, 1, Infinity).rungs.length, 2);
 });

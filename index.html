@@ -22,6 +22,7 @@
     <link rel="stylesheet" href="css/bot-bos.css">
     <link rel="stylesheet" href="css/bot-strat.css">
     <link rel="stylesheet" href="css/bot-results.css">
+    <link rel="stylesheet" href="css/bot-own.css">
 </head>
 <body class="min-h-screen p-2 sm:p-3 pb-16">
     <!-- ВЕРХНЯ ШАПКА -->
@@ -505,13 +506,16 @@
         </section>
         <section class="st" aria-labelledby="stTitle">
             <h3 id="stTitle" class="bo-h">Стратегії</h3>
-            <p class="lv-note">Десять стратегій у шести групах. У кожної три профілі ризику. Перевірка на історії рахує всі три профілі на хвилинних свічках Bybit за останні ~3,5 доби для вибраної монети; це не обіцянка прибутку. Шість стратегій на свічках можна ввімкнути перемикачем «Торгувати на Bybit Demo»: бот торгує ними на монетах, які ви вибрали для кожної стратегії (будь-які пари USDT з Bybit, до 20 на стратегію; не вибрано — пари з налаштувань бота), лише коли бот увімкнено. На одній монеті одночасно — лише одна угода, хоч би яка стратегія її відкрила. «Злам структури» налаштовується окремим конструктором нижче.</p>
+            <p class="lv-note">Десять стратегій у шести групах. У кожної три готові профілі ризику й «Свій», який ви задаєте в конструкторі. Перевірка на історії рахує всі три профілі на хвилинних свічках Bybit за останні ~3,5 доби для вибраної монети; це не обіцянка прибутку. Шість стратегій на свічках можна ввімкнути перемикачем «Торгувати на Bybit Demo»: бот торгує ними на монетах, які ви вибрали для кожної стратегії (будь-які пари USDT з Bybit, до 20 на стратегію; не вибрано — пари з налаштувань бота), лише коли бот увімкнено. На одній монеті одночасно — лише одна угода, хоч би яка стратегія її відкрила. «Злам структури» налаштовується окремим конструктором нижче.</p>
             <label class="st-sym">Монета для перевірки<input id="stSym" type="text" list="stAll" autocomplete="off" spellcheck="false" value="BTC" placeholder="Напр. BTC"></label>
             <div id="stGrid" class="st-grid"></div>
             <datalist id="stAll"></datalist>
         </section>
         <section class="bc" aria-labelledby="bcTitle">
-            <h3 id="bcTitle" class="bo-h">Стратегія «Злам структури»</h3>
+            <h3 id="bcTitle" class="bo-h">Конструктор стратегій</h3>
+            <label class="oc-pick">Яку стратегію налаштувати<select id="ocPick"></select></label>
+            <div id="ocForm" hidden></div>
+            <div id="bcBos">
             <p class="lv-note lv-warn">Налаштування в тих самих розділах, що й у конструкторі з відео. Перевірка на історії Binance за пів року дала збиток (docs/BOS.md), тому торгувати нею можна лише на демо-рахунку — щоб подивитись, як вона поводиться наживо. Сірі рядки потребують даних, яких в історії немає (потік угод, марк-ціна), тому їх не перевірити.</p>
             <div class="lv-row">
                 <label class="bc-pre">Набір<select id="bcPreset"></select></label>
@@ -524,6 +528,7 @@
                 <button type="button" id="bcSave" class="lv-btn lv-on">Зберегти стратегію</button>
             </div>
             <p id="bcMsg" class="lv-note" role="status"></p>
+            </div>
         </section>
         <div id="boMain" hidden>
             <p class="lv-note">Бот працює на сервері Scope раз на хвилину: шукає сигнал (рух за 15 хв + сплеск обсягу в бік години) на ваших парах, входить за ринком із сумою за вашим ризиком, ставить стоп і тейк і закриває угоду за ними або за часом. Лише Bybit Demo / Binance Futures Testnet, ключ із «Торгівлі». Сигнал не перевірений на історії.</p>
@@ -708,6 +713,7 @@
     <script src="js/trade/strat-catalog.js" defer></script>
     <script src="js/trade/strat-stats.js" defer></script>
     <script src="js/trade/bot-strat.js" defer></script>
+    <script src="js/trade/bot-own.js" defer></script>
     <script src="js/trade/bot-bos.js" defer></script>
     <script src="js/trade/bot-results-core.js" defer></script>
     <script src="js/trade/bot-results.js" defer></script>

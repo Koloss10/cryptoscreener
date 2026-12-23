@@ -81,7 +81,44 @@
 
     const normProfile = p => (PROFS.includes(p) ? p : 'mid');
     const find = id => LIST.find(x => x.id === id) || null;
-    const profile = (id, p) => (PROFILES[id] ? PROFILES[id][normProfile(p)] : null);
+
+    // ---------- Профіль «Свій» (settings.strat[id].own): числа поверх готового профілю p ----------
+    // Межі: стоп — не далі STOP_CAP %; рівні й лінії вміщаються у вікно сервера (2000 свічок). Сітку, беззбиток і трейлінг задають «Свої виходи».
+    const R = (min, max, step, int = false) => Object.freeze({ min, max, step, int });
+    const LVL = { maxAge: R(60, 1000, 10, true), touch: R(1, 5, 1, true) }, TREND = { pr: R(5, 60, 1, true), maxAge: R(60, 1000, 10, true) };
+    const PIVOT = { pivot: R(10, 240, 5, true), ...LVL }, REV = { zone: R(0.05, 2, 0.05), back: R(0, 2, 0.05) }, BRK = { brk: R(0, 3, 0.05), volX: R(0, 20, 0.1) };
+    const TAIL = { sl: R(0.1, 5, 0.05), rr: R(0.3, 10, 0.1), tmr: R(5, 2880, 5, true), pause: R(1, 1440, 5, true) }, VOLA = { minNatr: R(0.05, 3, 0.05) };
+    const DEN = { wallX: R(2, 20, 0.5) }, DEN_TAIL = { ...TAIL, sl: R(0.05, STOP_CAP, 0.05) };
+    const PARAMS = Object.freeze({
+        denBounce: { ...DEN, dist: R(0.1, 3, 0.1), ...DEN_TAIL },
+        denBreak: { ...DEN, eat: R(30, 95, 5, true), ...DEN_TAIL },
+        lvlBounce: { ...PIVOT, ...REV, ...VOLA, ...TAIL },
+        lvlBreak: { ...PIVOT, ...BRK, ...VOLA, ...TAIL },
+        trBounce: { ...TREND, ...REV, ...VOLA, ...TAIL },
+        trBreak: { ...TREND, ...BRK, ...VOLA, ...TAIL },
+        impFade: { win: R(2, 60, 1, true), mv: R(0.5, 20, 0.5), volX: R(0, 20, 0.1), ...VOLA, sl: TAIL.sl, ret: R(0.1, 1, 0.05), tmr: TAIL.tmr, pause: TAIL.pause },
+        impCont: { rise: R(3, 200, 1), win: R(2, 60, 1, true), mv: R(0.5, 20, 0.5), volX: R(0, 20, 0.1), ...VOLA, slPct: R(0.3, STOP_CAP, 0.1), rr: TAIL.rr, tmr: TAIL.tmr, pause: TAIL.pause },
+        dca: { so: R(1, 10, 1, true), step: R(0.2, 10, 0.1), stepX: R(1, 2, 0.05), volX: R(1, 2.5, 0.05), tp: R(0.3, 10, 0.1), sl: R(2, 50, 1), pause: TAIL.pause },
+    });
+    const paramOf = (id, k) => (PARAMS[id] && Object.hasOwn(PARAMS[id], k) ? PARAMS[id][k] : null);
+    // Лише відомі числа, у межах і відмінні від профілю; немає жодного — null
+    function normOwn(id, p, raw) {
+        if (!PARAMS[id] || !raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+        const base = PROFILES[id][normProfile(p)], out = {};
+        for (const [k, q] of Object.entries(PARAMS[id])) {
+            const n = Object.hasOwn(raw, k) ? fin(raw[k]) : null;
+            if (n === null) continue;
+            const v = Math.min(q.max, Math.max(q.min, q.int ? Math.round(n) : +n.toFixed(3)));
+            if (v !== base[k]) out[k] = v;
+        }
+        return Object.keys(out).length ? out : null;
+    }
+    // Числа стратегії: x — назва профілю або налаштування { p, own }
+    function profile(id, x) {
+        if (!PROFILES[id]) return null;
+        const o = x && typeof x === 'object' ? x : { p: x }, base = PROFILES[id][normProfile(o.p)], own = normOwn(id, o.p, o.own);
+        return own ? { ...base, ...own } : base;
+    }
     const canRun = id => !!find(id) && find(id).needs === 'candles';
 
     // Свої монети стратегії (будь-які пари USDT біржі, до STRAT_SYMS_MAX): null — немає, тоді торгує на парах бота
@@ -94,7 +131,7 @@
     }
     const symsFor = (x, botSyms) => (x && x.syms && x.syms.length ? x.syms : botSyms);
 
-    // Налаштування торгівлі каталогом із бази (settings.strat): { id: { p, live, syms?, exits?, scan? } }; невідоме відкидається, live — лише строго true
+    // Налаштування торгівлі каталогом із бази (settings.strat): { id: { p, live, own?, syms?, exits?, scan? } }; невідоме відкидається, live — лише строго true
     function normLive(raw) {
         const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}, out = {};
         for (const id of SAVE_IDS) {
@@ -103,12 +140,13 @@
             const syms = normSyms(x.syms);
             const exits = id !== DCA_ID ? normExits(x.exits) : null;
             const scan = x.scan ? scanCore().normScan(x.scan, { market: id !== DCA_ID }) : null;   // «Де шукати» (scan-core.js)
-            out[id] = { p: normProfile(x.p), live: x.live === true, ...(syms ? { syms } : {}), ...(exits ? { exits } : {}), ...(scan ? { scan } : {}) };
+            const own = normOwn(id, x.p, x.own);
+            out[id] = { p: normProfile(x.p), live: x.live === true, ...(own ? { own } : {}), ...(syms ? { syms } : {}), ...(exits ? { exits } : {}), ...(scan ? { scan } : {}) };
         }
         return out;
     }
     const liveList = raw => Object.entries(normLive(raw)).filter(([, x]) => x.live)
-        .map(([id, x]) => ({ id, p: x.p, syms: x.syms || null, ...(x.exits ? { exits: x.exits } : {}), ...(x.scan ? { scan: x.scan } : {}) }));
+        .map(([id, x]) => ({ id, p: x.p, ...(x.own ? { own: x.own } : {}), syms: x.syms || null, ...(x.exits ? { exits: x.exits } : {}), ...(x.scan ? { scan: x.scan } : {}) }));
 
     // ---------- Свої виходи (settings.strat[id].exits): замість виходів профілю, для всіх стратегій, крім DCA ----------
     // Відстані від ціни входу: { v, u }, u — 'pct' (% ціни), 'natr' (× NATR), 'tick' (кроків ціни біржі), для тейка ще 'rr' (у стопах).
@@ -459,7 +497,7 @@
     // Підсумки перевірки: як у «Зламі структури» (сума на угоду stake, депозит deposit)
     const summary = (trades, stake = 100, deposit = 1000) => core().stats(trades, stake, deposit);
 
-    const api = { LIST, LIVE_IDS, BOOK_IDS, DCA_ID, DCA_MAX_USD, SAVE_IDS, STRAT_SYMS_MAX, normSyms, symsFor, dcaSize, PROFILES, PROFS, STOP_CAP, normLive, liveList, mgOpt, normExits, EXITS_DEFAULT, tickOf, normProfile, profile, canRun, run, scan, liveSignal, plan, summary, columns, dcaLadder, signals: SIG };
+    const api = { LIST, LIVE_IDS, BOOK_IDS, DCA_ID, DCA_MAX_USD, SAVE_IDS, STRAT_SYMS_MAX, normSyms, symsFor, dcaSize, PROFILES, PROFS, STOP_CAP, normLive, liveList, mgOpt, normExits, EXITS_DEFAULT, tickOf, normProfile, profile, PARAMS, paramOf, normOwn, canRun, run, scan, liveSignal, plan, summary, columns, dcaLadder, signals: SIG };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.StratCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

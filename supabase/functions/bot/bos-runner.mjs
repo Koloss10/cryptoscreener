@@ -1,5 +1,5 @@
 // Один запуск стратегій для користувача (викликає runner.mjs після звірки з біржею): «Злам структури» (strategy = 'bos')
-// і стратегії каталогу (js/trade/strat-core.js, копія поруч; strategy = id, налаштування — settings.strat[id] = { p, live, syms? }).
+// і стратегії каталогу (js/trade/strat-core.js, копія поруч; strategy = id, налаштування — settings.strat[id] = { p, live, own?, syms? }).
 // Без мережі й бази: усе через deps. Тести: tests/bot-bos-live.test.mjs, tests/bot-strat-live.test.mjs.
 //
 // 1) Відкриті угоди будь-якої стратегії (план угоди несе свої параметри ведення в plan.opt): нові закриті свічки → модель (стоп, тейки, аварійні виходи); позиції вже немає →
@@ -272,7 +272,7 @@ export async function runBos(u, deps, ctx) {
         const off = all.length ? nowMin % all.length : 0, queue = [...all.slice(off), ...all.slice(0, off)];
         let checked = 0;
         for (const { x, sym } of queue) {
-            const { id, p } = x, pr = SC.profile(id, p), name = nameOf(id);
+            const { id, p } = x, pr = SC.profile(id, x), name = nameOf(id);        // x.own — числа профілю «Свій»
             if (deps.now() - nowMs > SCAN_MS) { notes.push(`Стратегії: за цей запуск перевірено ${checked} з ${queue.length} монет, решта — наступних запусків.`); return false; }
             checked++;
             const mine = rows.filter(r => r.symbol === sym && r.strategy === id);
@@ -283,7 +283,7 @@ export async function runBos(u, deps, ctx) {
             if (c.t.length < 200) continue;
             const lastT = c.t[c.t.length - 1];
             if (mine.some(r => r.plan && r.plan.sig === lastT)) continue;      // на цій свічці вже пробували
-            const L = SC.BOOK_IDS && SC.BOOK_IDS.includes(id) ? await bookSignal(id, sym, c, pr) : SC.liveSignal(id, c, p);
+            const L = SC.BOOK_IDS && SC.BOOK_IDS.includes(id) ? await bookSignal(id, sym, c, pr) : SC.liveSignal(id, c, x);
             if (!L) continue;
             const miss = x.scan ? deps.X.failed(x.scan, 'candle', deps.X.candleMetrics(c, L.sig.dir)) : null;
             if (miss) { notes.push(`${sym}: сигнал «${name}» пропущено — ${miss}`); continue; }
@@ -298,7 +298,7 @@ export async function runBos(u, deps, ctx) {
             if (notional < 5) { notes.push(`${sym}: сигнал «${name}» пропущено — сума за ризиком менша за 5 USDT`); continue; }
             const opt = SC.mgOpt(pr, exits, pl, F && F.tick);
             const plan = { v: 1, t: lastT + 1, sig: lastT, dir: pl.dir, entry: pl.entry, stop: pl.stop, target: pl.target, takes: pl.takes,
-                level: pl.level, cas: [], natr: pl.natr, u: pl.u, opt: packOpt(opt), shares: deps.B.openTrade(pl, opt).shares, strat: id, prof: p,
+                level: pl.level, cas: [], natr: pl.natr, u: pl.u, opt: packOpt(opt), shares: deps.B.openTrade(pl, opt).shares, strat: id, prof: x.own ? 'own' : p,
                 ...(L.sig.wall ? { wall: L.sig.wall } : {}), ...(L.sig.eaten ? { eaten: L.sig.eaten } : {}), ...(exits ? { exits: true } : {}) };
             if (await enter(sym, plan, price, { strategy: id, notional, label: name })) return true;
         }
@@ -332,7 +332,7 @@ export async function runBos(u, deps, ctx) {
     // Усереднення: вхід без сигналу на першій вільній зі своїх монет (не вибрано — пар бота) після паузи профілю;
     // кілька угод на різних монетах, бюджети всіх угод DCA разом — у межах спільної стелі (dcaEntrySize, used)
     async function tryDca() {
-        const SC = deps.SC, { p } = dcaLive, pr = SC.profile(SC.DCA_ID, p);
+        const SC = deps.SC, pr = SC.profile(SC.DCA_ID, dcaLive);
         const active = rows.filter(r => r.status === 'open' || r.status === 'opening');
         const used = active.filter(r => r.strategy === SC.DCA_ID).reduce((a, r) => a + dcaBudgetOf(SC, r.plan), 0);
         // DCA входить без сигналу: коли торгують і інші стратегії, лишаємо їм хоча б одне місце
@@ -351,9 +351,9 @@ export async function runBos(u, deps, ctx) {
             if (!(price > 0)) continue;
             const F = await ex.filt(sym);
             if (!F) continue;
-            const z = dcaEntrySize(SC, p, s, F, price, used);
+            const z = dcaEntrySize(SC, dcaLive, s, F, price, used);
             if (z.skip) { small.push(`${sym}: ${z.skip}`); continue; }
-            const plan = dcaNewPlan(SC, p, nowMin, z.first);
+            const plan = dcaNewPlan(SC, dcaLive, nowMin, z.first);
             if (dcaLive.scan && (dcaLive.scan.flt || []).some(f => deps.X.METRICS[f.m].src === 'candle')) {
                 let c;
                 try { c = await win(sym); } catch (e) { notes.push(`${sym}: свічки не отримано (${short(e)})`); continue; }

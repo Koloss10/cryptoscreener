@@ -51,7 +51,7 @@ export function dcaEntrySize(SC, prof, s, F, price, used = 0) {
 // План угоди при записі в базу (до ордера): параметри профілю фіксуються в угоді
 export function dcaNewPlan(SC, prof, nowMin, first) {
     const pr = SC.profile(SC.DCA_ID, prof), z = SC.dcaSize(pr, 1, 1, Infinity);
-    return { v: 1, kind: 'dca', strat: SC.DCA_ID, prof, t: nowMin, dir: pr.side === 'short' ? -1 : 1, tpPct: pr.tp, slPct: pr.sl, first,
+    return { v: 1, kind: 'dca', strat: SC.DCA_ID, prof: prof && typeof prof === 'object' ? (prof.own ? 'own' : prof.p) : prof, t: nowMin, dir: pr.side === 'short' ? -1 : 1, tpPct: pr.tp, slPct: pr.sl, first,
         steps: z.rungs.map(x => ({ k: x.k, dev: x.dev, v: x.v })), gen: 0 };
 }
 

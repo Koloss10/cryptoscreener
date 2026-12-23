@@ -80,6 +80,18 @@ test('вхід «Пробою рівня»: запис до ордера, сум
     assert.ok(w.db.events.some(e => e.kind === 'trade' && e.symbol === 'ZZZUSDT'));
 });
 
+test('профіль «Свій»: бот входить і веде угоду за числами власника', async () => {
+    const w = world({ strat: { lvlBreak: { p: 'agro', live: true, own: { rr: 3, tmr: 45 } } } }), b = world();
+    await runAll(w.deps); await runAll(b.deps);
+    const t = w.db.trades[0].plan, t0 = b.db.trades[0].plan;
+    assert.equal(t.prof, 'own'); assert.equal(t.opt.timerMin, 45); assert.equal(t.stop, t0.stop);
+    assert.ok(Math.abs((t.target - t.entry) / (t.entry - t.stop) - 3) < 1e-6);
+    // фільтр обсягу, якого цей сплеск не проходить, — входу немає
+    const no = world({ strat: { lvlBreak: { p: 'agro', live: true, own: { volX: 20 } } } });
+    await runAll(no.deps);
+    assert.equal(no.calls.orders.length, 0);
+});
+
 test('без live, на Binance, з вимкненим ботом, з непідтримуваною стратегією — входу немає', async () => {
     for (const o of [{ strat: { lvlBreak: { p: 'agro', live: false } } }, { exchange: 'binance' }, { enabled: false },
         { strat: { denBreak: { live: true } } }, { strat: { lvlBreak: { p: 'agro', live: 'true' } } }]) {

@@ -25,6 +25,7 @@
 .st-card h4 { margin: 0; font: 600 17px/1.25 'Space Grotesk', Inter, sans-serif; }
 .st-short { margin: 0; font-size: 13px; line-height: 1.45; color: var(--tx); opacity: .9; }
 .st-seg { display: inline-flex; align-self: flex-start; max-width: 100%; border: 1px solid var(--ln); border-radius: 10px; overflow: hidden; }
+@media (max-width: 420px) { .st-card .st-seg { display: grid; grid-template-columns: 1fr 1fr; align-self: stretch; } }
 .st-seg button { min-height: 34px; padding: 0 10px; border: 0; background: transparent; color: var(--mu); font: 500 12px Inter, sans-serif; cursor: pointer; }
 .st-seg button[aria-checked="true"] { background: color-mix(in srgb, var(--fam) 20%, transparent); color: var(--tx); }
 .st-seg button:hover { color: var(--tx); }

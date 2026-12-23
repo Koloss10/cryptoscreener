@@ -15,7 +15,38 @@
         calm: { title: 'Спокійний', hint: 'рідше входить, суворіші умови, далі стоп' },
         mid: { title: 'Помірний', hint: 'середина між обережністю й частотою' },
         agro: { title: 'Агресивний', hint: 'частіше входить, м’якші умови, ближче стоп' },
+        own: { title: 'Свій', hint: 'ваші числа — задаються в конструкторі нижче' },
     });
+
+    // Числа профілю «Свій» для конструктора. sec: in — вхід, out — вихід; того самого ключа в іншої родини — byFam
+    const PARAM_TXT = Object.freeze({
+        wallX: { sec: 'in', label: 'Заявка більша за сусідні', unit: 'разів' },
+        dist: { sec: 'in', label: 'Входити, коли до заявки', unit: '% ціни' },
+        eat: { sec: 'in', label: 'Заявку вже виконано на', unit: '%' },
+        pivot: { sec: 'in', label: 'Вершина чи западина: свічок з кожного боку', unit: 'хв', hint: 'більше — рідші й сильніші рівні' },
+        pr: { sec: 'in', label: 'Точка лінії: свічок з кожного боку', unit: 'хв', hint: 'більше — рідші й надійніші лінії' },
+        maxAge: { sec: 'in', label: 'Не старіше за', unit: 'хв' },
+        touch: { sec: 'in', label: 'Дотиків рівня, щонайменше', unit: '' },
+        zone: { sec: 'in', label: 'Дотик: наблизитись на', unit: 'NATR' },
+        back: { sec: 'in', label: 'Відійти після дотику на', unit: 'NATR' },
+        brk: { sec: 'in', label: 'Пробій: закритись далі на', unit: 'NATR' },
+        rise: { sec: 'in', label: 'Рух за добу від', unit: '%' },
+        win: { sec: 'in', label: 'Різкий рух: за скільки', unit: 'хв' },
+        mv: { sec: 'in', label: 'Різкий рух: від', unit: 'NATR' },
+        volX: { sec: 'in', label: 'Обсяг більший за звичайний', unit: 'разів', hint: '0 — не перевіряти', byFam: { dca: { label: 'Кожна докупівля більша за попередню', hint: '' } } },
+        minNatr: { sec: 'in', label: 'Волатильність (NATR) від', unit: '%' },
+        so: { sec: 'in', label: 'Докупівель, щонайбільше', unit: '' },
+        step: { sec: 'in', label: 'Перша докупівля нижче на', unit: '%' },
+        stepX: { sec: 'in', label: 'Кожен наступний крок більший', unit: 'разів' },
+        sl: { sec: 'out', label: 'Стоп: за рівнем на', unit: 'NATR', byFam: { book: { label: 'Стоп: за заявкою на', unit: '%' }, impulse: { label: 'Стоп: за піком на' }, trend: { label: 'Стоп: за лінією на' }, dca: { label: 'Стоп від першого входу', unit: '%', hint: 'докупівлі, що лежать за стопом, не ставляться' } } },
+        slPct: { sec: 'out', label: 'Стоп від входу', unit: '%' },
+        rr: { sec: 'out', label: 'Тейк', unit: 'стопів' },
+        ret: { sec: 'out', label: 'Тейк: частка відкату руху', unit: '', hint: '0,5 — половина руху' },
+        tp: { sec: 'out', label: 'Тейк від середньої ціни', unit: '%' },
+        tmr: { sec: 'out', label: 'Закрити, якщо минуло', unit: 'хв' },
+        pause: { sec: 'out', label: 'Пауза на монеті після угоди', unit: 'хв' },
+    });
+    const paramTxt = (k, fam) => { const { byFam, ...t } = PARAM_TXT[k]; return { ...t, ...((byFam && byFam[fam]) || {}) }; };
 
     const TEXT = Object.freeze({
         denBounce: { short: 'Велика заявка в стакані тримає ціну — бот входить від неї з коротким стопом за заявкою.',
@@ -76,7 +107,7 @@
         return 'Свої виходи: ' + f.join(', ');
     }
 
-    const api = { FAMILIES, PROFILE_TXT, TEXT, facts, exitsTxt };
+    const api = { FAMILIES, PROFILE_TXT, PARAM_TXT, paramTxt, TEXT, facts, exitsTxt };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.StratCatalog = api;
 })(typeof window !== 'undefined' ? window : globalThis);
