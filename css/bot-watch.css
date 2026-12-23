@@ -1,0 +1,30 @@
+/* Вкладка «Бот»: «Сторожить / Сетапи / Пропуски» (js/trade/bot-watch.js) */
+.bw { margin: 4px 0 26px; }
+.bw .bo-h { font-size: 18px; margin: 6px 0; }
+.bw-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--ln); }
+.bw-tabs button { position: relative; min-height: 46px; padding: 0 12px; border: 0; background: transparent; color: var(--mu); font: 600 15px 'Space Grotesk', Inter, sans-serif; cursor: pointer; }
+.bw-tabs button::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 3px; border-radius: 3px 3px 0 0; background: var(--ac); transform: scaleX(0); transition: transform 180ms cubic-bezier(.16, 1, .3, 1); }
+.bw-tabs button:hover, .bw-tabs button[aria-selected="true"] { color: var(--tx); }
+.bw-tabs button[aria-selected="true"]::after { transform: scaleX(1); }
+.bw-tabs button:focus-visible { outline: 2px solid var(--ac); outline-offset: -4px; }
+.bw-why { margin: 12px 0 4px; padding: 10px 12px; border-left: 3px solid var(--ac); background: var(--pan2); border-radius: 0 10px 10px 0; font-size: 14px; line-height: 1.45; }
+.bw-sum { margin: 14px 0 4px; font-size: 15px; }
+.bw-sum b { font-weight: 600; }
+.bw-list, .bw-bars { list-style: none; margin: 6px 0 0; padding: 0; }
+.bw-row { padding: 11px 0; border-bottom: 1px solid var(--ln); }
+.bw-row p { margin: 3px 0 0; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.bw-row .br-meta { font-size: 12px; margin: 2px 0 0; }
+.bw-row small, .bw-row em { display: block; font-size: 12px; font-style: normal; color: var(--mu); }
+.bw-top { display: flex; align-items: baseline; gap: 8px; font-size: 15px; }
+.bw-top span { font-size: 12px; color: var(--mu); }
+.bw-top strong { margin-left: auto; font-size: 13px; font-weight: 500; color: var(--mu); }
+.bw-top strong.on { color: var(--tx); font-weight: 600; }
+.bw-top strong.on::before { content: '✓ '; color: var(--ac); }
+.bw-near { display: block; height: 4px; margin-top: 8px; border-radius: 4px; background: var(--pan2); overflow: hidden; }
+.bw-near i { display: block; height: 100%; border-radius: 4px; background: var(--ac); transform: scaleX(var(--n)); transform-origin: left; }
+.bw-bars li { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 2.4rem; align-items: center; gap: 10px; padding: 5px 0; font-size: 14px; }
+.bw-bars i { height: 12px; }
+.bw-bars u { display: block; height: 100%; min-width: 3px; width: calc(var(--n) * 100%); border-radius: 0 4px 4px 0; background: var(--ac); text-decoration: none; }
+.bw-bars b { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+@media (min-width: 860px) { .bw-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; } .bw-bars { max-width: 620px; } }
+@media (prefers-reduced-motion: reduce) { .bw-tabs button::after { transition: none; } }

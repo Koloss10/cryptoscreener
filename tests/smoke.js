@@ -866,8 +866,9 @@ async function run(name, fn, browser) {
     const acceptDialogs = (page, store) => page.on('dialog', d => { store.push(d.message()); d.accept(); });
 
     // --- вкладка «Бот»: серверний бот Scope; запити до Supabase підроблено, біржі не викликаються ---
-    async function botRoutes(page, { row = null, trades = [], events = [] } = {}) {
+    async function botRoutes(page, { row = null, trades = [], events = [], setups = [] } = {}) {
         const saved = [];
+        await page.route(`**/${SB_HOST}/rest/v1/bot_setups**`, r => r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(setups) }));
         await page.route(`**/${SB_HOST}/rest/v1/bot_events**`, r => r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(events) }));
         await page.route(`**/${SB_HOST}/rest/v1/rpc/bot_resume`, r => {
             if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 200, headers: CORS });
@@ -1349,9 +1350,9 @@ async function run(name, fn, browser) {
         await page.click('#ocSave');
         await page.waitForFunction(() => /збережено в цьому браузері/.test(document.getElementById('ocMsg').textContent));
         assert.equal(saved.length, 0);
-        if (process.env.SHOT) for (const [w, th] of [[360, 'light'], [1024, 'dark']]) {
+        if (process.env.SHOTS) for (const [w, th] of [[360, 'light'], [1024, 'dark']]) {
             await page.setViewportSize({ width: w, height: 900 }); await page.evaluate(t => { document.documentElement.dataset.theme = t; }, th); await page.waitForTimeout(500);
-            await page.locator('section.bc').screenshot({ path: `${process.env.SHOT}/own-${w}-${th}.png` }); await page.locator(card).screenshot({ path: `${process.env.SHOT}/own-card-${w}-${th}.png` });
+            await page.locator('section.bc').screenshot({ path: `${process.env.SHOTS}/own-${w}-${th}.png` }); await page.locator(card).screenshot({ path: `${process.env.SHOTS}/own-card-${w}-${th}.png` });
         }
         assert.equal(await page.getAttribute(card + ' [data-prof="own"]', 'aria-checked'), 'true');
         assert.match(await page.textContent(card + ' .st-facts'), /3/);
@@ -1382,6 +1383,40 @@ async function run(name, fn, browser) {
         assert.match(await page.textContent('#stGrid [data-id="impFade"] .st-facts'), /40|0,4/);
         await page.setViewportSize({ width: 360, height: 800 });
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+    }, browser);
+
+    await run('bot tab: what the bot does — watching, setups and missed signals in three tabs, keyboard, 360 px', async page => {
+        await tradeSetup(page);
+        const at = m => new Date(Date.now() - m * 60e3).toISOString();
+        const S = (id, o) => ({ id, strategy: 'lvlBounce', symbol: 'ETHUSDT', side: 'short', price: 3410, level: 3420, outcome: 'skipped', reason: 'slots', note: null, created_at: at(id * 7), ...o });
+        const setups = [S(1), S(2, { outcome: 'entered', reason: null }), S(3, { reason: 'price', note: 'ціна вже за стопом <b>або</b> тейком' }), ...Array.from({ length: 20 }, (_, i) => S(4 + i))];
+        await botRoutes(page, {
+            row: { enabled: true, settings: { exchange: 'bybit', symbols: ['ETHUSDT'], deposit: 1000 }, last_run_at: at(0), last_note: null,
+                watch: { at: at(0), why: { code: 'slots', text: 'Стратегії: відкрито 1 з 1 угод.' }, items: [
+                    { id: 'dca', sym: null, k: 'text', t: '«Усереднення» чекає вільного місця.' }, { id: 'trBreak', sym: 'ADAUSDT', k: 'noline' },
+                    { id: 'impFade', sym: 'BTCUSDT', k: 'move', now: 1.2, need: 4, win: 5, b: 'pause' }, { id: 'lvlBounce', sym: 'ETHUSDT', k: 'level', p: 3420, d: 0.4, dir: -1 }] } },
+            setups,
+        });
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForSelector('#bwBody .bw-row');
+        assert.match(await page.textContent('.bw-why'), /Нових входів зараз немає.*відкрито 1 з 1/);
+        assert.match(await page.locator('#bwBody .bw-row').first().textContent(), /ETH.*Відскок від рівня.*Рівень 3420: до нього 0,4 %, вхід у Short/s);
+        assert.equal(await page.locator('#bwBody .bw-row').count(), 4);
+        const shot = async n => { if (process.env.SHOTS) for (const [w, th] of [[360, 'light'], [1024, 'dark']]) {
+            await page.setViewportSize({ width: w, height: 900 }); await page.evaluate(t => { document.documentElement.dataset.theme = t; }, th); await page.waitForTimeout(400);
+            await page.locator('#bwRoot').screenshot({ path: `${process.env.SHOTS}/bw-${n}-${w}.png` });
+        } };
+        await shot('now');
+        await page.focus('#bwT_now'); await page.keyboard.press('ArrowRight');
+        assert.equal(await page.getAttribute('#bwT_all', 'aria-selected'), 'true');
+        assert.match(await page.textContent('#bwBody'), /23 сигнали за 7 днів, увійшов у 1/);
+        assert.equal(await page.locator('#bwBody .bw-row').count(), 15);
+        await page.click('#bwBody [data-more]'); assert.equal(await page.locator('#bwBody .bw-row').count(), 23);
+        await page.click('#bwT_miss');
+        assert.match(await page.textContent('#bwBody'), /Найчастіше: не було вільного місця.*Угод одночасно/s);
+        assert.equal(await page.locator('#bwBody .bw-bars li').count(), 2); assert.equal(await page.locator('#bwBody .bw-row b b, #bwBody small b').count(), 0);
+        await shot('miss');
+        for (const w of [320, 360, 768, 1440]) { await page.setViewportSize({ width: w, height: 800 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, String(w)); }
     }, browser);
 
     await run('bot tab: strategy cards show their own Bybit Demo results for 30 days (count, wins, sum with sign, open coins)', async page => {

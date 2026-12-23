@@ -66,8 +66,9 @@
     async function load() {
         const c = sb();
         try { state.auth = window.scopeAuth ? await window.scopeAuth.status() : null; } catch (e) { state.auth = null; }
-        if (!c || !state.auth || !state.auth.aal2) { if (window.botResults) window.botResults.hide(); render(); return; }
+        if (!c || !state.auth || !state.auth.aal2) { if (window.botResults) window.botResults.hide(); if (window.botWatch) window.botWatch.hide(); render(); return; }
         if (window.botResults) window.botResults.load(c);          // угоди й підсумки — окремо: збій там не заважає налаштуванням
+        if (window.botWatch) window.botWatch.load(c);
         try {
             const r = await c.from('bot_settings').select('enabled,settings,last_run_at,last_note,paused_at,pause_note').limit(1);
             if (r.error) throw new Error(r.error.message);

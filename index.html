@@ -23,6 +23,7 @@
     <link rel="stylesheet" href="css/bot-strat.css">
     <link rel="stylesheet" href="css/bot-results.css">
     <link rel="stylesheet" href="css/bot-own.css">
+    <link rel="stylesheet" href="css/bot-watch.css">
 </head>
 <body class="min-h-screen p-2 sm:p-3 pb-16">
     <!-- ВЕРХНЯ ШАПКА -->
@@ -504,6 +505,17 @@
                 <p class="lv-note">Дні й години — за часом вашого пристрою. Результат стратегій — з біржі, разом із комісіями; угоди помічника пораховано за ціною, без комісій.</p>
             </div>
         </section>
+        <section id="bwRoot" class="bw" aria-labelledby="bwTitle" hidden>
+            <h3 id="bwTitle" class="bo-h">Що робить бот</h3>
+            <div id="bwTabs" class="bw-tabs" role="tablist" aria-labelledby="bwTitle">
+                <button type="button" role="tab" id="bwT_now" data-tab="now" aria-controls="bwBody" aria-selected="true">Сторожить</button>
+                <button type="button" role="tab" id="bwT_all" data-tab="all" aria-controls="bwBody" aria-selected="false" tabindex="-1">Сетапи</button>
+                <button type="button" role="tab" id="bwT_miss" data-tab="miss" aria-controls="bwBody" aria-selected="false" tabindex="-1">Пропуски</button>
+            </div>
+            <p id="bwErr" class="lv-note lv-warn" role="alert" hidden></p>
+            <div id="bwBody" role="tabpanel" aria-labelledby="bwT_now"></div>
+            <p class="lv-note">Оновлюється раз на хвилину. Сигнали зберігаються 7 днів.</p>
+        </section>
         <section class="st" aria-labelledby="stTitle">
             <h3 id="stTitle" class="bo-h">Стратегії</h3>
             <p class="lv-note">Десять стратегій у шести групах. У кожної три готові профілі ризику й «Свій», який ви задаєте в конструкторі. Перевірка на історії рахує всі три профілі на хвилинних свічках Bybit за останні ~3,5 доби для вибраної монети; це не обіцянка прибутку. Шість стратегій на свічках можна ввімкнути перемикачем «Торгувати на Bybit Demo»: бот торгує ними на монетах, які ви вибрали для кожної стратегії (будь-які пари USDT з Bybit, до 20 на стратегію; не вибрано — пари з налаштувань бота), лише коли бот увімкнено. На одній монеті одночасно — лише одна угода, хоч би яка стратегія її відкрила. «Злам структури» налаштовується окремим конструктором нижче.</p>
@@ -717,6 +729,8 @@
     <script src="js/trade/bot-bos.js" defer></script>
     <script src="js/trade/bot-results-core.js" defer></script>
     <script src="js/trade/bot-results.js" defer></script>
+    <script src="js/trade/bot-watch-core.js" defer></script>
+    <script src="js/trade/bot-watch.js" defer></script>
     <script src="js/trade/bot.js" defer></script>
 </body>
 </html>
