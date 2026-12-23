@@ -22,11 +22,14 @@ import { bybitWindow, bybitTickers } from './market.mjs';
 import { newLink } from './core.mjs';
 import { manageDca, dcaEntrySize, dcaNewPlan, dcaBudgetOf } from './dca-live.mjs';
 import * as DN from './den-live.mjs';
+import { resultOf, settle, needQty } from './settle.mjs';
 
 const MIN = 60e3;
 const DUP = 110072;   // Bybit: ордер з таким orderLinkId уже є
 // Скільки часу запуск шукає сигнали на монетах стратегій (свічки — 2 запити на монету); решта монет — наступного запуску
 export const SCAN_MS = 45e3;
+// Результат закриття біржа записує із затримкою: питаємо кілька разів, решту дочитає settle() наступного запуску
+const RESULT_TRIES = 3, RESULT_WAIT_MS = 1000;
 const short = e => (e && e.message ? String(e.message).slice(0, 160) : 'error');
 // Параметри ведення угоди зберігаються в угоді (зміна налаштувань не змінює вже відкриту угоду); Infinity → 'Inf' для JSON
 const MG_KEYS = ['fakeNatr', 'fakeMin', 'timerMin', 'trailNatr', 'trailFrom', 'trailAfterTp', 'beAfter', 'beOff', 'beMove', 'stepStop',
@@ -77,6 +80,7 @@ export async function runBos(u, deps, ctx) {
     for (const t of rows.filter(r => r.status === 'open')) {
         try { await manageOne(t); } catch (e) { log.push(`${t.symbol}: супровід не вдався (${short(e)}), повторю наступного запуску`); }
     }
+    await settleOld();          // до перевірки денного ліміту: він має бачити справжні збитки
     const bosOn = !!(eng && eng.live);
     if (!bosOn && !allLive.length) return;
     if (!s.enabled) { if (!ctx.paused) notes.push('Стратегії: бот вимкнено, нових угод немає.'); return; }
@@ -188,14 +192,30 @@ export async function runBos(u, deps, ctx) {
         for (const k of (t.plan && t.plan.legs) || []) {
             try { await ex.cancel(t.symbol, legLink(t.link, k)); } catch (e) { log.push(`${t.symbol}: тейк ${k + 1} не знято (${short(e)})`); }
         }
-        let pnl = null, exit = null;
-        try {
-            const opened = t.opened_at ? Date.parse(t.opened_at) : Date.parse(t.created_at);
-            const list = (await ex.closedPnl(t.symbol, opened)).filter(x => x.t >= opened);
-            if (list.length) { pnl = list.reduce((a, x) => a + x.pnl, 0); exit = list[0].px || null; }
-        } catch (e) { log.push(`${t.symbol}: результат з біржі не прочитано (${short(e)})`); }
+        const { pnl, exit } = await resultNow(t);
         await deps.updateTrade(t.id, { status: 'closed', reason, exit, pnl, plan: t.plan, closed_at: new Date(nowMs).toISOString() });
         log.push(`${t.symbol}: ${text}`);
+    }
+
+    // Неповний результат не записуємо: порожній видно як «без результату», і його дочитає settle()
+    async function resultNow(t) {
+        const from = Date.parse(t.opened_at || t.created_at);
+        try {
+            for (let i = 0; i < RESULT_TRIES; i++) {
+                if (i && deps.sleep) await deps.sleep(RESULT_WAIT_MS);
+                const r = resultOf(await ex.closedPnl(t.symbol, from), { from, qty: needQty(t) });
+                if (r && r.full) return r;
+            }
+        } catch (e) { log.push(`${t.symbol}: результат з біржі не прочитано (${short(e)}), дочитаю пізніше`); }
+        return { pnl: null, exit: null };
+    }
+
+    async function settleOld() {
+        try {
+            const r = await settle(uid, ex, deps, nowMs);
+            if (r.n) log.push(`Результати з біржі дочитано: ${r.n}, разом ${r.sum.toFixed(2)} USDT`);
+            if (r.error) notes.push(`Результати угод дочитаю пізніше (${short(r.error)}).`);
+        } catch (e) { notes.push(`Результати угод дочитаю пізніше (${short(e)}).`); }
     }
 
     async function tryEntry() {
@@ -279,7 +299,7 @@ export async function runBos(u, deps, ctx) {
             const opt = SC.mgOpt(pr, exits, pl, F && F.tick);
             const plan = { v: 1, t: lastT + 1, sig: lastT, dir: pl.dir, entry: pl.entry, stop: pl.stop, target: pl.target, takes: pl.takes,
                 level: pl.level, cas: [], natr: pl.natr, u: pl.u, opt: packOpt(opt), shares: deps.B.openTrade(pl, opt).shares, strat: id, prof: p,
-                ...(L.sig.wall ? { wall: L.sig.wall } : {}), ...(exits ? { exits: true } : {}) };
+                ...(L.sig.wall ? { wall: L.sig.wall } : {}), ...(L.sig.eaten ? { eaten: L.sig.eaten } : {}), ...(exits ? { exits: true } : {}) };
             if (await enter(sym, plan, price, { strategy: id, notional, label: name })) return true;
         }
         notes.push(queue.length ? `Стратегії каталогу: сигналу немає (${lives.length} стратегій, ${checked} перевірок монет).` : [...coinsBy.values()].some(l => l.length) ? 'Стратегії: усі вибрані монети зайняті.' : 'Стратегії каталогу: зараз немає монет для пошуку.');

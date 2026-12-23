@@ -2,12 +2,13 @@
 // Викликається розкладом pg_cron раз на хвилину (міграція *_bot_schedule.sql) із секретом у заголовку x-bot-secret;
 // секрет лежить у Vault і перевіряється RPC bot_cron_ok. verify_jwt = false (розклад не має JWT користувача).
 // Уся логіка — у runner.mjs / core.mjs / market.mjs (тестуються без Deno); тут лише зʼєднання.
-// Розгортати ВСІ файли теки разом (18): index.ts, runner.mjs, core.mjs, guards.mjs (запобіжники), market.mjs, exchanges.ts, sign.js, assist-core.js, metrics.js,
-// bos-runner.mjs, bos-live.mjs, dca-live.mjs (усереднення), den-live.mjs (плотності), bos-core.js, bos-config.js (стратегія «Злам структури»),
+// Розгортати ВСІ файли теки разом (19): index.ts, runner.mjs, core.mjs, guards.mjs (запобіжники), market.mjs, exchanges.ts, sign.js, assist-core.js, metrics.js,
+// bos-runner.mjs, bos-live.mjs, dca-live.mjs (усереднення), den-live.mjs (плотності), settle.mjs (результати з біржі), bos-core.js, bos-config.js (стратегія «Злам структури»),
 // scan-core.js («Де шукати»: фільтри, ринок, розклад), strat-core.js (каталог стратегій; копії з js/trade/, strat-core.js імпортується після bos-core.js), density.js (копія з js/density/).
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
-import { binance, bybit, closePosition, marketNotional } from "./exchanges.ts";
+import { binance, bybit, BYBIT, closePosition, marketNotional } from "./exchanges.ts";
 import { runAll } from "./runner.mjs";
+import { closedRange } from "./settle.mjs";
 import "./assist-core.js";
 import "./metrics.js";
 import "./bos-core.js";
@@ -66,6 +67,11 @@ Deno.serve(async (req: Request) => {
       const open = must(await base().in("status", ["opening", "open"])) ?? [];
       return [...new Map([...made, ...closed, ...open].map((r: { id: number }) => [r.id, r])).values()];
     },
+    // дочитування результатів (settle.mjs): закриті угоди стратегій без pnl і входи на тих самих монетах
+    unsettled: async (uid: string, since: string) => must(await db.from("bot_trades").select("id,symbol,qty,plan,opened_at,created_at,closed_at").eq("user_id", uid)
+      .eq("exchange", "bybit").eq("status", "closed").is("pnl", null).not("strategy", "is", null).gte("closed_at", since).order("closed_at", { ascending: false }).limit(200)) ?? [],
+    openedAfter: async (uid: string, symbols: string[], since: string) => must(await db.from("bot_trades").select("symbol,opened_at,created_at").eq("user_id", uid)
+      .in("symbol", symbols).not("opened_at", "is", null).gte("opened_at", since).order("opened_at").limit(1000)) ?? [],
     lastOpenAt: async (uid: string) => {
       const r = must(await db.from("bot_trades").select("created_at").eq("user_id", uid).order("created_at", { ascending: false }).limit(1)) as { created_at: string }[];
       return r && r[0] ? Date.parse(r[0].created_at) : null;
@@ -75,7 +81,9 @@ Deno.serve(async (req: Request) => {
       const k = Array.isArray(data) ? data[0] : data as any;
       return k?.api_key && k?.api_secret ? { key: k.api_key as string, secret: k.api_secret as string, status: k.status as string } : null;
     },
-    makeExchange: (name: string, key: string, secret: string) => (name === "bybit" ? bybit(key, secret) : binance(key, secret)),
+    makeExchange: (name: string, key: string, secret: string) => (name === "bybit"
+      ? { ...bybit(key, secret), closedRange: closedRange({ host: BYBIT, key, secret, fetchFn: fetch }) } : binance(key, secret)),
+    sleep: (ms: number) => new Promise((r) => setTimeout(r, ms)),
     marketNotional, closePosition,
     insertTrade: async (row: Record<string, unknown>) => (must(await db.from("bot_trades").insert(row).select("id").single()) as { id: number }).id,
     updateTrade: async (id: number, patch: Record<string, unknown>) => { must(await db.from("bot_trades").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", id)); },

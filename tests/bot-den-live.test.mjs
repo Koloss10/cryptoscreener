@@ -94,7 +94,7 @@ function world({ strat, walls = {}, bk = () => book({ bidWall: [99.5, 1000] }) }
         filt: async () => ({ step: 0.01, minQty: 0.01, minN: 5, tick: 0.01 }),
         tradingStop: async (s, o) => { calls.stops.push({ s, ...o }); },
         limit: async (s, side, qty, px, link) => ({ link }), cancel: async () => {},
-        closedPnl: async () => [{ t: now + 1e9, pnl: -0.2, px: 99.4 }],
+        closedPnl: async () => [{ t: now + 1e9, pnl: -0.2, q: 1e6, px: 99.4 }],
     };
     const deps = {
         A, Metrics, B, BC, SC, D, now: () => now, rand: n => new Uint8Array(n).fill(171),
@@ -139,6 +139,25 @@ test('«Відскок від плотності» на боті: вхід Long 
     assert.match(w.db.status, /заявка, від якої входили, зникла/);
 });
 
+test('результату ще немає одразу після закриття: угода без нуля, наступний запуск дочитує — і денний ліміт бачить збиток', async () => {
+    const w = world({ strat: { denBounce: { p: 'mid', live: true } } });
+    const ex = w.deps.makeExchange(), waits = [];
+    let ready = false;
+    ex.closedPnl = async () => [];
+    ex.closedRange = async () => (ready ? [{ t: w.deps.now() - 60e3 + 2000, pnl: -31, q: 1, px: 99.4 }] : []);
+    const closed = () => w.db.trades.filter(t => t.status === 'closed');
+    Object.assign(w.deps, { sleep: async ms => { waits.push(ms); }, closedToday: async () => closed(),
+        unsettled: async () => closed().filter(t => t.pnl === null).map(t => ({ ...t })), openedAfter: async () => w.db.trades.map(t => ({ ...t })) });
+    await runAll(w.deps);
+    w.setBook(() => book()); w.later(60e3); await runAll(w.deps);
+    assert.equal(w.db.trades[0].status, 'closed'); assert.equal(w.db.trades[0].pnl, null);
+    assert.equal(waits.length, 2, 'питали тричі');
+    ready = true; w.later(60e3); await runAll(w.deps);
+    assert.equal(w.db.trades[0].pnl, -31); assert.equal(w.db.trades[0].exit, 99.4);
+    assert.match(w.db.status, /Результати з біржі дочитано: 1, разом -31\.00 USDT/);
+    assert.match(w.db.status, /Денний ліміт збитку/);
+});
+
 test('«Пробій плотності» на боті: заявку запам’ятовано між запусками, після з’їдання — вхід; стакан недоступний — примітка без угоди', async () => {
     const w = world({ strat: { denBreak: { p: 'mid', live: true } }, bk: () => book({ askWall: [100.1, 1000] }) });
     await runAll(w.deps);
@@ -146,7 +165,7 @@ test('«Пробій плотності» на боті: заявку запам
     assert.deepEqual(w.db.walls.ZZZUSDT, [{ side: 'ask', price: 100.1, q0: 1000, at: M0 + 400 }]);
     w.setBook(() => book({ askWall: [100.1, 300] })); w.later(60e3); await runAll(w.deps);
     assert.equal(w.calls.orders.length, 1, w.db.status);
-    assert.equal(w.calls.orders[0].side, 'BUY'); assert.equal(w.db.trades[0].strategy, 'denBreak');
+    assert.equal(w.calls.orders[0].side, 'BUY'); assert.equal(w.db.trades[0].strategy, 'denBreak'); assert.equal(w.db.trades[0].plan.eaten, 70);
     assert.equal(w.db.walls.ZZZUSDT, undefined, 'з’їдену заявку забуто');
     const bad = world({ strat: { denBreak: { p: 'mid', live: true } } });
     bad.deps.fetchJson = (f => async url => (url.includes('/orderbook') ? { retCode: 10006, retMsg: 'rate limit' } : f(url)))(bad.deps.fetchJson);
@@ -160,7 +179,7 @@ test('функція bot: density.js — побайтна копія, імпор
     const ts = fs.readFileSync(path.join(ROOT, 'supabase/functions/bot/index.ts'), 'utf8');
     assert.match(ts, /import "\.\/density\.js";/);
     assert.match(ts, /loadWalls:/); assert.match(ts, /saveWalls:/);
-    assert.match(ts, /\(18\):[\s\S]*den-live\.mjs[\s\S]*density\.js/);
+    assert.match(ts, /\(19\):[\s\S]*den-live\.mjs[\s\S]*density\.js/);
     const sql = fs.readFileSync(path.join(ROOT, 'supabase/migrations/20261220210000_bot_density.sql'), 'utf8');
     for (const id of ['bos', 'dca', ...SC.LIVE_IDS, ...SC.BOOK_IDS]) assert.ok(sql.includes(`'${id}'`), id);
     assert.match(sql, /add column if not exists walls jsonb not null default '\{\}'::jsonb/);

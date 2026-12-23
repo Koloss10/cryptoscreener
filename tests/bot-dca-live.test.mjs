@@ -47,7 +47,7 @@ function world({ p = 'calm', symbols = ['ZZZUSDT'], trades = [], maxOpen = 2, ma
             const o = orders.get(link);
             if (o && o.status === 'New') orders.set(link, { ...o, status: 'Cancelled' });
         },
-        closedPnl: async () => [{ t: now + 1e9, pnl: 1.4, px: 101.5 }],
+        closedPnl: async () => [{ t: now + 1e9, pnl: 1.4, q: 1e6, px: 101.5 }],
     };
     const deps = {
         A, Metrics, B, BC, SC, X, now: () => now, rand: n => new Uint8Array(n).fill(171),
@@ -282,7 +282,7 @@ test('стеля DCA окрема: «Злам структури» й катал
 
 test('функція bot: dca-live.mjs у переліку файлів, відкриті угоди читаються незалежно від віку, міграція дозволяє dca', () => {
     const ts = fs.readFileSync(path.join(ROOT, 'supabase/functions/bot/index.ts'), 'utf8');
-    assert.match(ts, /\(18\):.*\n.*dca-live\.mjs/);
+    assert.match(ts, /\(19\):.*\n.*dca-live\.mjs/);
     assert.match(ts, /\.in\("status", \["opening", "open"\]\)/);
     const sql = fs.readFileSync(path.join(ROOT, 'supabase/migrations/20261220090000_bot_dca.sql'), 'utf8');
     for (const id of ['bos', 'dca', ...SC.LIVE_IDS]) assert.ok(sql.includes(`'${id}'`), id);

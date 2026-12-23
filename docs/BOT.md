@@ -72,7 +72,7 @@
 ## Файли
 
 - Міграції `20261219190000_bot_strat.sql`, `20261220090000_bot_dca.sql`: дозволені значення `bot_trades.strategy`.
-- `supabase/functions/bot/` (18 файлів): `index.ts` (Deno, звʼязки), `runner.mjs`, `core.mjs`, `guards.mjs`, `market.mjs`, `bos-runner.mjs`, `bos-live.mjs`, `dca-live.mjs`, `den-live.mjs` (логіка, тести без Deno), копія `density.js` (з `js/density/`), копії `exchanges.ts`, `sign.js` (з функції `exchange`), `assist-core.js`, `metrics.js`, `bos-core.js`, `bos-config.js`, `scan-core.js`, `strat-core.js` (з `js/trade/`). Тест звіряє копії побайтно.
+- `supabase/functions/bot/` (19 файлів): `index.ts` (Deno, звʼязки), `runner.mjs`, `core.mjs`, `guards.mjs`, `market.mjs`, `bos-runner.mjs`, `bos-live.mjs`, `dca-live.mjs`, `den-live.mjs`, `settle.mjs` (логіка, тести без Deno), копія `density.js` (з `js/density/`), копії `exchanges.ts`, `sign.js` (з функції `exchange`), `assist-core.js`, `metrics.js`, `bos-core.js`, `bos-config.js`, `scan-core.js`, `strat-core.js` (з `js/trade/`). Тест звіряє копії побайтно.
 - `supabase/migrations/20261219120000_bot_bos.sql`: колонки `bot_trades.strategy` і `plan`.
 - `supabase/migrations/20261219150000_bot_events_pause.sql`: журнал `bot_events`, пауза (`paused_at`, `pause_note`, `dd_from`), RPC `bot_pause` (сервер), `bot_resume` (2FA), `bot_due_users` з паузою.
 - `supabase/migrations/20261216190000_bot.sql`: таблиці `bot_settings`, `bot_trades`, RPC `bot_save` (2FA), `bot_due_users`, `bot_cron_ok`, секрет розкладу у Vault.
@@ -85,7 +85,7 @@
 
 1. **«Так» на злиття PR** — публікує вкладку «Бот» на сайті (без сервера вона лише покаже помилку читання).
 2. **«Так» на міграцію `20261216190000_bot.sql`** у проєкті Supabase Scope (таблиці, функції, секрет).
-3. **«Так» на розгортання функції `bot`** (усі 18 файлів теки, `verify_jwt = false`).
+3. **«Так» на розгортання функції `bot`** (усі 19 файлів теки, `verify_jwt = false`).
 4. **«Так» на міграцію розкладу `20261216190100_bot_schedule.sql`** (вмикає pg_cron і pg_net, виклик раз на хвилину; безкоштовний план це покриває). Вимкнути: `select cron.unschedule('scope-bot');`.
 5. **Ваші дії на сайті:** у «Торгівлі» увійти, підтвердити 2FA, додати ключ **Bybit Demo** (без права виведення) і натиснути перевірку.
 6. **Ваші дії на сайті:** у вкладці «Бот» вибрати пари, депозит і ризик, поставити «Бот увімкнений», зберегти й підтвердити.

@@ -165,7 +165,7 @@ function world({ live = true, enabled = true, exchange = 'bybit', at = SIG, clos
         tradingStop: async (s, o) => { if (stopErr) throw stopErr; calls.stops.push({ s, ...o }); },
         limit: async (s, side, qty, px, link, ro) => { calls.limits.push({ s, side, qty, px, link, ro }); return { link }; },
         cancel: async (s, link) => { calls.cancels.push(link); },
-        closedPnl: async () => [{ t: Date.now() + 1e9, pnl: -1.25, px: 99 }],
+        closedPnl: async () => [{ t: Date.now() + 1e9, pnl: -1.25, q: 1e6, px: 99 }],
     };
     const deps = {
         A, Metrics, B, BC, now: () => nowAt(at), rand: n => new Uint8Array(n).fill(171),
