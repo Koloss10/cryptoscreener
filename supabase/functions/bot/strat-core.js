@@ -377,7 +377,38 @@
             if (i > 0 && st.natr[i] >= pr.minNatr) out[i] = S.sig(c, i, st, pr);
             if (S.upd) S.upd(c, i, st, pr);
         }
-        return { out, natr: st.natr };
+        return { out, natr: st.natr, st };
+    }
+
+    // Чого стратегія чекає після останньої закритої свічки (розділ «Сторожить»): { k, ... } — код і числа, текст складає сторінка.
+    // level / line — найближчий рівень чи лінія: p — ціна, d — відстань у %, dir — куди був би вхід (0 — в обидва боки)
+    const near = (x, list) => list.map(q => ({ ...q, d: +(Math.abs(q.p / x - 1) * 100).toFixed(2) })).sort((a, b) => a.d - b.d)[0] || null;
+    function watchOf(id, c, st, pr) {
+        const k = c.t.length - 1, x = c.c[k], natr = st.natr[k], r1 = v => +v.toFixed(1);
+        if (!(natr >= pr.minNatr)) return { k: 'calm', now: +(natr || 0).toFixed(2), need: pr.minNatr };
+        if (st.levels) {
+            const L = near(x, st.levels.list.filter(q => q.touches >= pr.touch).map(q => ({ p: q.p, dir: (q.p > x ? 1 : -1) * (id === 'lvlBreak' ? 1 : -1) })));
+            return L ? { k: 'level', ...L } : { k: 'nolevel' };
+        }
+        if (st.ph) {
+            const L = near(x, [1, -1].map(up => ({ up, ln: lineAt(c, k + 1, st, pr, up) })).filter(q => q.ln).map(q => ({ p: q.ln.at(k + 1), dir: id === 'trBreak' ? q.up : -q.up })));
+            return L ? { k: 'line', ...L } : { k: 'noline' };
+        }
+        if (id === 'impCont') {
+            if (k < DAY) return { k: 'short' };
+            let lo = Infinity, hi = -Infinity;
+            for (let j = k - DAY + 1; j <= k; j++) { lo = Math.min(lo, c.l[j]); hi = Math.max(hi, c.h[j]); }
+            const now = Math.max((x / lo - 1) * 100, (1 - x / hi) * 100);
+            if (now < pr.rise) return { k: 'rise', now: r1(now), need: pr.rise };
+        }
+        const s = Math.max(0, k - pr.win + 1);
+        return { k: 'move', now: r1(Math.abs(x - c.o[s]) / (natr / 100 * x)), need: pr.mv, win: pr.win };
+    }
+    // Сигнал на останній закритій свічці (sig або null) разом із тим, чого стратегія чекає далі
+    function liveState(id, c, prof) {
+        if (!canRun(id) || !SIG[id] || c.t.length < 3) return null;
+        const { out, natr, st } = scan(id, c, prof), k = c.t.length - 1;
+        return { sig: out[k], natr: natr[k], watch: watchOf(id, c, st, profile(id, prof)) };
     }
 
     // Угоди стратегії на історії однієї монети. c — { t, o, h, l, c, v } (t — хвилини), from/to — межі входів (хв).
@@ -413,9 +444,8 @@
     // Наживо: сигнал на останній закритій свічці c (n−1); вхід — ринком зараз. Пауза й одна угода на монету — на боці сервера.
     // Повертає { sig, natr } або null. Для DCA і стратегій стакану — null (у DCA вхід без сигналу, коли угоди немає).
     function liveSignal(id, c, prof) {
-        if (!canRun(id) || !SIG[id] || c.t.length < 3) return null;
-        const { out, natr } = scan(id, c, prof), k = c.t.length - 1;
-        return out[k] ? { sig: out[k], natr: natr[k] } : null;
+        const L = liveState(id, c, prof);
+        return L && L.sig ? { sig: L.sig, natr: L.natr } : null;
     }
 
     // ---------- DCA: перший ордер ринком, страхувальні — лімітами нижче (для Short — вище), тейк від середньої ціни ----------
@@ -497,7 +527,7 @@
     // Підсумки перевірки: як у «Зламі структури» (сума на угоду stake, депозит deposit)
     const summary = (trades, stake = 100, deposit = 1000) => core().stats(trades, stake, deposit);
 
-    const api = { LIST, LIVE_IDS, BOOK_IDS, DCA_ID, DCA_MAX_USD, SAVE_IDS, STRAT_SYMS_MAX, normSyms, symsFor, dcaSize, PROFILES, PROFS, STOP_CAP, normLive, liveList, mgOpt, normExits, EXITS_DEFAULT, tickOf, normProfile, profile, PARAMS, paramOf, normOwn, canRun, run, scan, liveSignal, plan, summary, columns, dcaLadder, signals: SIG };
+    const api = { LIST, LIVE_IDS, BOOK_IDS, DCA_ID, DCA_MAX_USD, SAVE_IDS, STRAT_SYMS_MAX, normSyms, symsFor, dcaSize, PROFILES, PROFS, STOP_CAP, normLive, liveList, mgOpt, normExits, EXITS_DEFAULT, tickOf, normProfile, profile, PARAMS, paramOf, normOwn, canRun, run, scan, liveSignal, liveState, plan, summary, columns, dcaLadder, signals: SIG };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.StratCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -15,6 +15,7 @@
 //    показник не пораховано — входу немає. Усереднення — лише свої монети, фільтри й розклад ті самі.
 // Разом щонайбільше один вхід за запуск, сигнал — на останній закритій свічці (пропущені запуски не наздоганяємо),
 // одна спроба на монету й свічку для кожної стратегії; угод одночасно (усіх стратегій) — не більше maxOpen бота.
+// Місць немає або денний ліміт збитку (hold) — каталог шукає далі, але не входить: сигнали з причиною пропуску — у watch.mjs.
 // Запобіжники бота (ctx.guard, guards.mjs): заблоковані монети пропускаються, вхід понад стелю маржі не надсилається.
 import { BOS_MAX_USD, BOS_HOLD_MIN, liveIssues, pickUniverse, toColumns, tradeCtx, seriesPausedUntil, entryFor,
     takeLegs, legLink, exitLink, manage, roundTick, REASON_UA } from './bos-live.mjs';
@@ -23,6 +24,7 @@ import { newLink } from './core.mjs';
 import { manageDca, dcaEntrySize, dcaNewPlan, dcaBudgetOf } from './dca-live.mjs';
 import * as DN from './den-live.mjs';
 import { resultOf, settle, needQty } from './settle.mjs';
+import { createWatch } from './watch.mjs';
 
 const MIN = 60e3;
 const DUP = 110072;   // Bybit: ордер з таким orderLinkId уже є
@@ -77,23 +79,46 @@ export async function runBos(u, deps, ctx) {
         if (allLive.length) notes.push('Стратегії каталогу не торгують: вони працюють лише на Bybit Demo.');
         return;
     }
+    const watch = createWatch({ uid, deps, nowMs, bookIds: (deps.SC && deps.SC.BOOK_IDS) || [] });
+    let hold = null;                // { code, text } — нових входів цього запуску вже не буде
+    const holdOn = (code, text) => { hold = { code, text }; };
+    let sent = null;                // чим закінчився останній enter(): null — увійшов, { code, text } — ні
     for (const t of rows.filter(r => r.status === 'open')) {
         try { await manageOne(t); } catch (e) { log.push(`${t.symbol}: супровід не вдався (${short(e)}), повторю наступного запуску`); }
     }
     await settleOld();          // до перевірки денного ліміту: він має бачити справжні збитки
     const bosOn = !!(eng && eng.live);
     if (!bosOn && !allLive.length) return;
-    if (!s.enabled) { if (!ctx.paused) notes.push('Стратегії: бот вимкнено, нових угод немає.'); return; }
-    if (activeCount() >= s.maxOpen) { notes.push(`Стратегії: відкрито ${activeCount()} з ${s.maxOpen} угод.`); return; }
-    if (await lossHit()) { notes.push(`Денний ліміт збитку ${s.dailyLossPct}% досягнуто: нових угод до кінця доби немає.`); return; }
-    let entered = false;
-    if (bosOn) {
-        const issues = liveIssues(eng, s.exchange);
-        if (issues.length) notes.push('«Злам структури» не торгує: ' + issues.join('; ') + '.');
-        else entered = await tryEntry();
+    if (!s.enabled) {
+        if (!ctx.paused) notes.push('Стратегії: бот вимкнено, нових угод немає.');
+        watch.hold(ctx.paused ? 'pause' : 'off', ctx.paused ? notes[0] : 'Бот вимкнено.');
+        await watch.flush();
+        return;
     }
-    if (!entered && lives.length) entered = await tryStrats();
-    if (!entered && dcaLive) await tryDca();
+    try { await search(); } finally { if (hold) watch.hold(hold.code, hold.text); await watch.flush(); }
+
+    async function search() {
+        if (activeCount() >= s.maxOpen) holdOn('slots', `Стратегії: відкрито ${activeCount()} з ${s.maxOpen} угод.`);
+        else if (await lossHit()) holdOn('loss', `Денний ліміт збитку ${s.dailyLossPct}% досягнуто: нових угод до кінця доби немає.`);
+        if (hold) notes.push(hold.text);
+        if (bosOn) {
+            const issues = liveIssues(eng, s.exchange);
+            await explained('bos', async () => {
+                if (issues.length) notes.push('«Злам структури» не торгує: ' + issues.join('; ') + '.');
+                else if (!hold && await tryEntry()) afterEntry();
+            });
+        }
+        if (lives.length) await tryStrats();
+        if (dcaLive) await explained(deps.SC.DCA_ID, async () => { if (!hold) await tryDca(); });
+    }
+    // Щонайбільше один вхід за запуск: далі лише облік сигналів
+    function afterEntry() { holdOn(activeCount() + 1 >= s.maxOpen ? 'slots' : 'one', 'Щойно відкрито угоду: наступний вхід — не раніше ніж за хвилину.'); }
+    // Стратегія без рівнів для показу: пояснення — те, що вона сама написала в статус
+    async function explained(id, fn) {
+        const n = notes.length;
+        await fn();
+        watch.item(id, null, { k: 'text', t: (hold ? hold.text : notes[n] || 'Шукає вхід.').slice(0, 200) });
+    }
 
     function activeCount() { return rows.filter(r => r.status === 'open' || r.status === 'opening').length; }
     async function lossHit() {
@@ -241,11 +266,12 @@ export async function runBos(u, deps, ctx) {
             const tk = tick.get(sym) || {};
             const e = entryFor(deps.B, c, eng, { vol24: +tk.turnover24h || 0, trades: tradeCtx(mine) }, +tk.lastPrice);
             if (!e) continue;
-            if (e.skip) { notes.push(`${sym}: сигнал пропущено — ${e.skip}`); continue; }
+            if (e.skip) { notes.push(`${sym}: сигнал пропущено — ${e.skip}`); watch.setup('bos', sym, { sig: lastT, price: +tk.lastPrice }, { code: 'price', text: e.skip }); continue; }
             const p = { ...e.plan, i: 0 };
             const plan = { ...e.plan, opt: packOpt(eng.opt), shares: deps.B.openTrade(p, Object.assign({}, deps.B.DEFAULTS, eng.opt)).shares };
-            if (await enter(sym, plan, +tk.lastPrice, { strategy: 'bos', notional: Math.min(eng.stake, BOS_MAX_USD), label: 'Злам структури' })) return true;
-            continue;
+            const done = await enter(sym, plan, +tk.lastPrice, { strategy: 'bos', notional: Math.min(eng.stake, BOS_MAX_USD), label: 'Злам структури' });
+            watch.setup('bos', sym, { dir: plan.dir, sig: lastT, price: +tk.lastPrice, level: plan.level }, sent);
+            if (done) return true;
         }
         notes.push(`«Злам структури»: сигналу немає (${universe.length} монет).`);
         return false;
@@ -267,46 +293,65 @@ export async function runBos(u, deps, ctx) {
         const busy = new Set([...posBy.keys(), ...active.map(r => r.symbol)]);
         const tick = await tickers();
         // пари «стратегія × монета»; кожен запуск починає з іншого місця (за хвилиною), тож за межею часу черга доходить до всіх
-        for (const x of lives) coinsBy.set(x.id, await coinsFor(x));
-        const all = lives.flatMap(x => coinsBy.get(x.id).filter(q => !busy.has(q) && !blocked(q)).map(sym => ({ x, sym })));
-        const off = all.length ? nowMin % all.length : 0, queue = [...all.slice(off), ...all.slice(0, off)];
-        let checked = 0;
-        for (const { x, sym } of queue) {
+        for (const x of lives) {
+            const n = notes.length, list = await coinsFor(x);
+            coinsBy.set(x.id, list);
+            if (!list.length) watch.item(x.id, null, { k: 'text', t: (notes[n] || 'Монет не вибрано.').slice(0, 200) });
+        }
+        const all = lives.flatMap(x => coinsBy.get(x.id).map(sym => ({ x, sym, shut: busy.has(sym) ? { code: 'busy', text: 'на цій монеті вже є відкрита угода' }
+            : blocked(sym) ? { code: 'guard', text: guard.coinBlock(sym) } : null })));
+        const turn = list => { const off = list.length ? nowMin % list.length : 0; return [...list.slice(off), ...list.slice(0, off)]; };
+        // спершу монети, де можна увійти; зайняті — наприкінці й лише для обліку сигналів
+        const free = turn(all.filter(q => !q.shut)), queue = [...free, ...turn(all.filter(q => q.shut))];
+        const wasHold = !!hold;
+        let checked = 0, entered = false;
+        for (const { x, sym, shut } of queue) {
             const { id, p } = x, pr = SC.profile(id, x), name = nameOf(id);        // x.own — числа профілю «Свій»
-            if (deps.now() - nowMs > SCAN_MS) { notes.push(`Стратегії: за цей запуск перевірено ${checked} з ${queue.length} монет, решта — наступних запусків.`); return false; }
-            checked++;
+            if (deps.now() - nowMs > SCAN_MS) {
+                if (checked >= free.length) break;
+                notes.push(`Стратегії: за цей запуск перевірено ${checked} з ${free.length} монет, решта — наступних запусків.`); return entered;
+            }
+            if (!shut) checked++;
             const mine = rows.filter(r => r.symbol === sym && r.strategy === id);
             const lastExit = Math.max(-Infinity, ...mine.filter(r => r.closed_at).map(r => Date.parse(r.closed_at)));
-            if (nowMs - lastExit < pr.pause * MIN) continue;                    // пауза профілю після угоди
+            // чому не можна увійти саме тут: монета зайнята чи заблокована, пауза профілю після угоди, немає місця
+            const block = shut || (nowMs - lastExit < pr.pause * MIN ? { code: 'pause', text: `пауза ${pr.pause} хв після минулої угоди` } : null);
             let c;
             try { c = await win(sym); } catch (e) { notes.push(`${sym}: свічки не отримано (${short(e)})`); continue; }
             if (c.t.length < 200) continue;
             const lastT = c.t[c.t.length - 1];
             if (mine.some(r => r.plan && r.plan.sig === lastT)) continue;      // на цій свічці вже пробували
-            const L = SC.BOOK_IDS && SC.BOOK_IDS.includes(id) ? await bookSignal(id, sym, c, pr) : SC.liveSignal(id, c, x);
+            const L = SC.BOOK_IDS && SC.BOOK_IDS.includes(id) ? await bookSignal(id, sym, c, pr) : SC.liveState(id, c, x);
             if (!L) continue;
+            watch.item(id, sym, L.watch, block && block.code);
+            if (!L.sig) continue;
+            const price = +(tick.get(sym) || {}).lastPrice, fact = { dir: L.sig.dir, sig: lastT, price, level: L.sig.level };
+            const skip = (code, text) => { if (!block && !hold) notes.push(`${sym}: сигнал «${name}» пропущено — ${text}`); watch.setup(id, sym, fact, { code, text }); };
             const miss = x.scan ? deps.X.failed(x.scan, 'candle', deps.X.candleMetrics(c, L.sig.dir)) : null;
-            if (miss) { notes.push(`${sym}: сигнал «${name}» пропущено — ${miss}`); continue; }
-            const price = +(tick.get(sym) || {}).lastPrice;
+            if (miss) { skip('filter', miss); continue; }
             const exits = x.exits || null;
             let F = null;                                                        // свої виходи: тіки — крок ціни біржі
-            if (exits) { try { F = await ex.filt(sym); } catch (e) { notes.push(`${sym}: правила ціни біржі не отримано (${short(e)})`); continue; } }
+            if (exits) { try { F = await ex.filt(sym); } catch (e) { skip('tick', `правила ціни біржі не отримано (${short(e)})`); continue; } }
             const pl = SC.plan(0, L.sig, price, L.natr, pr, exits, F && F.tick);
-            if (!pl && exits && !(F && F.tick > 0) && [exits.sl, exits.tp].some(d => d && d.u === 'tick')) { notes.push(`${sym}: сигнал «${name}» пропущено — біржа не дала крок ціни для виходів у тіках`); continue; }
-            if (!pl) { notes.push(`${sym}: сигнал «${name}» пропущено — ціна вже за стопом або тейком`); continue; }
+            if (!pl && exits && !(F && F.tick > 0) && [exits.sl, exits.tp].some(d => d && d.u === 'tick')) { skip('tick', 'біржа не дала крок ціни для виходів у тіках'); continue; }
+            if (!pl) { skip('price', 'ціна вже за стопом або тейком'); continue; }
             const notional = Math.floor(Math.min(BOS_MAX_USD, s.deposit * s.riskPct / 100 / (Math.abs(pl.entry - pl.stop) / pl.entry)));
-            if (notional < 5) { notes.push(`${sym}: сигнал «${name}» пропущено — сума за ризиком менша за 5 USDT`); continue; }
+            if (notional < 5) { skip('small', 'сума за ризиком менша за 5 USDT'); continue; }
+            if (block || hold) { skip((block || hold).code, (block || hold).text); continue; }
             const opt = SC.mgOpt(pr, exits, pl, F && F.tick);
             const plan = { v: 1, t: lastT + 1, sig: lastT, dir: pl.dir, entry: pl.entry, stop: pl.stop, target: pl.target, takes: pl.takes,
                 level: pl.level, cas: [], natr: pl.natr, u: pl.u, opt: packOpt(opt), shares: deps.B.openTrade(pl, opt).shares, strat: id, prof: x.own ? 'own' : p,
                 ...(L.sig.wall ? { wall: L.sig.wall } : {}), ...(L.sig.eaten ? { eaten: L.sig.eaten } : {}), ...(exits ? { exits: true } : {}) };
-            if (await enter(sym, plan, price, { strategy: id, notional, label: name })) return true;
+            const done = await enter(sym, plan, price, { strategy: id, notional, label: name });
+            watch.setup(id, sym, fact, sent);
+            if (done) { entered = true; busy.add(sym); afterEntry(); }
         }
-        notes.push(queue.length ? `Стратегії каталогу: сигналу немає (${lives.length} стратегій, ${checked} перевірок монет).` : [...coinsBy.values()].some(l => l.length) ? 'Стратегії: усі вибрані монети зайняті.' : 'Стратегії каталогу: зараз немає монет для пошуку.');
+        if (entered || wasHold) return entered;
+        notes.push(free.length ? `Стратегії каталогу: сигналу немає (${lives.length} стратегій, ${checked} перевірок монет).` : [...coinsBy.values()].some(l => l.length) ? 'Стратегії: усі вибрані монети зайняті.' : 'Стратегії каталогу: зараз немає монет для пошуку.');
         return false;
     }
 
-    // Сигнал плотностей зі стакану: { sig, natr } або null. NATR — зі свічок (для ведення угоди, як в інших стратегій)
+    // Сигнал плотностей зі стакану: { sig або null, natr, watch }; null — стакану немає. NATR — зі свічок (для ведення угоди, як в інших стратегій)
     async function bookSignal(id, sym, c, pr) {
         if (!deps.D) return null;
         let bk;
@@ -318,9 +363,8 @@ export async function runBos(u, deps, ctx) {
             const mem = await wallMem(), r = DN.breakStep(deps.D, bk, px, pr, mem[sym], nowMin);
             mem[sym] = r.list; wallsDirty = true; sg = r.sig;
         } else sg = DN.bounceSig(deps.D, bk, px, pr);
-        if (!sg) return null;
         const ns = deps.B.natrSeries(c, 14, 5), natr = ns[ns.length - 1];
-        return natr > 0 ? { sig: sg, natr } : null;
+        return { sig: natr > 0 ? sg : null, natr, watch: DN.bookWatch(deps.D, bk, px, pr, id === 'denBreak') };
     }
 
     function dcaEnv(t, pos) {
@@ -370,9 +414,12 @@ export async function runBos(u, deps, ctx) {
     // false — вхід не надсилали (стеля маржі); true — спробували (навіть якщо біржа відхилила: один вхід за запуск)
     async function enter(sym, plan, price, { strategy, notional, label, budget, loss, over }) {
         const lev = s.lev;
+        sent = null;
         const margin = (budget || notional) / Math.max(1, lev || 1);
         if (margin > guard.marginLeft) {
-            notes.push(`${sym}: «${label}» пропущено — маржа ${margin.toFixed(0)} USDT більша за вільну до стелі (${guard.marginLeft.toFixed(0)} USDT).`);
+            const text = `маржа ${margin.toFixed(0)} USDT більша за вільну до стелі (${guard.marginLeft.toFixed(0)} USDT)`;
+            sent = { code: 'margin', text };
+            notes.push(`${sym}: «${label}» пропущено — ${text}.`);
             return false;
         }
         const side = plan.dir > 0 ? 'long' : 'short', link = newLink(deps.rand);
@@ -381,8 +428,8 @@ export async function runBos(u, deps, ctx) {
         let f;
         try { f = await deps.marketNotional(ex, sym, side === 'long' ? 'BUY' : 'SELL', notional, lev, link); }
         catch (e) {
-            if (e && e.expose === true) { await deps.updateTrade(id, { status: 'failed', note: short(e) }); log.push(`${sym}: біржа відхилила вхід: ${short(e)}`); }
-            else log.push(`${sym}: відповідь біржі не отримано, перевірю наступного запуску`);
+            if (e && e.expose === true) { await deps.updateTrade(id, { status: 'failed', note: short(e) }); log.push(`${sym}: біржа відхилила вхід: ${short(e)}`); sent = { code: 'exchange', text: `біржа відхилила вхід: ${short(e)}` }; }
+            else { log.push(`${sym}: відповідь біржі не отримано, перевірю наступного запуску`); sent = { code: 'unknown', text: 'відповідь біржі не отримано, результат видно в угодах' }; }
             return true;
         }
         const t = { id, symbol: sym, link, qty: f.qty, plan };

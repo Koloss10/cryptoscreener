@@ -282,7 +282,7 @@ test('стеля DCA окрема: «Злам структури» й катал
 
 test('функція bot: dca-live.mjs у переліку файлів, відкриті угоди читаються незалежно від віку, міграція дозволяє dca', () => {
     const ts = fs.readFileSync(path.join(ROOT, 'supabase/functions/bot/index.ts'), 'utf8');
-    assert.match(ts, /\(19\):.*\n.*dca-live\.mjs/);
+    assert.match(ts, /\(20\):.*\n.*dca-live\.mjs/);
     assert.match(ts, /\.in\("status", \["opening", "open"\]\)/);
     const sql = fs.readFileSync(path.join(ROOT, 'supabase/migrations/20261220090000_bot_dca.sql'), 'utf8');
     for (const id of ['bos', 'dca', ...SC.LIVE_IDS]) assert.ok(sql.includes(`'${id}'`), id);

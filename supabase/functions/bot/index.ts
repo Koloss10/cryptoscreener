@@ -2,8 +2,8 @@
 // Викликається розкладом pg_cron раз на хвилину (міграція *_bot_schedule.sql) із секретом у заголовку x-bot-secret;
 // секрет лежить у Vault і перевіряється RPC bot_cron_ok. verify_jwt = false (розклад не має JWT користувача).
 // Уся логіка — у runner.mjs / core.mjs / market.mjs (тестуються без Deno); тут лише зʼєднання.
-// Розгортати ВСІ файли теки разом (19): index.ts, runner.mjs, core.mjs, guards.mjs (запобіжники), market.mjs, exchanges.ts, sign.js, assist-core.js, metrics.js,
-// bos-runner.mjs, bos-live.mjs, dca-live.mjs (усереднення), den-live.mjs (плотності), settle.mjs (результати з біржі), bos-core.js, bos-config.js (стратегія «Злам структури»),
+// Розгортати ВСІ файли теки разом (20): index.ts, runner.mjs, core.mjs, guards.mjs (запобіжники), market.mjs, exchanges.ts, sign.js, assist-core.js, metrics.js,
+// bos-runner.mjs, bos-live.mjs, dca-live.mjs (усереднення), den-live.mjs (плотності), settle.mjs (результати з біржі), watch.mjs (що сторожить, сигнали й пропуски), bos-core.js, bos-config.js (стратегія «Злам структури»),
 // scan-core.js («Де шукати»: фільтри, ринок, розклад), strat-core.js (каталог стратегій; копії з js/trade/, strat-core.js імпортується після bos-core.js), density.js (копія з js/density/).
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { binance, bybit, BYBIT, closePosition, marketNotional } from "./exchanges.ts";
@@ -100,6 +100,15 @@ Deno.serve(async (req: Request) => {
     pauseBot: async (uid: string, note: string) => { must(await db.rpc("bot_pause", { p_uid: uid, p_note: note })); },
     // Пам'ять заявок для «Пробою плотності» (міграція 20261220210000_bot_density.sql): пише лише сервер, bot_save її не чіпає
     loadWalls: async (uid: string) => ((must(await db.from("bot_settings").select("walls").eq("user_id", uid).limit(1)) as { walls: unknown }[])[0]?.walls ?? {}),
+    // «Сторожить / Сетапи / Пропуски» (watch.mjs, міграція 20261223060000_bot_setups.sql): перший запис сигналу лишається, вхід — головніший за пропуск
+    saveSetups: async (uid: string, list: Record<string, unknown>[], before: string) => {
+      const key = { onConflict: "user_id,strategy,symbol,sig" }, rows = list.map((x) => ({ ...x, user_id: uid }));
+      const skipped = rows.filter((x) => (x as any).outcome !== "entered"), entered = rows.filter((x) => (x as any).outcome === "entered");
+      if (skipped.length) must(await db.from("bot_setups").upsert(skipped, { ...key, ignoreDuplicates: true }));
+      if (entered.length) must(await db.from("bot_setups").upsert(entered, key));
+      must(await db.from("bot_setups").delete().eq("user_id", uid).lt("created_at", before));
+    },
+    saveWatch: async (uid: string, watch: unknown) => { must(await db.from("bot_settings").update({ watch }).eq("user_id", uid)); },
     saveWalls: async (uid: string, walls: unknown) => { must(await db.from("bot_settings").update({ walls }).eq("user_id", uid)); },
   });
   return json(200, { ok: true, users: result.length });

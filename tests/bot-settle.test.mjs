@@ -75,5 +75,5 @@ test('index.ts: дочитування підключено до Bybit Demo і �
     const ts = fs.readFileSync(new URL('../supabase/functions/bot/index.ts', import.meta.url), 'utf8');
     assert.match(ts, /closedRange: closedRange\(\{ host: BYBIT,/);
     assert.match(ts, /unsettled:/); assert.match(ts, /openedAfter:/); assert.match(ts, /sleep:/);
-    assert.match(ts, /\(19\):[\s\S]*settle\.mjs/);
+    assert.match(ts, /\(20\):[\s\S]*settle\.mjs/);
 });
