@@ -39,8 +39,11 @@ async function goTab(page, id) {
     await page.click(`#moreSheet [data-tab="${id}"]`);
 }
 
+const SHARD = process.env.SHARD ? process.env.SHARD.split('/').map(Number) : null;
+let seen = 0;
 async function run(name, fn, browser) {
     if (process.env.ONLY && !name.includes(process.env.ONLY)) return;   // ONLY=trade node tests/smoke.js — лише потрібні тести
+    if (SHARD && seen++ % SHARD[1] !== SHARD[0] - 1) return;            // SHARD=1/4 — кожен четвертий тест (частини можна запускати паралельно)
     const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
@@ -1012,14 +1015,15 @@ async function run(name, fn, browser) {
         const calls = await tradeSetup(page);
         const saved = await botRoutes(page, {
             row: { enabled: false, settings: { exchange: 'bybit', symbols: ['ETHUSDT'], deposit: 2000, riskPct: 1 }, last_run_at: null, last_note: null },
-            trades: [{ symbol: 'ETHUSDT', side: 'long', status: 'closed', notional: 400, lev: 3, entry: 100, sl: 99, tp: 102, exit: 102, pnl: 8, reason: 'tp', created_at: '2026-12-16T10:00:00Z' }]
+            trades: [{ symbol: 'ETHUSDT', side: 'long', status: 'closed', notional: 400, lev: 3, entry: 100, sl: 99, tp: 102, exit: 102, pnl: 8, reason: 'tp', created_at: '2026-12-16T10:00:00Z', closed_at: '2026-12-16T11:00:00Z' }]
         });
         await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
         await page.waitForFunction(() => !document.getElementById('boMain').hidden);
         assert.equal(await page.inputValue('#boSyms'), 'ETH');
         assert.equal(await page.inputValue('#bo_deposit'), '2000');
         assert.match(await page.textContent('#boRisk'), /20\.00 USDT/);
-        assert.match(await page.textContent('#boTrades'), /тейк/);
+        await page.click('#brDays [data-days="0"]');
+        assert.match(await page.textContent('#brList'), /виконано тейк/);
         assert.equal(await page.textContent('#boState'), 'Вимкнено');
         // відмова в підтвердженні: нічого не збережено
         page.once('dialog', d => d.dismiss());
@@ -1319,6 +1323,47 @@ async function run(name, fn, browser) {
         assert.match(await page.textContent('#stGrid [data-fam="bos"]:not([data-id]) .st-live-res'), /\+0,10 USDT/);
         assert.ok(reqs.some(u => /strategy=not\.is\.null/.test(u) && /created_at=gte\./.test(u)), 'окремий запит угод стратегій за 30 днів');
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    }, browser);
+
+    await run('bot tab: results — totals, calendar day opens its deals, split by coins and hours, entry and exit reasons, unknown results, 360 px', async page => {
+        await page.setViewportSize({ width: 360, height: 780 });
+        await tradeSetup(page);
+        const now = new Date(), day = (back, h) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - back, h).toISOString();
+        const t = (id, o) => ({ id, status: 'closed', side: 'long', notional: 100, lev: 3, entry: '0.3432', exit: null, pnl: null, reason: 'wall', strategy: 'denBounce', symbol: 'APTUSDT',
+            created_at: day(0, 0), opened_at: day(0, 0), closed_at: day(0, 0), wall: { side: 'bid', price: 0.3413, qty: 177231 }, ...o });
+        await botRoutes(page, { row: { enabled: true, settings: { exchange: 'bybit', symbols: ['ETHUSDT'], deposit: 1000 }, last_run_at: null, last_note: null }, trades: [
+            t(9, { status: 'open', symbol: 'SOLUSDT', closed_at: null, reason: null }),
+            t(8), t(7, { pnl: '-0.14', exit: '0.3428' }),
+            t(6, { symbol: 'BNBUSDT', strategy: 'denBreak', side: 'short', pnl: '0.30', entry: '453.86', exit: '452.58', reason: 'exchange', level: 453.32, target: 452.58, sl_now: 454.68, wall: null }),
+            t(5, { symbol: '<img src=x>USDT', pnl: '-31.5', closed_at: day(10, 5), opened_at: day(10, 4), created_at: day(10, 4) }),
+        ] });
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForFunction(() => document.querySelector('#brList .br-deal'));
+        const text = id => page.textContent(id);
+        assert.match(await text('#brSum'), /−31,34USDT[\s\S]*4 угоди · у плюс 1 з 3 \(33%\)[\s\S]*1 угода без результату з біржі/);
+        await page.click('#brDays [data-days="7"]');
+        assert.match(await text('#brSum'), /\+0,16/);
+        assert.match(await text('#brList'), /велика заявка на купівлю 0,3413 \(≈ 60 тис\. \$\)[\s\S]*зникла заявка, від якої входили/);
+        assert.match(await text('#brList'), /велику заявку на купівлю 453,32 виконано[\s\S]*виконано тейк на біржі/);
+        assert.match(await text('#brOpenList'), /SOL[\s\S]*відкрита/);
+        assert.match(await text('#brBars'), /BNB[\s\S]*\+0,30[\s\S]*APT[\s\S]*−0,14/);
+        await page.click('#brBy [data-by="hour"]');
+        assert.match(await text('#brBars'), /00:00–01:00/);
+        // день поза вибраним періодом відкривається з календаря; назва монети — лише текст
+        const old = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 10);
+        if (old.getMonth() !== now.getMonth()) await page.click('#brPrev');
+        await page.click(`#brCal [data-day="${old.getFullYear()}-${String(old.getMonth() + 1).padStart(2, '0')}-${String(old.getDate()).padStart(2, '0')}"]`);
+        assert.equal(await page.locator('#brList .br-deal').count(), 1);
+        assert.match(await text('#brList'), /<img src=x>[\s\S]*−31,50/);
+        assert.equal(await page.locator('#brRoot img').count(), 0);
+        await page.click('#brDay');
+        assert.equal(await page.locator('#brList .br-deal').count(), 3);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'без прокрутки вбік на 360 px');
+        if (process.env.SHOT) {
+            for (const [w, n] of [[360, 'm'], [1280, 'd']]) { await page.setViewportSize({ width: w, height: 900 }); await page.locator('#brRoot').screenshot({ path: `${process.env.SHOT}/br-${n}.png` }); }
+            await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; document.documentElement.dataset.tone = 'light'; });
+            await page.setViewportSize({ width: 360, height: 900 }); await page.locator('#brRoot').screenshot({ path: `${process.env.SHOT}/br-l.png` });
+        }
     }, browser);
 
     await run('bot tab: strategy «Злам структури» — same sections as the video, saves into settings.bos without touching the bot', async page => {

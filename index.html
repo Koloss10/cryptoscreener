@@ -21,6 +21,7 @@
     <link rel="stylesheet" href="css/theme.css">
     <link rel="stylesheet" href="css/bot-bos.css">
     <link rel="stylesheet" href="css/bot-strat.css">
+    <link rel="stylesheet" href="css/bot-results.css">
 </head>
 <body class="min-h-screen p-2 sm:p-3 pb-16">
     <!-- ВЕРХНЯ ШАПКА -->
@@ -457,6 +458,51 @@
         </div>
         <p id="boGate" class="lv-note lv-warn">Увійдіть в акаунт Scope у вкладці «Торгівля», щоб налаштувати бота.</p>
         <button type="button" id="boGo" class="lv-btn" data-go-trade>Перейти до входу й ключів</button>
+        <section id="brRoot" class="br" aria-labelledby="brTitle" hidden>
+            <div class="br-head">
+                <h3 id="brTitle" class="bo-h">Результати</h3>
+                <div id="brDays" class="br-seg" role="radiogroup" aria-label="За який час">
+                    <button type="button" role="radio" data-days="7" aria-checked="false">7 днів</button>
+                    <button type="button" role="radio" data-days="30" aria-checked="true">30 днів</button>
+                    <button type="button" role="radio" data-days="0" aria-checked="false">Весь час</button>
+                </div>
+            </div>
+            <p id="brErr" class="lv-note lv-warn" role="status" hidden></p>
+            <div id="brBody" hidden>
+                <div id="brSum"></div>
+                <div class="br-split">
+                    <div>
+                        <div class="br-mon">
+                            <button type="button" id="brPrev" aria-label="Попередній місяць">‹</button>
+                            <h4><span id="brMonth"></span><small id="brMonthSum"></small></h4>
+                            <button type="button" id="brNext" aria-label="Наступний місяць">›</button>
+                        </div>
+                        <div id="brCal" class="br-cal"></div>
+                        <p class="lv-note">Натисніть на день, щоб побачити його угоди.</p>
+                    </div>
+                    <div>
+                        <div id="brBy" class="br-seg" role="radiogroup" aria-label="Розбивка прибутку">
+                            <button type="button" role="radio" data-by="coin" aria-checked="true">Монети</button>
+                            <button type="button" role="radio" data-by="strat" aria-checked="false">Стратегії</button>
+                            <button type="button" role="radio" data-by="hour" aria-checked="false">Години</button>
+                        </div>
+                        <ul id="brBars" class="br-bars"></ul>
+                        <p id="brHour" class="lv-note" hidden>Година входу в угоду.</p>
+                    </div>
+                </div>
+                <div id="brOpen" hidden>
+                    <h4 class="bo-h">Зараз відкрито</h4>
+                    <ul id="brOpenList" class="br-deals"></ul>
+                </div>
+                <div id="brDeals" class="br-deals-h">
+                    <h4 class="bo-h">Закриті угоди</h4>
+                    <button type="button" id="brDay" class="lv-btn" hidden></button>
+                </div>
+                <ul id="brList" class="br-deals"></ul>
+                <button type="button" id="brMore" class="lv-btn" hidden></button>
+                <p class="lv-note">Дні й години — за часом вашого пристрою. Результат стратегій — з біржі, разом із комісіями; угоди помічника пораховано за ціною, без комісій.</p>
+            </div>
+        </section>
         <section class="st" aria-labelledby="stTitle">
             <h3 id="stTitle" class="bo-h">Стратегії</h3>
             <p class="lv-note">Десять стратегій у шести групах. У кожної три профілі ризику. Перевірка на історії рахує всі три профілі на хвилинних свічках Bybit за останні ~3,5 доби для вибраної монети; це не обіцянка прибутку. Шість стратегій на свічках можна ввімкнути перемикачем «Торгувати на Bybit Demo»: бот торгує ними на монетах, які ви вибрали для кожної стратегії (будь-які пари USDT з Bybit, до 20 на стратегію; не вибрано — пари з налаштувань бота), лише коли бот увімкнено. На одній монеті одночасно — лише одна угода, хоч би яка стратегія її відкрила. «Злам структури» налаштовується окремим конструктором нижче.</p>
@@ -522,8 +568,6 @@
             </div>
             <p id="boMsg" class="lv-note" role="status"></p>
             <p id="boLast" class="lv-note"></p>
-            <h3 class="bo-h">Останні угоди бота</h3>
-            <div id="boTrades"></div>
             <h3 class="bo-h">Журнал подій</h3>
             <p class="lv-note">Входи, виходи, пауза й збої за останні 30 днів.</p>
             <ol id="boEvents" class="bo-events"></ol>
@@ -665,6 +709,8 @@
     <script src="js/trade/strat-stats.js" defer></script>
     <script src="js/trade/bot-strat.js" defer></script>
     <script src="js/trade/bot-bos.js" defer></script>
+    <script src="js/trade/bot-results-core.js" defer></script>
+    <script src="js/trade/bot-results.js" defer></script>
     <script src="js/trade/bot.js" defer></script>
 </body>
 </html>

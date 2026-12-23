@@ -21,7 +21,7 @@
 ## Команди
 ```sh
 node --test tests/*.test.js tests/*.test.mjs   # модульні тести (збирачі, ядро торгівлі, функція exchange, сигнали, порівняння, дії…)
-node tests/smoke.js                            # браузерні тести Playwright, мережа підроблена; ONLY="частина назви" node tests/smoke.js — лише потрібні
+node tests/smoke.js                            # браузерні тести Playwright, мережа підроблена; ONLY="частина назви" node tests/smoke.js — лише потрібні; SHARD=1/3, 2/3, 3/3 — частинами паралельно
 npm test                                       # обидва набори
 ```
 Playwright уже встановлено глобально (`/opt/node-tools`); у CI: `.github/workflows/test.yml`. Перед комітом обидва набори мають бути зеленими.

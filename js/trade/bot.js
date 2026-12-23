@@ -1,5 +1,5 @@
-// Вкладка «Бот»: налаштування серверного бота Scope (supabase/functions/bot), увімкнення з підтвердженням і журнал угод.
-// Читає свої рядки bot_settings / bot_trades (RLS), зберігає лише через RPC bot_save (сервер вимагає 2FA).
+// Вкладка «Бот»: налаштування серверного бота Scope (supabase/functions/bot), увімкнення з підтвердженням і журнал подій (угоди й підсумки — bot-results.js).
+// Читає свої рядки bot_settings / bot_events (RLS), зберігає лише через RPC bot_save (сервер вимагає 2FA).
 // Бот торгує тільки на Bybit Demo / Binance Futures Testnet і лише коли ви його ввімкнули.
 (function () {
     'use strict';
@@ -12,7 +12,7 @@
     const FIELDS = ['deposit', 'riskPct', 'slNatr', 'rr', 'lev', 'maxOpen', 'dailyLossPct', 'ddPausePct', 'cooldownMin', 'maxHoldH', ...Object.keys(GUARDS)];
     const DEF = { exchange: 'bybit', symbols: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'], maxOpen: 1, dailyLossPct: 3, ddPausePct: 10, cooldownMin: 15, maxHoldH: 24, ...GUARDS, ...A.DEFAULTS };
     const STATS_DAYS = 30;
-    const state = { auth: null, row: null, trades: [], events: [], busy: false, msg: '' };
+    const state = { auth: null, row: null, events: [], busy: false, msg: '' };
     const sb = () => window.scopeAuth && window.scopeAuth.client && window.scopeAuth.client();
 
     // Форма → налаштування для bot_save (сервер однаково обрізає до безпечних меж)
@@ -29,19 +29,6 @@
         $('boEx').value = v.exchange === 'binance' ? 'binance' : 'bybit';
         $('boSyms').value = (Array.isArray(v.symbols) ? v.symbols : DEF.symbols).map(x => x.replace(/USDT$/, '')).join(', ');
         for (const k of FIELDS) $('bo_' + k).value = v[k];
-    }
-
-    function renderTrades() {
-        const rows = state.trades;
-        if (!rows.length) { $('boTrades').innerHTML = '<p class="lv-empty">Угод бота ще немає.</p>'; return; }
-        const st = { opening: 'вхід…', open: 'відкрита', closed: 'закрита', failed: 'не відбулась' };
-        const why = { sl: 'стоп', tp: 'тейк', time: 'час', external: 'поза ботом' };
-        $('boTrades').innerHTML = `<div class="lv-wrap"><table class="lv-table"><thead><tr><th>Пара</th><th>Напрям</th><th>Сума</th><th>Вхід</th><th>Стоп / тейк</th><th>Стан</th><th>P&amp;L, USDT</th></tr></thead><tbody>${rows.map(t => `<tr>
-<td>${esc(String(t.symbol).replace(/USDT$/, ''))}</td><td class="${t.side === 'long' ? 'lv-up' : 'lv-dn'}">${t.side === 'long' ? 'LONG' : 'SHORT'}</td>
-<td>${esc(t.notional)} · ${esc(t.lev)}×</td><td>${t.entry ? esc(window.fmt ? window.fmt(+t.entry) : t.entry) : '—'}</td>
-<td>${t.sl ? esc((+t.sl).toPrecision(6)) : '—'} / ${t.tp ? esc((+t.tp).toPrecision(6)) : '—'}</td>
-<td>${esc(st[t.status] || t.status)}${t.reason ? ' · ' + esc(why[t.reason] || t.reason) : ''}</td>
-<td class="${+t.pnl >= 0 ? 'lv-up' : 'lv-dn'}">${t.pnl === null || t.pnl === undefined ? '—' : (+t.pnl).toFixed(2)}</td></tr>`).join('')}</tbody></table></div>`;
     }
 
     const EV_ICON = { trade: '•', pause: '⏸', resume: '▶', error: '⚠' };
@@ -73,14 +60,14 @@
         $('boMsg').textContent = state.msg;
         const s = A.normalizeSettings(readForm());
         $('boRisk').textContent = `Ризик на угоду ≈ ${(s.deposit * s.riskPct / 100).toFixed(2)} USDT (${s.riskPct}% від ${s.deposit} USDT).`;
-        renderTrades();
         renderEvents();
     }
 
     async function load() {
         const c = sb();
         try { state.auth = window.scopeAuth ? await window.scopeAuth.status() : null; } catch (e) { state.auth = null; }
-        if (!c || !state.auth || !state.auth.aal2) { render(); return; }
+        if (!c || !state.auth || !state.auth.aal2) { if (window.botResults) window.botResults.hide(); render(); return; }
+        if (window.botResults) window.botResults.load(c);          // угоди й підсумки — окремо: збій там не заважає налаштуванням
         try {
             const r = await c.from('bot_settings').select('enabled,settings,last_run_at,last_note,paused_at,pause_note').limit(1);
             if (r.error) throw new Error(r.error.message);
@@ -88,9 +75,6 @@
             fillForm(state.row && state.row.settings);
             if (window.botBosFill) window.botBosFill(state.row && state.row.settings && state.row.settings.bos);
             if (window.botStratFill) window.botStratFill(state.row && state.row.settings && state.row.settings.strat, true);
-            const t = await c.from('bot_trades').select('symbol,side,status,notional,lev,entry,sl,tp,exit,pnl,reason,created_at').order('created_at', { ascending: false }).limit(20);
-            if (t.error) throw new Error(t.error.message);
-            state.trades = t.data || [];
             // підсумки стратегій на картках (strat-stats.js): угоди зі стратегією за останні 30 днів і всі відкриті
             if (window.botStratStats) {
                 const st = await c.from('bot_trades').select('strategy,status,pnl,symbol').not('strategy', 'is', null)
