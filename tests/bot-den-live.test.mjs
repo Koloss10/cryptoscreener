@@ -160,7 +160,7 @@ test('функція bot: density.js — побайтна копія, імпор
     const ts = fs.readFileSync(path.join(ROOT, 'supabase/functions/bot/index.ts'), 'utf8');
     assert.match(ts, /import "\.\/density\.js";/);
     assert.match(ts, /loadWalls:/); assert.match(ts, /saveWalls:/);
-    assert.match(ts, /\(17\):[\s\S]*den-live\.mjs[\s\S]*density\.js/);
+    assert.match(ts, /\(18\):[\s\S]*den-live\.mjs[\s\S]*density\.js/);
     const sql = fs.readFileSync(path.join(ROOT, 'supabase/migrations/20261220210000_bot_density.sql'), 'utf8');
     for (const id of ['bos', 'dca', ...SC.LIVE_IDS, ...SC.BOOK_IDS]) assert.ok(sql.includes(`'${id}'`), id);
     assert.match(sql, /add column if not exists walls jsonb not null default '\{\}'::jsonb/);

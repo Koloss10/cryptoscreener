@@ -11,6 +11,8 @@
 //    коли заявка зникла; «Пробій» пам'ятає заявки між запусками (deps.loadWalls / saveWalls → bot_settings.walls).
 // 4) Усереднення (DCA, dca-live.mjs): вхід без сигналу на вільній монеті, — після інших стратегій; кілька угод на різних монетах,
 //    усі разом — не більше min(DCA_MAX_USD, депозит).
+// «Де шукати» (settings.strat[id].scan, scan-core.js → deps.X): розклад → монети (свої або весь ринок) за тікерами → сигнал → фільтри за свічками;
+//    показник не пораховано — входу немає. Усереднення — лише свої монети, фільтри й розклад ті самі.
 // Разом щонайбільше один вхід за запуск, сигнал — на останній закритій свічці (пропущені запуски не наздоганяємо),
 // одна спроба на монету й свічку для кожної стратегії; угод одночасно (усіх стратегій) — не більше maxOpen бота.
 // Запобіжники бота (ctx.guard, guards.mjs): заблоковані монети пропускаються, вхід понад стелю маржі не надсилається.
@@ -59,6 +61,7 @@ export async function runBos(u, deps, ctx) {
         if (!books.has(sym)) books.set(sym, await DN.bybitBook(sym, deps.fetchJson, deps.D));
         return books.get(sym);
     };
+    const coinsBy = new Map();      // стратегія → монети цього запуску (coinsFor)
     let walls = null, wallsDirty = false, wallsBad = false;
     const win = async sym => {
         if (!candles.has(sym)) candles.set(sym, toColumns(await bybitWindow(sym, deps.fetchJson), nowMs));
@@ -133,11 +136,21 @@ export async function runBos(u, deps, ctx) {
     }
     async function saveWalls() {
         if (!wallsDirty || wallsBad || !deps.saveWalls) return;
-        const x = lives.find(q => q.id === 'denBreak'), keep = new Set(x ? SC_symsFor(x) : []);
+        const x = lives.find(q => q.id === 'denBreak'), keep = new Set(x ? (coinsBy.get(x.id) || []) : []);
         const out = Object.fromEntries(Object.entries(walls).filter(([k, v]) => keep.has(k) && Array.isArray(v) && v.length));
         try { await deps.saveWalls(uid, out); } catch (e) { notes.push(`«Пробій плотності»: пам'ять заявок не збережено (${short(e)})`); }
     }
-    function SC_symsFor(x) { return deps.SC.symsFor(x, s.symbols); }
+    // Монети стратегії на цей запуск з урахуванням «Де шукати»; поза розкладом — жодної
+    async function coinsFor(x) {
+        const list = deps.SC.symsFor(x, s.symbols);
+        if (!x.scan) return list;
+        const name = nameOf(x.id);
+        if (!deps.X.schedOpen(x.scan, nowMs)) { notes.push(`«${name}»: зараз поза розкладом.`); return []; }
+        const out = deps.X.pickCoins(x.scan, list, [...(await tickers()).values()]);
+        if (!out.length) notes.push(`«${name}»: жодна монета не проходить фільтри.`);
+        return out;
+    }
+    function nameOf(id) { return deps.SC.LIST.find(q => q.id === id).name; }
 
     // Стоп позиції на біржі = стоп моделі; тейки — лімітні reduceOnly (один раз). Повертає оновлений план.
     async function protect(t, plan) {
@@ -234,11 +247,12 @@ export async function runBos(u, deps, ctx) {
         const busy = new Set([...posBy.keys(), ...active.map(r => r.symbol)]);
         const tick = await tickers();
         // пари «стратегія × монета»; кожен запуск починає з іншого місця (за хвилиною), тож за межею часу черга доходить до всіх
-        const all = lives.flatMap(x => SC.symsFor(x, s.symbols).filter(q => !busy.has(q) && !blocked(q)).map(sym => ({ x, sym })));
+        for (const x of lives) coinsBy.set(x.id, await coinsFor(x));
+        const all = lives.flatMap(x => coinsBy.get(x.id).filter(q => !busy.has(q) && !blocked(q)).map(sym => ({ x, sym })));
         const off = all.length ? nowMin % all.length : 0, queue = [...all.slice(off), ...all.slice(0, off)];
         let checked = 0;
         for (const { x, sym } of queue) {
-            const { id, p } = x, pr = SC.profile(id, p), name = SC.LIST.find(q => q.id === id).name;
+            const { id, p } = x, pr = SC.profile(id, p), name = nameOf(id);
             if (deps.now() - nowMs > SCAN_MS) { notes.push(`Стратегії: за цей запуск перевірено ${checked} з ${queue.length} монет, решта — наступних запусків.`); return false; }
             checked++;
             const mine = rows.filter(r => r.symbol === sym && r.strategy === id);
@@ -251,6 +265,8 @@ export async function runBos(u, deps, ctx) {
             if (mine.some(r => r.plan && r.plan.sig === lastT)) continue;      // на цій свічці вже пробували
             const L = SC.BOOK_IDS && SC.BOOK_IDS.includes(id) ? await bookSignal(id, sym, c, pr) : SC.liveSignal(id, c, p);
             if (!L) continue;
+            const miss = x.scan ? deps.X.failed(x.scan, 'candle', deps.X.candleMetrics(c, L.sig.dir)) : null;
+            if (miss) { notes.push(`${sym}: сигнал «${name}» пропущено — ${miss}`); continue; }
             const price = +(tick.get(sym) || {}).lastPrice;
             const exits = x.exits || null;
             let F = null;                                                        // свої виходи: тіки — крок ціни біржі
@@ -266,7 +282,7 @@ export async function runBos(u, deps, ctx) {
                 ...(L.sig.wall ? { wall: L.sig.wall } : {}), ...(exits ? { exits: true } : {}) };
             if (await enter(sym, plan, price, { strategy: id, notional, label: name })) return true;
         }
-        notes.push(queue.length ? `Стратегії каталогу: сигналу немає (${lives.length} стратегій, ${checked} перевірок монет).` : 'Стратегії: усі вибрані монети зайняті.');
+        notes.push(queue.length ? `Стратегії каталогу: сигналу немає (${lives.length} стратегій, ${checked} перевірок монет).` : [...coinsBy.values()].some(l => l.length) ? 'Стратегії: усі вибрані монети зайняті.' : 'Стратегії каталогу: зараз немає монет для пошуку.');
         return false;
     }
 
@@ -307,7 +323,7 @@ export async function runBos(u, deps, ctx) {
         const busy = new Set([...posBy.keys(), ...active.map(r => r.symbol)]);
         const tick = await tickers();
         const small = [];
-        for (const sym of SC.symsFor(dcaLive, s.symbols).filter(x => !busy.has(x) && !blocked(x))) {
+        for (const sym of (await coinsFor(dcaLive)).filter(x => !busy.has(x) && !blocked(x))) {
             const mine = rows.filter(r => r.symbol === sym && r.strategy === SC.DCA_ID);
             const lastExit = Math.max(-Infinity, ...mine.map(r => Date.parse(r.closed_at || r.created_at)));
             if (nowMs - lastExit < pr.pause * MIN) continue;
@@ -318,6 +334,12 @@ export async function runBos(u, deps, ctx) {
             const z = dcaEntrySize(SC, p, s, F, price, used);
             if (z.skip) { small.push(`${sym}: ${z.skip}`); continue; }
             const plan = dcaNewPlan(SC, p, nowMin, z.first);
+            if (dcaLive.scan && (dcaLive.scan.flt || []).some(f => deps.X.METRICS[f.m].src === 'candle')) {
+                let c;
+                try { c = await win(sym); } catch (e) { notes.push(`${sym}: свічки не отримано (${short(e)})`); continue; }
+                const miss = deps.X.failed(dcaLive.scan, 'candle', deps.X.candleMetrics(c, plan.dir));
+                if (miss) { small.push(`${sym}: ${miss}`); continue; }
+            }
             if (await enter(sym, { ...plan, budget: z.budget, stop: price * (1 - plan.dir * plan.slPct / 100), target: price * (1 + plan.dir * plan.tpPct / 100) }, price,
                 { strategy: SC.DCA_ID, notional: z.first, label: 'Усереднення', budget: z.budget, loss: z.loss, over: z.over })) return true;
         }

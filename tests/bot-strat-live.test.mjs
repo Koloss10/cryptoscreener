@@ -13,6 +13,7 @@ const Metrics = require('../js/shell/metrics.js');
 const B = require('../js/trade/bos-core.js');
 const BC = require('../js/trade/bos-config.js');
 const SC = require('../js/trade/strat-core.js');
+const X = require('../js/trade/scan-core.js');
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 // Боковик під рівнем 102 і пробій на свічці 401 (як у tests/strat-core.test.js): «Пробій рівня», профіль «Агресивний»
@@ -41,7 +42,7 @@ function world({ strat = { lvlBreak: { p: 'agro', live: true } }, enabled = true
         closedPnl: async () => [{ t: Date.now() + 1e9, pnl: 0.3, px: 102.9 }],
     };
     const deps = {
-        A, Metrics, B, BC, SC, now: () => nowAt(at), rand: n => new Uint8Array(n).fill(171),
+        A, Metrics, B, BC, SC, X, now: () => nowAt(at), rand: n => new Uint8Array(n).fill(171),
         fetchJson: async url => {
             if (url.includes('/kline')) return { retCode: 0, result: { list: url.includes('end=') || !url.includes('ZZZUSDT') ? [] : bybitList(at) } };
             return { retCode: 0, result: { list: [{ symbol: 'ZZZUSDT', lastPrice: last, turnover24h: '9e8', lowPrice24h: '99', highPrice24h: '103', price24hPcnt: '0.01' }] } };
@@ -227,4 +228,62 @@ test('свої виходи стратегії: стоп у % від входу 
     assert.equal(w.calls.stops[0].sl, Math.round(t.plan.stop * 100) / 100, 'стоп на біржі = свій стоп');
     assert.deepEqual(w.calls.limits.map(l => l.px), t.plan.takes.map(x => Math.round(x * 100) / 100), 'тейки сіткою лімітами');
     assert.deepEqual(w.calls.limits.map(l => l.qty), [0.24, 0.24], 'дві частини по 25 %, решта — стоп або трейлінг');
+});
+
+// ---------- «Де шукати» (scan-core.js) ----------
+const scanned = (scan, o = {}) => world({ strat: { lvlBreak: { p: 'agro', live: true, scan: { on: true, ...scan } } }, ...o });
+const ordersOf = async w => { await runAll(w.deps); return w.calls.orders.length; };
+
+test('«Де шукати»: весь ринок — монета не зі списку бота; чорний список її прибирає', async () => {
+    const w = scanned({ mode: 'market' }, { symbols: ['BTCUSDT'] });
+    assert.equal(await ordersOf(w), 1, w.db.status);
+    assert.equal(w.calls.orders[0].symbol, 'ZZZUSDT');
+    const bl = scanned({ mode: 'market', bl: ['ZZZUSDT'] }, { symbols: ['BTCUSDT'] });
+    assert.equal(await ordersOf(bl), 0);
+    assert.match(bl.db.status, /«Пробій рівня»: жодна монета не проходить фільтри/);
+});
+
+test('«Де шукати»: фільтр тікера відсіює монету до завантаження свічок', async () => {
+    const flt = from => [{ m: 'vol24', from, to: null }];
+    assert.equal(await ordersOf(scanned({ flt: flt(5e8) })), 1);
+    const w = scanned({ flt: flt(1e9) });                              // обсяг ZZZ — 9e8
+    const urls = [], f0 = w.deps.fetchJson;
+    w.deps.fetchJson = u => { urls.push(u); return f0(u); };
+    assert.equal(await ordersOf(w), 0);
+    const kl = urls.filter(u => u.includes('/kline') && u.includes('limit=1000'));
+    assert.deepEqual(kl, [], 'свічки для стратегії не завантажувались');
+});
+
+test('«Де шукати»: фільтр за свічками перевіряється на сигналі, причина — у статусі; тренд рахується в бік угоди', async () => {
+    assert.equal(await ordersOf(scanned({ flt: [{ m: 'dir4h', from: 1, to: null }] })), 1, 'ціна за 4 год зросла, угода — лонг');
+    const w = scanned({ flt: [{ m: 'dir4h', from: null, to: 0 }] });
+    assert.equal(await ordersOf(w), 0);
+    assert.match(w.db.status, /ZZZUSDT: сигнал «Пробій рівня» пропущено — Тренд 4 год у бік угоди/);
+    assert.equal(w.db.trades.length, 0, 'запису в базі немає');
+});
+
+test('«Де шукати»: поза розкладом нових входів немає, а відкрита угода супроводжується', async () => {
+    const h = new Date(nowAt(SIG)).getUTCHours(), day = new Date(nowAt(SIG)).getUTCDay();
+    assert.equal(await ordersOf(scanned({ h: [h, h + 1] })), 1);
+    const off = scanned({ h: [(h + 2) % 23, (h + 2) % 23 + 1] });
+    assert.equal(await ordersOf(off), 0);
+    assert.match(off.db.status, /поза розкладом/);
+    assert.equal(await ordersOf(scanned({ days: day % 6 ? 'we' : 'wd' })), 0);
+    // угоду відкрито в дозволений час, далі розклад «закрився»: таймер профілю все одно її закриває
+    const w = scanned({ h: [h, h + 1] });
+    await runAll(w.deps);
+    w.setAt(SIG + 125);
+    await runAll(w.deps);
+    assert.equal(w.db.trades[0].status, 'closed', w.db.status);
+});
+
+test('«Де шукати»: немає даних для фільтра — входу немає', async () => {
+    const w = scanned({ flt: [{ m: 'pos24', from: 0, to: 100 }] }), f0 = w.deps.fetchJson;
+    w.deps.fetchJson = async u => { const j = await f0(u); if (u.includes('/tickers')) for (const t of j.result.list) delete t.highPrice24h; return j; };
+    assert.equal(await ordersOf(w), 0);
+});
+
+test('«Де шукати» для усереднення: фільтр діє, «весь ринок» ігнорується', () => {
+    const l = SC.liveList({ dca: { p: 'mid', live: true, scan: { on: true, mode: 'market', flt: [{ m: 'natr', from: 1 }] } } });
+    assert.deepEqual(l[0].scan, { on: true, flt: [{ m: 'natr', from: 1, to: null }] });
 });

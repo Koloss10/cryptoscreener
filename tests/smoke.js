@@ -1242,6 +1242,59 @@ async function run(name, fn, browser) {
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
     }, browser);
 
+    await run('bot tab: where to search — whole market, filters with units, exclusions and schedule, saved with the strategy', async page => {
+        await tradeSetup(page);
+        const saved = await botRoutes(page, {
+            row: { enabled: true, settings: { exchange: 'bybit', symbols: ['ETHUSDT'], deposit: 1000, strat: { trBreak: { p: 'mid', live: true, scan: { on: true, flt: [{ m: 'natr', from: 0.8, to: null }] } }, lvlBounce: { p: 'mid', live: false, scan: { on: true, days: 'we' } } } }, last_run_at: null, last_note: null },
+        });
+        const dialogs = [];
+        page.on('dialog', d => { dialogs.push(d.message()); d.accept(); });
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        const lvl = '#stGrid [data-id="lvlBreak"] ', tr = '#stGrid [data-id="trBreak"] ';
+        await page.waitForFunction(() => /Де шукає: свої монети; волатильність \(NATR\) від 0,8 %/.test(document.querySelector('#stGrid [data-id="trBreak"] .st-facts')?.textContent || ''));
+        assert.equal(await page.isVisible(lvl + '[data-w="mode"]'), false, 'згорнуто');
+        assert.match(await page.textContent('#stGrid [data-id="lvlBounce"] .st-facts'), /Де шукає: свої монети; вихідні/, 'вимкнена стратегія: фільтри із сервера на новому пристрої');
+        await page.click(lvl + '.st-scan summary');
+        await page.check(lvl + '[data-w="on"]');
+        await page.selectOption(lvl + '[data-w="mode"]', 'market');
+        assert.equal(await page.isChecked(lvl + '[data-w="on"]'), true, 'перемальовування не губить введене');
+        assert.equal(await page.inputValue(lvl + '[data-f="from"]'), '10', 'обсяг — у млн $');
+        await page.click(lvl + '[data-fadd]');
+        await page.locator(lvl + '[data-f="m"]').nth(1).selectOption('chg24');
+        await page.locator(lvl + '[data-f="from"]').nth(1).fill('5');
+        await page.locator(lvl + '[data-f="to"]').nth(1).fill('-2,5');
+        await page.click(lvl + '[data-wsave]');
+        assert.match(await page.textContent(lvl + '[data-werr]'), /Фільтр 2 .*«від» більше за «до»/);
+        assert.equal(saved.length, 0);
+        await page.locator(lvl + '[data-f="from"]').nth(1).fill('-10');
+        await page.fill(lvl + '[data-w="bl"]', 'pepe, doge');
+        await page.selectOption(lvl + '[data-w="days"]', 'wd');
+        await page.check(lvl + '[data-ses="sEu"]');
+        await page.click(lvl + '[data-wsave]');
+        await page.waitForFunction(() => /Пошук збережено в цьому браузері/.test(document.querySelector('#stGrid [data-id="lvlBreak"]').textContent));
+        assert.equal(saved.length, 0, 'стратегія не торгує — на сервер нічого');
+        assert.match(await page.textContent(lvl + '.st-facts'), /весь ринок Bybit; обсяг за 24 год від 10 млн \$; зміна ціни за 24 год від −10 до −2,5 %; без PEPE, DOGE; будні; Європа 07–16 UTC/);
+        assert.equal(await page.locator(lvl + '.st-coins').count(), 0, 'на всьому ринку свій список не потрібен');
+        await page.check(lvl + '[data-live]');
+        await page.waitForFunction(() => /Бот торгує цією стратегією/.test(document.querySelector('#stGrid [data-id="lvlBreak"]').textContent));
+        assert.match(dialogs[0], /з усього ринку Bybit \(до 15 за запуск/);
+        assert.deepEqual(saved.at(-1).p_settings.strat.lvlBreak.scan, { on: true, mode: 'market', flt: [{ m: 'vol24', from: 1e7, to: null }, { m: 'chg24', from: -10, to: -2.5 }],
+            bl: ['PEPEUSDT', 'DOGEUSDT'], days: 'wd', ses: ['sEu'] });
+        assert.deepEqual(saved.at(-1).p_settings.strat.trBreak.scan.flt, [{ m: 'natr', from: 0.8, to: null }], 'інша стратегія не загубила свого');
+        // стратегія торгує: вимкнули — одразу на сервер, ключа scan немає
+        await page.click(tr + '.st-scan summary');
+        await page.uncheck(tr + '[data-w="on"]');
+        await page.click(tr + '[data-wsave]');
+        await page.waitForFunction(() => /Свої фільтри вимкнено\. Збережено/.test(document.querySelector('#stGrid [data-id="trBreak"]').textContent));
+        assert.equal(saved.at(-1).p_settings.strat.trBreak.scan, undefined);
+        // усереднення: фільтри є, всього ринку немає
+        await page.click('#stGrid [data-id="dca"] .st-scan summary');
+        assert.equal(await page.locator('#stGrid [data-id="dca"] [data-w="mode"]').count(), 0);
+        assert.equal(await page.isVisible('#stGrid [data-id="dca"] [data-fadd]'), true);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'без горизонтального прокручування');
+        if (process.env.SHOT) await page.locator(lvl.trim()).screenshot({ path: process.env.SHOT });
+    }, browser);
+
     await run('bot tab: strategy cards show their own Bybit Demo results for 30 days (count, wins, sum with sign, open coins)', async page => {
         await tradeSetup(page);
         const reqs = [];

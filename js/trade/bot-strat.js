@@ -24,6 +24,11 @@
     let xs = {};
     try { xs = JSON.parse(localStorage.getItem(EXITS_STORE) || '{}') || {}; } catch (e) { xs = {}; }
     const openEx = new Set();
+    // «Де шукати» (window.ScanCore): чернетка форми id → { on, mode, flt: [{ m, from, to }] у одиницях форми, bl: текст, tf, days, ses, h1, h2 }
+    const X = window.ScanCore, SCAN_STORE = 'stScan';
+    let ws = {};                           // збережене в цьому браузері (для стратегії, що торгує, — як на сервері), вигляд X.normScan
+    try { ws = JSON.parse(localStorage.getItem(SCAN_STORE) || '{}') || {}; } catch (e) { ws = {}; }
+    const drafts = {}, openScan = new Set();
     let allSyms = null, allLoading = null;  // усі пари USDT Bybit (для підказки й перевірки назви)
     let saved = {};                        // що збережено на сервері: { id: { p, live, syms } }
     const msgs = {};
@@ -32,10 +37,12 @@
     const isLive = id => !!(saved[id] && saved[id].live);
     const coinsOf = id => S.normSyms(coins[id]) || [];
     const base = x => x.replace(/USDT$/, '');
-    const coinsTxt = id => { const l = coinsOf(id); return l.length ? 'монетах ' + l.map(base).join(', ') : 'парах із налаштувань бота'; };
+    const scanOf = id => X.normScan(ws[id], { market: id !== S.DCA_ID });
+    const isMarket = id => (scanOf(id) || {}).mode === 'market';
+    const coinsTxt = id => { if (isMarket(id)) return `монетах з усього ринку Bybit (до ${X.MARKET_MAX} за запуск, за вашими фільтрами)`; const l = coinsOf(id); return l.length ? 'монетах ' + l.map(base).join(', ') : 'парах із налаштувань бота'; };
     const hasExits = id => id !== S.DCA_ID && S.SAVE_IDS.includes(id);
     const exitsOf = id => (hasExits(id) && xs[id] ? S.normExits(toExits(xs[id])) : null);
-    const entry = (id, live, p = profOf(id)) => { const l = coinsOf(id), e = exitsOf(id); return { p, live, ...(l.length ? { syms: l } : {}), ...(e ? { exits: e } : {}) }; };
+    const entry = (id, live, p = profOf(id)) => { const l = coinsOf(id), e = exitsOf(id), w = scanOf(id); return { p, live, ...(l.length ? { syms: l } : {}), ...(e ? { exits: e } : {}), ...(w ? { scan: w } : {}) }; };
 
     // Поля форми ↔ виходи. Без своїх виходів поля заповнено з профілю (щоб було від чого почати)
     function toExits(f) {
@@ -82,11 +89,11 @@
         const t = T.TEXT[x.id], fam = T.FAMILIES[x.family], p = profOf(x.id);
         const seg = S.PROFS.map(q => `<button type="button" role="radio" data-prof="${q}" aria-checked="${q === p}" title="${esc(T.PROFILE_TXT[q].hint)}">${esc(T.PROFILE_TXT[q].title)}</button>`).join('');
         const ex = exitsOf(x.id);
-        const facts = [...T.facts(x.id, S.profile(x.id, p)), ...(ex ? [T.exitsTxt(ex)] : [])].map(f => `<li>${esc(f)}</li>`).join('');
+        const facts = [...T.facts(x.id, S.profile(x.id, p)), ...(ex ? [T.exitsTxt(ex)] : []), ...(scanOf(x.id) ? [X.summary(scanOf(x.id))] : [])].map(f => `<li>${esc(f)}</li>`).join('');
         const act = (x.needs === 'book'
             ? '<p class="st-note">На історії не перевірити: історії стакану в Scope немає. Бот дивиться стакан Bybit раз на хвилину — це спрощена версія стратегії.</p>'
             : `<button type="button" class="lv-btn" data-test>Перевірити на історії</button>`) + (S.SAVE_IDS.includes(x.id)
-                ? coinsHtml(x) + (hasExits(x.id) ? exitsHtml(x) : '') + `<label class="st-live"><input type="checkbox" data-live${isLive(x.id) ? ' checked' : ''}> Торгувати на Bybit Demo</label>`
+                ? (isMarket(x.id) ? '' : coinsHtml(x)) + scanHtml(x.id) + (hasExits(x.id) ? exitsHtml(x) : '') + `<label class="st-live"><input type="checkbox" data-live${isLive(x.id) ? ' checked' : ''}> Торгувати на Bybit Demo</label>`
                 : '')
             + (msgs[x.id] ? `<p class="st-note" role="status">${esc(msgs[x.id])}</p>` : '');
         return `<article class="st-card" data-id="${x.id}" data-fam="${x.family}">
@@ -125,6 +132,73 @@ ${act}${statsHtml(x.id)}<div class="st-out">${resHtml(x.id)}</div></article>`;
 </div>
 <p class="st-note">Відстані — від ціни входу. Тік — крок ціни біржі (на історії його оцінено за свічками). Стоп — не далі 5 % від входу: далі бот підтягує його до 5 %. Решту позиції після сітки закриває стоп, трейлінг або таймер.</p>
 <button type="button" class="lv-btn" data-xsave>Зберегти виходи</button></details>`;
+    }
+    // «Де шукати»: свої монети чи весь ринок, фільтри скрінера, винятки, розклад
+    function draftOf(id) {
+        if (drafts[id]) return drafts[id];
+        const w = scanOf(id) || {}, show = (m, v) => (v === null || v === undefined ? '' : String(+(v / X.METRICS[m].mul).toFixed(6)));
+        return { on: !!w.on, mode: w.mode || 'list', flt: (w.flt || [{ m: 'vol24', from: 1e7, to: null }]).map(f => ({ m: f.m, from: show(f.m, f.from), to: show(f.m, f.to) })),
+            bl: (w.bl || []).map(base).join(', '), tf: w.tf !== false, days: w.days || 'all', ses: w.ses || [], h1: w.h ? w.h[0] : '', h2: w.h ? w.h[1] : '' };
+    }
+    function scanHtml(id) {
+        const f = draftOf(id), M = X.METRICS, sel = (a, b) => (a === b ? ' selected' : '');
+        const row = (q, i) => `<li><select data-f="m" aria-label="Фільтр ${i + 1}: показник">${Object.entries(M).map(([k, m]) => `<option value="${k}"${sel(k, q.m)}>${esc(m.label)}</option>`).join('')}</select>
+<span class="st-xr"><i>від</i><input type="text" inputmode="text" data-f="from" value="${esc(q.from)}" aria-label="Фільтр ${i + 1}: від"><i>до</i><input type="text" inputmode="text" data-f="to" value="${esc(q.to)}" aria-label="Фільтр ${i + 1}: до"><i>${esc(M[q.m].unit)}</i><button type="button" data-frm="${i}" aria-label="Прибрати фільтр ${i + 1}">×</button></span></li>`;
+        const market = id !== S.DCA_ID && f.mode === 'market';
+        return `<details class="st-scan"${openScan.has(id) ? ' open' : ''}><summary>Де шукати${scanOf(id) ? ' — увімкнено' : ''}</summary>
+<label class="st-live"><input type="checkbox" data-w="on"${f.on ? ' checked' : ''}> Свої фільтри й розклад</label>
+<div class="st-x">
+${id === S.DCA_ID ? '' : `<span class="st-xl">Монети</span><span class="st-xr"><select data-w="mode" aria-label="Монети: де шукати"><option value="list"${sel(f.mode, 'list')}>свій список</option><option value="market"${sel(f.mode, 'market')}>весь ринок Bybit</option></select></span>`}
+<span class="st-xl">Фільтри</span><span class="st-xr"><i>${f.flt.length ? 'мають виконуватись усі' : 'немає'}</i></span>
+<ul class="st-flt">${f.flt.map(row).join('')}</ul>
+${f.flt.length < X.MAX_FILTERS ? '<button type="button" class="lv-btn st-wide" data-fadd>Додати фільтр</button>' : ''}
+${market ? `<span class="st-xl">Не торгуємо</span><span class="st-xr"><input type="text" class="st-bl" data-w="bl" value="${esc(f.bl)}" placeholder="PEPE, DOGE" autocomplete="off" spellcheck="false" aria-label="Чорний список монет через кому"></span>
+<span class="st-xl"></span><label class="st-live"><input type="checkbox" data-w="tf"${f.tf ? ' checked' : ''}> Без акцій, індексів і сировини</label>` : ''}
+<span class="st-xl">Дні</span><span class="st-xr"><select data-w="days" aria-label="Дні">${Object.entries(X.DAYS).map(([k, t]) => `<option value="${k}"${sel(k, f.days)}>${esc(t)}</option>`).join('')}</select></span>
+<span class="st-xl">Сесії</span><span class="st-xr">${Object.entries(X.SESSIONS).map(([k, t]) => `<label class="st-ses"><input type="checkbox" data-ses="${k}"${f.ses.includes(k) ? ' checked' : ''}> ${esc(t)}</label>`).join('')}</span>
+<span class="st-xl">Свої години</span><span class="st-xr"><i>з</i><input type="number" inputmode="numeric" min="0" max="23" step="1" data-w="h1" value="${esc(f.h1)}" aria-label="Година початку, UTC"><i>до</i><input type="number" inputmode="numeric" min="1" max="24" step="1" data-w="h2" value="${esc(f.h2)}" aria-label="Година кінця, UTC"><i>UTC</i></span>
+</div>
+<p class="st-note">Час — UTC (у Києві взимку +2 год, улітку +3). Без сесій і годин — цілодобово. Фільтри й розклад стосуються лише нових угод: відкриті бот веде далі. Якщо даних для фільтра немає, бот не входить. Перевірка на історії цих налаштувань не враховує.</p>
+<p class="st-note st-werr" role="alert" data-werr hidden></p>
+<button type="button" class="lv-btn" data-wsave>Зберегти пошук</button></details>`;
+    }
+    const wIn = v => String(v === undefined ? '' : v).trim().replace(/\s/g, '').replace(',', '.').replace('−', '-');
+    function readScan(box) {
+        const v = k => box.querySelector(`[data-w="${k}"]`), val = (k, d) => (v(k) ? (v(k).type === 'checkbox' ? v(k).checked : v(k).value) : d);
+        const id = box.closest('.st-card').dataset.id, was = draftOf(id);
+        return { on: val('on', false), mode: val('mode', 'list'), days: val('days', 'all'), bl: val('bl', was.bl), tf: val('tf', was.tf), h1: val('h1', ''), h2: val('h2', ''),
+            ses: [...box.querySelectorAll('[data-ses]:checked')].map(el => el.dataset.ses),
+            flt: [...box.querySelectorAll('.st-flt li')].map(li => Object.fromEntries([...li.querySelectorAll('[data-f]')].map(el => [el.dataset.f, el.value]))) };
+    }
+    // Перемалювати лише цю форму: незбережене в інших картках лишається
+    function redrawScan(id, box, draft) { drafts[id] = draft; openScan.add(id); box.outerHTML = scanHtml(id); }
+    // Чернетка → { raw } для X.normScan або { err }
+    function parseScan(f) {
+        const flt = [];
+        for (const [i, q] of f.flt.entries()) {
+            const M = X.METRICS[q.m], from = wIn(q.from), to = wIn(q.to);
+            if (from === '' && to === '') continue;
+            if ([from, to].some(x => x !== '' && !Number.isFinite(+x))) return { err: `Фільтр ${i + 1} («${M.label}»): впишіть число.` };
+            if (from !== '' && to !== '' && +from > +to) return { err: `Фільтр ${i + 1} («${M.label}»): «від» більше за «до».` };
+            flt.push({ m: q.m, from: from === '' ? null : +from * M.mul, to: to === '' ? null : +to * M.mul });
+        }
+        const names = f.bl.split(/[\s,;]+/).filter(Boolean), bl = names.map(sym);
+        if (f.mode === 'market' && bl.some(x => !x)) return { err: `«${names[bl.indexOf('')]}» — не схоже на назву монети.` };
+        if (f.mode === 'market' && bl.length > X.MAX_BL) return { err: `У чорному списку не більше ${X.MAX_BL} монет.` };
+        const h = f.h1 === '' && f.h2 === '' ? null : [+f.h1, +f.h2];
+        if (h && (f.h1 === '' || f.h2 === '' || !Number.isInteger(h[0]) || !Number.isInteger(h[1]) || h[0] < 0 || h[0] > 23 || h[1] < 1 || h[1] > 24 || h[0] === h[1])) return { err: 'Свої години: початок 0–23, кінець 1–24, різні числа.' };
+        return { raw: { on: f.on, mode: f.mode, flt, bl, tf: f.tf, days: f.days, ses: f.ses, h } };
+    }
+    function saveScan(id, box) {
+        const f = readScan(box), r = f.on ? parseScan(f) : { raw: { on: false } };
+        const w = r.err ? null : X.normScan(r.raw, { market: id !== S.DCA_ID });
+        const err = r.err || (f.on && !w ? 'Нічого не задано: додайте фільтр, розклад або виберіть весь ринок.' : '');
+        if (err) { const p = box.querySelector('[data-werr]'); p.textContent = err; p.hidden = false; return; }
+        delete drafts[id];
+        ws = { ...ws, [id]: w };
+        try { localStorage.setItem(SCAN_STORE, JSON.stringify(ws)); } catch (e) { /* лише зручність цього браузера */ }
+        if (isLive(id)) save(id, entry(id, true), w ? 'Пошук збережено: бот шукає нові угоди за ним.' : 'Свої фільтри вимкнено. Збережено.');
+        else { msgs[id] = w ? 'Пошук збережено в цьому браузері; на сервер — коли ввімкнете «Торгувати на Bybit Demo».' : 'Свої фільтри вимкнено.'; render(); }
     }
     function readForm(card) {
         const f = {};
@@ -255,6 +329,10 @@ ${l.length ? `<ul class="st-chips">${chips}</ul>` : ''}<span class="st-add"><inp
             if (b.dataset.test !== undefined) test(id);
             if (b.dataset.add !== undefined) addCoin(id);
             if (b.dataset.xsave !== undefined) saveExits(id, el);
+            const sc = b.closest('.st-scan');
+            if (sc && b.dataset.wsave !== undefined) saveScan(id, sc);
+            if (sc && b.dataset.fadd !== undefined) { const d = readScan(sc); redrawScan(id, sc, { ...d, flt: [...d.flt, { m: 'natr', from: '', to: '' }] }); }
+            if (sc && b.dataset.frm !== undefined) { const d = readScan(sc); redrawScan(id, sc, { ...d, flt: d.flt.filter((_, i) => i !== +b.dataset.frm) }); }
             if (b.dataset.rm) setCoins(id, coinsOf(id).filter(c => c !== b.dataset.rm), `Прибрано ${base(b.dataset.rm)}.`);
         });
         box.addEventListener('keydown', e => {
@@ -268,8 +346,21 @@ ${l.length ? `<ul class="st-chips">${chips}</ul>` : ''}<span class="st-add"><inp
             if (el.dataset.x === 'slU') card.querySelector('[data-x="slV"]').hidden = el.value === 'struct';
             else { card.querySelector('[data-x="trV"]').hidden = el.value === 'off'; card.querySelector('[data-xtr]').hidden = el.value === 'off'; }
         });
+        // «Де шукати»: інший показник — інші одиниці, інший режим — інші поля; решта лише запам'ятовується
+        box.addEventListener('change', e => {
+            const sc = e.target.closest('.st-scan');
+            if (!sc) return;
+            const id = sc.closest('.st-card').dataset.id, d = readScan(sc), k = e.target.dataset;
+            if (k.f === 'm' || k.w === 'mode') {
+                const at = [...sc.querySelectorAll('select')].indexOf(e.target);
+                redrawScan(id, sc, d);
+                box.querySelectorAll(`.st-card[data-id="${id}"] .st-scan select`)[at].focus();
+            } else drafts[id] = d;
+        });
         box.addEventListener('toggle', e => {
             const d = e.target, card = d.classList && d.classList.contains('st-exits') && d.closest('.st-card');
+            const sc = d.classList && d.classList.contains('st-scan') && d.closest('.st-card');
+            if (sc) { if (d.open) openScan.add(sc.dataset.id); else openScan.delete(sc.dataset.id); }
             if (card) { if (d.open) openEx.add(card.dataset.id); else openEx.delete(card.dataset.id); }
         }, true);
         document.addEventListener('focusin', e => { if (e.target.closest && e.target.closest('[data-coin], #stSym')) loadAll(); });
@@ -311,10 +402,13 @@ ${l.length ? `<ul class="st-chips">${chips}</ul>` : ''}<span class="st-add"><inp
         saved = S.normLive(raw);
         for (const [id, x] of Object.entries(saved)) {
             if (x.live || x.syms) coins = { ...coins, [id]: x.syms || [] };   // сервер головний
-            if (x.live && hasExits(id)) xs = { ...xs, [id]: x.exits ? fromExits(x.exits, true) : { ...formOf(id), on: false } };
+            // стратегія торгує — головний сервер; вимкнена — із сервера, якщо в цьому браузері своїх налаштувань ще немає
+            const take = (mine, v) => x.live || (v && !Object.hasOwn(mine, id));
+            if (take(ws, x.scan)) { ws = { ...ws, [id]: x.scan || null }; delete drafts[id]; }
+            if (take(xs, x.exits) && hasExits(id)) xs = { ...xs, [id]: x.exits ? fromExits(x.exits, true) : { ...formOf(id), on: false } };
         }
         render();
     };
 
-    window.addEventListener('DOMContentLoaded', () => { if ($('stGrid') && S && T) bind(); });
+    window.addEventListener('DOMContentLoaded', () => { if ($('stGrid') && S && T && X) bind(); });
 })();

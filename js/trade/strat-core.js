@@ -9,6 +9,7 @@
     'use strict';
 
     const core = () => root.BosCore || (typeof require === 'function' ? require('./bos-core.js') : null);
+    const scanCore = () => root.ScanCore || (typeof require === 'function' ? require('./scan-core.js') : null);
     const PROFS = ['calm', 'mid', 'agro'];
 
     // needs: 'candles' — є перевірка на історії; 'book' — потрібен стакан (лише опис)
@@ -93,7 +94,7 @@
     }
     const symsFor = (x, botSyms) => (x && x.syms && x.syms.length ? x.syms : botSyms);
 
-    // Налаштування торгівлі каталогом із бази (settings.strat): { id: { p, live, syms? } }; невідоме відкидається, live — лише строго true
+    // Налаштування торгівлі каталогом із бази (settings.strat): { id: { p, live, syms?, exits?, scan? } }; невідоме відкидається, live — лише строго true
     function normLive(raw) {
         const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}, out = {};
         for (const id of SAVE_IDS) {
@@ -101,12 +102,13 @@
             if (!x || typeof x !== 'object') continue;
             const syms = normSyms(x.syms);
             const exits = id !== DCA_ID ? normExits(x.exits) : null;
-            out[id] = { p: normProfile(x.p), live: x.live === true, ...(syms ? { syms } : {}), ...(exits ? { exits } : {}) };
+            const scan = x.scan ? scanCore().normScan(x.scan, { market: id !== DCA_ID }) : null;   // «Де шукати» (scan-core.js)
+            out[id] = { p: normProfile(x.p), live: x.live === true, ...(syms ? { syms } : {}), ...(exits ? { exits } : {}), ...(scan ? { scan } : {}) };
         }
         return out;
     }
     const liveList = raw => Object.entries(normLive(raw)).filter(([, x]) => x.live)
-        .map(([id, x]) => ({ id, p: x.p, syms: x.syms || null, ...(x.exits ? { exits: x.exits } : {}) }));
+        .map(([id, x]) => ({ id, p: x.p, syms: x.syms || null, ...(x.exits ? { exits: x.exits } : {}), ...(x.scan ? { scan: x.scan } : {}) }));
 
     // ---------- Свої виходи (settings.strat[id].exits): замість виходів профілю, для всіх стратегій, крім DCA ----------
     // Відстані від ціни входу: { v, u }, u — 'pct' (% ціни), 'natr' (× NATR), 'tick' (кроків ціни біржі), для тейка ще 'rr' (у стопах).

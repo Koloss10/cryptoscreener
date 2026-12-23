@@ -141,6 +141,7 @@
     function rpcMsg(e) {
         const m = (e && e.message) || String(e);
         if (/mfa/i.test(m)) return 'потрібна 2FA: ' + NEED_MFA;
+        if (/bad settings/i.test(m)) return 'налаштувань забагато для сервера: скоротіть списки монет або фільтри на картках стратегій.';
         if ((e && (e.code === '42501' || e.code === 'PGRST301')) || /permission denied|not authenticated|jwt/i.test(m)) return NEED_SIGNIN;
         return m;
     }
