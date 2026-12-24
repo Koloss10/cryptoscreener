@@ -49,6 +49,12 @@ export function bounceSig(D, bk, price, pr) {
     return { dir, stop: w.price * (1 - dir * pr.sl / 100), rr: pr.rr, level: w.price, wall: { side: w.side, price: w.price, qty: w.qty } };
 }
 
+// «Сторожить»: найближча велика заявка; dir — куди був би вхід (відскок — від неї, пробій — крізь неї)
+export function bookWatch(D, bk, price, pr, breaks) {
+    const w = walls(D, bk, pr).map(q => ({ q, d: Math.abs(q.price / price - 1) * 100 })).sort((a, b) => a.d - b.d)[0];
+    return w ? { k: 'wall', p: w.q.price, d: +w.d.toFixed(2), dir: (w.q.side === 'bid' ? 1 : -1) * (breaks ? -1 : 1) } : { k: 'nowall' };
+}
+
 export function wallGone(bk, wall) {
     const q = qtyAt(bk, wall.side, wall.price);
     return q !== null && q < WALL_GONE * wall.qty;

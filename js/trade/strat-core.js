@@ -9,6 +9,7 @@
     'use strict';
 
     const core = () => root.BosCore || (typeof require === 'function' ? require('./bos-core.js') : null);
+    const scanCore = () => root.ScanCore || (typeof require === 'function' ? require('./scan-core.js') : null);
     const PROFS = ['calm', 'mid', 'agro'];
 
     // needs: 'candles' — є перевірка на історії; 'book' — потрібен стакан (лише опис)
@@ -80,7 +81,44 @@
 
     const normProfile = p => (PROFS.includes(p) ? p : 'mid');
     const find = id => LIST.find(x => x.id === id) || null;
-    const profile = (id, p) => (PROFILES[id] ? PROFILES[id][normProfile(p)] : null);
+
+    // ---------- Профіль «Свій» (settings.strat[id].own): числа поверх готового профілю p ----------
+    // Межі: стоп — не далі STOP_CAP %; рівні й лінії вміщаються у вікно сервера (2000 свічок). Сітку, беззбиток і трейлінг задають «Свої виходи».
+    const R = (min, max, step, int = false) => Object.freeze({ min, max, step, int });
+    const LVL = { maxAge: R(60, 1000, 10, true), touch: R(1, 5, 1, true) }, TREND = { pr: R(5, 60, 1, true), maxAge: R(60, 1000, 10, true) };
+    const PIVOT = { pivot: R(10, 240, 5, true), ...LVL }, REV = { zone: R(0.05, 2, 0.05), back: R(0, 2, 0.05) }, BRK = { brk: R(0, 3, 0.05), volX: R(0, 20, 0.1) };
+    const TAIL = { sl: R(0.1, 5, 0.05), rr: R(0.3, 10, 0.1), tmr: R(5, 2880, 5, true), pause: R(1, 1440, 5, true) }, VOLA = { minNatr: R(0.05, 3, 0.05) };
+    const DEN = { wallX: R(2, 20, 0.5) }, DEN_TAIL = { ...TAIL, sl: R(0.05, STOP_CAP, 0.05) };
+    const PARAMS = Object.freeze({
+        denBounce: { ...DEN, dist: R(0.1, 3, 0.1), ...DEN_TAIL },
+        denBreak: { ...DEN, eat: R(30, 95, 5, true), ...DEN_TAIL },
+        lvlBounce: { ...PIVOT, ...REV, ...VOLA, ...TAIL },
+        lvlBreak: { ...PIVOT, ...BRK, ...VOLA, ...TAIL },
+        trBounce: { ...TREND, ...REV, ...VOLA, ...TAIL },
+        trBreak: { ...TREND, ...BRK, ...VOLA, ...TAIL },
+        impFade: { win: R(2, 60, 1, true), mv: R(0.5, 20, 0.5), volX: R(0, 20, 0.1), ...VOLA, sl: TAIL.sl, ret: R(0.1, 1, 0.05), tmr: TAIL.tmr, pause: TAIL.pause },
+        impCont: { rise: R(3, 200, 1), win: R(2, 60, 1, true), mv: R(0.5, 20, 0.5), volX: R(0, 20, 0.1), ...VOLA, slPct: R(0.3, STOP_CAP, 0.1), rr: TAIL.rr, tmr: TAIL.tmr, pause: TAIL.pause },
+        dca: { so: R(1, 10, 1, true), step: R(0.2, 10, 0.1), stepX: R(1, 2, 0.05), volX: R(1, 2.5, 0.05), tp: R(0.3, 10, 0.1), sl: R(2, 50, 1), pause: TAIL.pause },
+    });
+    const paramOf = (id, k) => (PARAMS[id] && Object.hasOwn(PARAMS[id], k) ? PARAMS[id][k] : null);
+    // Лише відомі числа, у межах і відмінні від профілю; немає жодного — null
+    function normOwn(id, p, raw) {
+        if (!PARAMS[id] || !raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+        const base = PROFILES[id][normProfile(p)], out = {};
+        for (const [k, q] of Object.entries(PARAMS[id])) {
+            const n = Object.hasOwn(raw, k) ? fin(raw[k]) : null;
+            if (n === null) continue;
+            const v = Math.min(q.max, Math.max(q.min, q.int ? Math.round(n) : +n.toFixed(3)));
+            if (v !== base[k]) out[k] = v;
+        }
+        return Object.keys(out).length ? out : null;
+    }
+    // Числа стратегії: x — назва профілю або налаштування { p, own }
+    function profile(id, x) {
+        if (!PROFILES[id]) return null;
+        const o = x && typeof x === 'object' ? x : { p: x }, base = PROFILES[id][normProfile(o.p)], own = normOwn(id, o.p, o.own);
+        return own ? { ...base, ...own } : base;
+    }
     const canRun = id => !!find(id) && find(id).needs === 'candles';
 
     // Свої монети стратегії (будь-які пари USDT біржі, до STRAT_SYMS_MAX): null — немає, тоді торгує на парах бота
@@ -93,21 +131,80 @@
     }
     const symsFor = (x, botSyms) => (x && x.syms && x.syms.length ? x.syms : botSyms);
 
-    // Налаштування торгівлі каталогом із бази (settings.strat): { id: { p, live, syms? } }; невідоме відкидається, live — лише строго true
+    // Налаштування торгівлі каталогом із бази (settings.strat): { id: { p, live, own?, syms?, exits?, scan? } }; невідоме відкидається, live — лише строго true
     function normLive(raw) {
         const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}, out = {};
         for (const id of SAVE_IDS) {
             const x = o[id];
             if (!x || typeof x !== 'object') continue;
             const syms = normSyms(x.syms);
-            out[id] = { p: normProfile(x.p), live: x.live === true, ...(syms ? { syms } : {}) };
+            const exits = id !== DCA_ID ? normExits(x.exits) : null;
+            const scan = x.scan ? scanCore().normScan(x.scan, { market: id !== DCA_ID }) : null;   // «Де шукати» (scan-core.js)
+            const own = normOwn(id, x.p, x.own);
+            out[id] = { p: normProfile(x.p), live: x.live === true, ...(own ? { own } : {}), ...(syms ? { syms } : {}), ...(exits ? { exits } : {}), ...(scan ? { scan } : {}) };
         }
         return out;
     }
-    const liveList = raw => Object.entries(normLive(raw)).filter(([, x]) => x.live).map(([id, x]) => ({ id, p: x.p, syms: x.syms || null }));
+    const liveList = raw => Object.entries(normLive(raw)).filter(([, x]) => x.live)
+        .map(([id, x]) => ({ id, p: x.p, ...(x.own ? { own: x.own } : {}), syms: x.syms || null, ...(x.exits ? { exits: x.exits } : {}), ...(x.scan ? { scan: x.scan } : {}) }));
 
-    // Параметри ведення угоди для BosCore.tradeStep: усе, чого профіль не вмикає, вимкнено
-    function mgOpt(pr) {
+    // ---------- Свої виходи (settings.strat[id].exits): замість виходів профілю, для всіх стратегій, крім DCA ----------
+    // Відстані від ціни входу: { v, u }, u — 'pct' (% ціни), 'natr' (× NATR), 'tick' (кроків ціни біржі), для тейка ще 'rr' (у стопах).
+    // sl: null — стоп за структурою стратегії (рівень, лінія, заявка); tr: null — без трейлінгу; be: 0 — без беззбитку, N — після N-го тейка;
+    // grid — тейків сіткою до тейка, gridPct — яку частку позиції вони закривають (решту — стоп, трейлінг або таймер); tmr: 0 — без таймера.
+    const EXIT_BOUNDS = { pct: [0.05, 20], natr: [0.1, 50], tick: [1, 10000], rr: [0.2, 20] };
+    const EXITS_DEFAULT = Object.freeze({ on: true, sl: null, tp: Object.freeze({ v: 2, u: 'rr' }), grid: 1, gridPct: 100, be: 0, beOff: 0.05,
+        tr: null, trFrom: Object.freeze({ v: 2, u: 'natr' }), tmr: 0 });
+    const fin = v => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(+v) ? +v : null);
+    const clampN = (v, lo, hi, d) => { const n = fin(v); return n === null ? d : Math.min(hi, Math.max(lo, n)); };
+    function normDist(raw, units) {
+        if (!raw || typeof raw !== 'object' || !units.includes(raw.u) || fin(raw.v) === null) return null;
+        const [lo, hi] = EXIT_BOUNDS[raw.u];
+        return { v: Math.min(hi, Math.max(lo, fin(raw.v))), u: raw.u };
+    }
+    function normExits(raw) {
+        if (!raw || typeof raw !== 'object' || raw.on !== true) return null;
+        const D = EXITS_DEFAULT, grid = Math.round(clampN(raw.grid, 1, 10, D.grid));
+        const sl = normDist(raw.sl, ['pct', 'natr', 'tick']);
+        if (sl && sl.u === 'pct') sl.v = Math.min(STOP_CAP, sl.v);                       // стоп не далі STOP_CAP % (як і для профілів)
+        return { on: true, sl, tp: normDist(raw.tp, ['pct', 'natr', 'tick', 'rr']) || { ...D.tp },
+            grid, gridPct: Math.round(clampN(raw.gridPct, 10, 100, D.gridPct)), be: Math.min(grid, Math.round(clampN(raw.be, 0, 10, D.be))),
+            beOff: clampN(raw.beOff, 0, 5, D.beOff), tr: normDist(raw.tr, ['pct', 'natr', 'tick']),
+            trFrom: normDist(raw.trFrom, ['pct', 'natr', 'tick']) || { ...D.trFrom }, tmr: Math.round(clampN(raw.tmr, 0, 10080, D.tmr)) };
+    }
+    // Відстань у ціні; NaN — не порахувати (тіки без кроку ціни)
+    function distPx(d, entry, u, tick, stopDist) {
+        if (d.u === 'pct') return entry * d.v / 100;
+        if (d.u === 'natr') return d.v * u;
+        if (d.u === 'tick') return tick > 0 ? d.v * tick : NaN;
+        return d.v * stopDist;
+    }
+    // Крок ціни за свічками (на історії біржа його не дає): найбільший спільний дільник цін у межах десяткових знаків
+    function tickOf(c) {
+        const vals = [];
+        for (let i = 0; i < c.t.length && vals.length < 4000; i++) vals.push(c.o[i], c.h[i], c.l[i], c.c[i]);
+        let k = 0;
+        for (const v of vals) while (k < 8 && Math.abs(v * 10 ** k - Math.round(v * 10 ** k)) > 1e-6 * Math.max(1, Math.abs(v) * 10 ** k) * 1e-3) k++;
+        const gcd = (a, b) => { while (b) [a, b] = [b, a % b]; return a; };
+        let g = 0;
+        for (const v of vals) { g = gcd(g, Math.round(v * 10 ** k)); if (g === 1) break; }
+        return g > 0 ? g / 10 ** k : 0;
+    }
+
+    // Параметри ведення угоди для BosCore.tradeStep: усе, чого профіль не вмикає, вимкнено.
+    // exits (normExits) + план угоди p (+ крок ціни tick) — свої виходи замість профілю; відстані переводяться в NATR угоди (p.u).
+    function mgOpt(pr, exits, p, tick) {
+        if (exits && p) {
+            const dx = d => distPx(d, p.entry, p.u, tick, Math.abs(p.entry - p.stop)) / p.u;
+            const tr = exits.tr ? dx(exits.tr) : NaN, from = exits.tr ? dx(exits.trFrom) : NaN;
+            return Object.assign({}, core().DEFAULTS, FEES, {
+                grid: exits.grid, gridPct: exits.gridPct, gridLevels: false, shares: null,
+                beAfter: exits.be, beOff: exits.beOff, beMove: Infinity, stepStop: false,
+                trailNatr: tr > 0 ? tr : Infinity, trailFrom: tr > 0 && from >= 0 ? from : Infinity, trailAfterTp: false,
+                fakeNatr: Infinity, fakeMin: -1, obMin: Infinity, boxMin: Infinity,
+                timerMin: exits.tmr || Infinity, optimistic: false,
+            });
+        }
         return Object.assign({}, core().DEFAULTS, FEES, {
             grid: pr.grid || 1, gridPct: pr.gridPct || 100, gridLevels: false, shares: null,
             beAfter: pr.be || 0, beOff: 0.05, beMove: Infinity, stepStop: false,
@@ -253,15 +350,18 @@
     };
 
     // Сигнал + ціна входу → план угоди у формі BosCore (або null: стоп чи тейк уже позаду)
-    function plan(i, sg, entry, natr, pr) {
+    // exits (normExits) — свої стоп, тейк і сітка замість профілю; tick — крок ціни (для відстаней у тіках)
+    function plan(i, sg, entry, natr, pr, exits, tick) {
         if (!(entry > 0)) return null;
-        const d = sg.dir;
+        const d = sg.dir, u = natr / 100 * entry;
         let stop = sg.stopPct ? entry * (1 - d * sg.stopPct / 100) : sg.stop;
-        if ((entry - stop) * d <= 0) return null;
+        if (exits && exits.sl) stop = entry - d * distPx(exits.sl, entry, u, tick, 0);
+        if (!((entry - stop) * d > 0)) return null;
         if (Math.abs(entry - stop) > STOP_CAP / 100 * entry) stop = entry - d * STOP_CAP / 100 * entry;
-        const target = sg.tgt !== undefined ? sg.tgt : entry + d * sg.rr * Math.abs(entry - stop);
-        if ((target - entry) * d <= 0) return null;
-        const n = pr.grid || 1, takes = [];
+        const target = exits ? entry + d * distPx(exits.tp, entry, u, tick, Math.abs(entry - stop))
+            : sg.tgt !== undefined ? sg.tgt : entry + d * sg.rr * Math.abs(entry - stop);
+        if (!((target - entry) * d > 0)) return null;
+        const n = exits ? exits.grid : pr.grid || 1, takes = [];
         for (let q = 1; q <= n; q++) takes.push(entry + (target - entry) * q / n);
         return { i, dir: d, entry, stop, target, takes, level: sg.level !== undefined ? sg.level : entry, cas: [], natr, u: natr / 100 * entry };
     }
@@ -277,23 +377,56 @@
             if (i > 0 && st.natr[i] >= pr.minNatr) out[i] = S.sig(c, i, st, pr);
             if (S.upd) S.upd(c, i, st, pr);
         }
-        return { out, natr: st.natr };
+        return { out, natr: st.natr, st };
+    }
+
+    // Чого стратегія чекає після останньої закритої свічки (розділ «Сторожить»): { k, ... } — код і числа, текст складає сторінка.
+    // level / line — найближчий рівень чи лінія: p — ціна, d — відстань у %, dir — куди був би вхід (0 — в обидва боки)
+    const near = (x, list) => list.map(q => ({ ...q, d: +(Math.abs(q.p / x - 1) * 100).toFixed(2) })).sort((a, b) => a.d - b.d)[0] || null;
+    function watchOf(id, c, st, pr) {
+        const k = c.t.length - 1, x = c.c[k], natr = st.natr[k], r1 = v => +v.toFixed(1);
+        if (!(natr >= pr.minNatr)) return { k: 'calm', now: +(natr || 0).toFixed(2), need: pr.minNatr };
+        if (st.levels) {
+            const L = near(x, st.levels.list.filter(q => q.touches >= pr.touch).map(q => ({ p: q.p, dir: (q.p > x ? 1 : -1) * (id === 'lvlBreak' ? 1 : -1) })));
+            return L ? { k: 'level', ...L } : { k: 'nolevel' };
+        }
+        if (st.ph) {
+            const L = near(x, [1, -1].map(up => ({ up, ln: lineAt(c, k + 1, st, pr, up) })).filter(q => q.ln).map(q => ({ p: q.ln.at(k + 1), dir: id === 'trBreak' ? q.up : -q.up })));
+            return L ? { k: 'line', ...L } : { k: 'noline' };
+        }
+        if (id === 'impCont') {
+            if (k < DAY) return { k: 'short' };
+            let lo = Infinity, hi = -Infinity;
+            for (let j = k - DAY + 1; j <= k; j++) { lo = Math.min(lo, c.l[j]); hi = Math.max(hi, c.h[j]); }
+            const now = Math.max((x / lo - 1) * 100, (1 - x / hi) * 100);
+            if (now < pr.rise) return { k: 'rise', now: r1(now), need: pr.rise };
+        }
+        const s = Math.max(0, k - pr.win + 1);
+        return { k: 'move', now: r1(Math.abs(x - c.o[s]) / (natr / 100 * x)), need: pr.mv, win: pr.win };
+    }
+    // Сигнал на останній закритій свічці (sig або null) разом із тим, чого стратегія чекає далі
+    function liveState(id, c, prof) {
+        if (!canRun(id) || !SIG[id] || c.t.length < 3) return null;
+        const { out, natr, st } = scan(id, c, prof), k = c.t.length - 1;
+        return { sig: out[k], natr: natr[k], watch: watchOf(id, c, st, profile(id, prof)) };
     }
 
     // Угоди стратегії на історії однієї монети. c — { t, o, h, l, c, v } (t — хвилини), from/to — межі входів (хв).
     // Одна угода за раз; сигнал на свічці i → вхід за відкриттям i+1; після угоди — пауза pause хв.
-    function run(id, c, prof, from = -Infinity, to = Infinity) {
+    // exits — свої виходи (normExits); крок ціни для тіків оцінюється за свічками (tickOf)
+    function run(id, c, prof, from = -Infinity, to = Infinity, exits = null) {
         if (!canRun(id)) return [];
         const pr = profile(id, prof);
         if (id === 'dca') return runDca(c, pr, from, to);
-        const B = core(), opt = mgOpt(pr), n = c.t.length, trades = [], { out: sigs, natr } = scan(id, c, prof);
+        const tick = exits ? tickOf(c) : 0;
+        const B = core(), n = c.t.length, trades = [], { out: sigs, natr } = scan(id, c, prof);
         const inRange = i => c.t[i] >= from && c.t[i] < to;
-        let ts = null, pauseUntil = -Infinity;
+        let ts = null, pauseUntil = -Infinity, opt = mgOpt(pr);
         for (let i = 1; i < n; i++) {
             const sg = sigs[i - 1];
             if (!ts && sg && inRange(i - 1) && inRange(i) && c.t[i - 1] >= pauseUntil) {
-                const p = plan(i, sg, c.o[i], natr[i - 1], pr);
-                if (p) ts = B.openTrade(p, opt);
+                const p = plan(i, sg, c.o[i], natr[i - 1], pr, exits, tick);
+                if (p) { opt = mgOpt(pr, exits, p, tick); ts = B.openTrade(p, opt); }
             }
             if (ts && B.tradeStep(ts, c, i, opt)) finish();
         }
@@ -311,9 +444,8 @@
     // Наживо: сигнал на останній закритій свічці c (n−1); вхід — ринком зараз. Пауза й одна угода на монету — на боці сервера.
     // Повертає { sig, natr } або null. Для DCA і стратегій стакану — null (у DCA вхід без сигналу, коли угоди немає).
     function liveSignal(id, c, prof) {
-        if (!canRun(id) || !SIG[id] || c.t.length < 3) return null;
-        const { out, natr } = scan(id, c, prof), k = c.t.length - 1;
-        return out[k] ? { sig: out[k], natr: natr[k] } : null;
+        const L = liveState(id, c, prof);
+        return L && L.sig ? { sig: L.sig, natr: L.natr } : null;
     }
 
     // ---------- DCA: перший ордер ринком, страхувальні — лімітами нижче (для Short — вище), тейк від середньої ціни ----------
@@ -395,7 +527,7 @@
     // Підсумки перевірки: як у «Зламі структури» (сума на угоду stake, депозит deposit)
     const summary = (trades, stake = 100, deposit = 1000) => core().stats(trades, stake, deposit);
 
-    const api = { LIST, LIVE_IDS, BOOK_IDS, DCA_ID, DCA_MAX_USD, SAVE_IDS, STRAT_SYMS_MAX, normSyms, symsFor, dcaSize, PROFILES, PROFS, STOP_CAP, normLive, liveList, mgOpt, normProfile, profile, canRun, run, scan, liveSignal, plan, summary, columns, dcaLadder, signals: SIG };
+    const api = { LIST, LIVE_IDS, BOOK_IDS, DCA_ID, DCA_MAX_USD, SAVE_IDS, STRAT_SYMS_MAX, normSyms, symsFor, dcaSize, PROFILES, PROFS, STOP_CAP, normLive, liveList, mgOpt, normExits, EXITS_DEFAULT, tickOf, normProfile, profile, PARAMS, paramOf, normOwn, canRun, run, scan, liveSignal, liveState, plan, summary, columns, dcaLadder, signals: SIG };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.StratCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -39,8 +39,11 @@ async function goTab(page, id) {
     await page.click(`#moreSheet [data-tab="${id}"]`);
 }
 
+const SHARD = process.env.SHARD ? process.env.SHARD.split('/').map(Number) : null;
+let seen = 0;
 async function run(name, fn, browser) {
     if (process.env.ONLY && !name.includes(process.env.ONLY)) return;   // ONLY=trade node tests/smoke.js — лише потрібні тести
+    if (SHARD && seen++ % SHARD[1] !== SHARD[0] - 1) return;            // SHARD=1/4 — кожен четвертий тест (частини можна запускати паралельно)
     const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
@@ -896,8 +899,9 @@ async function run(name, fn, browser) {
     const acceptDialogs = (page, store) => page.on('dialog', d => { store.push(d.message()); d.accept(); });
 
     // --- вкладка «Бот»: серверний бот Scope; запити до Supabase підроблено, біржі не викликаються ---
-    async function botRoutes(page, { row = null, trades = [], events = [] } = {}) {
+    async function botRoutes(page, { row = null, trades = [], events = [], setups = [] } = {}) {
         const saved = [];
+        await page.route(`**/${SB_HOST}/rest/v1/bot_setups**`, r => r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(setups) }));
         await page.route(`**/${SB_HOST}/rest/v1/bot_events**`, r => r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(events) }));
         await page.route(`**/${SB_HOST}/rest/v1/rpc/bot_resume`, r => {
             if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 200, headers: CORS });
@@ -939,6 +943,59 @@ async function run(name, fn, browser) {
         assert.match(await page.textContent('#boGate'), /Увійдіть в акаунт Scope/);
         await page.click('#boGo');
         assert.equal(await page.$eval('#view-trade', e => e.classList.contains('hidden')), false);
+    }, browser);
+
+    await run('bot tab: without a session the «Злам структури» constructor is visible, the button scrolls to it, saving explains sign-in and sends nothing', async page => {
+        await tradeSetup(page, { session: null });
+        const saved = await botRoutes(page);
+        const dialogs = [];
+        page.on('dialog', d => { dialogs.push(d.message()); d.accept(); });
+        await page.setViewportSize({ width: 360, height: 800 });
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForTimeout(300);
+        assert.equal(await page.isVisible('#boMain'), false);
+        // конструктор не схований разом із налаштуваннями бота
+        assert.equal(await page.isVisible('#bcForm'), true);
+        assert.equal(await page.locator('#bcForm .bc-sec').count(), 5);
+        await page.click('#stGrid [data-fam="bos"] [data-bos]');
+        await page.waitForFunction(() => { const r = document.getElementById('bcTitle').getBoundingClientRect(); return r.height > 0 && r.top >= -2 && r.top < innerHeight / 2; }, null, { timeout: 3000 });
+        // «Торгувати на Bybit Demo» у каталозі: зрозуміла підказка замість «permission denied», запиту немає
+        await page.click('#stGrid [data-id="impFade"] [data-live]');        // не check(): без збереження позначка вертається, і check() чекав би вічно
+        await page.waitForFunction(() => /спершу увійдіть в акаунт Scope/.test(document.querySelector('#stGrid [data-id="impFade"] p.st-note[role="status"]')?.textContent || ''));
+        assert.equal(await page.isChecked('#stGrid [data-id="impFade"] [data-live]'), false);
+        // збереження конструктора — та сама підказка
+        await page.click('#bcSave');
+        await page.waitForFunction(() => /Не збережено: спершу увійдіть в акаунт Scope/.test(document.getElementById('bcMsg').textContent));
+        assert.equal(saved.length, 0);
+    }, browser);
+
+    await run('bot tab: signed in without 2FA — saving a strategy asks for 2FA and sends nothing', async page => {
+        await tradeSetup(page, { session: fakeSession('aal1', VERIFIED) });
+        const saved = await botRoutes(page);
+        page.on('dialog', d => d.accept());
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForTimeout(300);
+        assert.match(await page.textContent('#boGate'), /Підтвердіть 2FA/);
+        await page.click('#stGrid [data-id="impFade"] [data-live]');        // не check(): без збереження позначка вертається, і check() чекав би вічно
+        await page.waitForFunction(() => /підтвердіть 2FA/.test(document.querySelector('#stGrid [data-id="impFade"] p.st-note[role="status"]')?.textContent || ''));
+        assert.equal(saved.length, 0);
+    }, browser);
+
+    await run('bot tab: server refuses bot_save as unauthenticated — plain sign-in hint instead of «permission denied»', async page => {
+        await tradeSetup(page);
+        await botRoutes(page, { row: { enabled: true, settings: { exchange: 'bybit', symbols: ['ETHUSDT'], deposit: 1000 }, last_run_at: null, last_note: null } });
+        await page.route(`**/${SB_HOST}/rest/v1/rpc/bot_save`, r => {
+            if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 200, headers: CORS });
+            return r.fulfill({ status: 401, contentType: 'application/json', headers: CORS, body: JSON.stringify({ code: '42501', details: null, hint: null, message: 'permission denied for function bot_save' }) });
+        });
+        page.on('dialog', d => d.accept());
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForFunction(() => !document.getElementById('boMain').hidden && document.querySelector('#stGrid [data-id="impFade"] [data-live]'));
+        await page.click('#stGrid [data-id="impFade"] [data-live]');        // не check(): без збереження позначка вертається, і check() чекав би вічно
+        await page.waitForFunction(() => /Не збережено/.test(document.querySelector('#stGrid [data-id="impFade"] p.st-note[role="status"]')?.textContent || ''));
+        const note = await page.textContent('#stGrid [data-id="impFade"] p.st-note[role="status"]');
+        assert.match(note, /спершу увійдіть в акаунт Scope/);
+        assert.doesNotMatch(note, /permission denied/);
     }, browser);
 
     await run('bot tab: strategy catalogue — 10 cards with profiles, history check on Bybit candles for all three profiles', async page => {
@@ -992,14 +1049,15 @@ async function run(name, fn, browser) {
         const calls = await tradeSetup(page);
         const saved = await botRoutes(page, {
             row: { enabled: false, settings: { exchange: 'bybit', symbols: ['ETHUSDT'], deposit: 2000, riskPct: 1 }, last_run_at: null, last_note: null },
-            trades: [{ symbol: 'ETHUSDT', side: 'long', status: 'closed', notional: 400, lev: 3, entry: 100, sl: 99, tp: 102, exit: 102, pnl: 8, reason: 'tp', created_at: '2026-12-16T10:00:00Z' }]
+            trades: [{ symbol: 'ETHUSDT', side: 'long', status: 'closed', notional: 400, lev: 3, entry: 100, sl: 99, tp: 102, exit: 102, pnl: 8, reason: 'tp', created_at: '2026-12-16T10:00:00Z', closed_at: '2026-12-16T11:00:00Z' }]
         });
         await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
         await page.waitForFunction(() => !document.getElementById('boMain').hidden);
         assert.equal(await page.inputValue('#boSyms'), 'ETH');
         assert.equal(await page.inputValue('#bo_deposit'), '2000');
         assert.match(await page.textContent('#boRisk'), /20\.00 USDT/);
-        assert.match(await page.textContent('#boTrades'), /тейк/);
+        await page.click('#brDays [data-days="0"]');
+        assert.match(await page.textContent('#brList'), /виконано тейк/);
         assert.equal(await page.textContent('#boState'), 'Вимкнено');
         // відмова в підтвердженні: нічого не збережено
         page.once('dialog', d => d.dismiss());
@@ -1015,6 +1073,29 @@ async function run(name, fn, browser) {
         assert.deepEqual(saved[0].p_settings.symbols, ['ETHUSDT', 'SOLUSDT']);
         assert.equal(await page.textContent('#boState'), 'Увімкнено');
         assert.equal(calls.exchange.length, 0);                                           // бот із браузера на біржу нічого не надсилає
+    }, browser);
+
+    await run('bot tab: guards (0 = off) are shown from saved settings and saved with bot_save; no horizontal scroll at 360 px', async page => {
+        await page.setViewportSize({ width: 360, height: 780 });
+        await tradeSetup(page);
+        const saved = await botRoutes(page, {
+            row: { enabled: false, settings: { exchange: 'bybit', symbols: ['ETHUSDT'], deposit: 1000, coinDayMax: 2, btcMovePct: 1.5 }, last_run_at: null, last_note: null }
+        });
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForFunction(() => !document.getElementById('boMain').hidden);
+        assert.equal(await page.isVisible('#bo_coinDayMax'), false, 'запобіжники згорнуті');
+        await page.click('.bo-guards > summary');
+        assert.equal(await page.inputValue('#bo_coinDayMax'), '2');
+        assert.equal(await page.inputValue('#bo_btcMovePct'), '1.5');
+        assert.equal(await page.inputValue('#bo_stopsN'), '0');
+        assert.equal(await page.inputValue('#bo_stopsWinMin'), '60');
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+        await page.fill('#bo_stopsN', '3'); await page.fill('#bo_marginCap', '300');
+        await page.click('#boSave');
+        await page.waitForFunction(() => /збережено/i.test(document.getElementById('boMsg').textContent));
+        assert.equal(saved.length, 1);
+        const p = saved[0].p_settings;
+        assert.equal(p.stopsN, 3); assert.equal(p.marginCap, 300); assert.equal(p.coinDayMax, 2); assert.equal(p.btcMovePct, 1.5);
     }, browser);
 
     await run('bot tab: drawdown pause is shown with «Відновити» (bot_resume once), events log lists entries', async page => {
@@ -1148,6 +1229,229 @@ async function run(name, fn, browser) {
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
     }, browser);
 
+    await run('bot tab: own exits per strategy — collapsed form, units %/NATR/ticks, kept in browser until live, saved with the strategy', async page => {
+        await tradeSetup(page);
+        const ex = { on: true, sl: { v: 1, u: 'pct' }, tp: { v: 3, u: 'rr' }, grid: 2, gridPct: 60, be: 1, beOff: 0.05, tr: null, trFrom: { v: 2, u: 'natr' }, tmr: 0 };
+        const saved = await botRoutes(page, {
+            row: { enabled: true, settings: { exchange: 'bybit', symbols: ['ETHUSDT'], deposit: 1000, strat: { trBreak: { p: 'mid', live: true, exits: ex } } }, last_run_at: null, last_note: null },
+        });
+        page.on('dialog', d => d.accept());
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForFunction(() => !document.getElementById('boMain').hidden && /Свої виходи: стоп 1 %/.test(document.querySelector('#stGrid [data-id="trBreak"] .st-facts')?.textContent || ''));
+        assert.match(await page.textContent('#stGrid [data-id="trBreak"] .st-facts'), /тейк 3 стопа сіткою з 2 \(60 % позиції\), беззбиток після 1-го тейка/);
+        assert.equal(await page.locator('#stGrid [data-id="dca"] .st-exits').count(), 0, 'у DCA свої тейк і стоп');
+        assert.equal(await page.locator('#stGrid [data-id="denBounce"] .st-exits').count(), 1);
+        assert.equal(await page.isVisible('#stGrid [data-id="lvlBreak"] [data-x="tpV"]'), false, 'згорнуто');
+        // стратегія не торгує: виходи лише в браузері, перевірка на історії вже бере їх
+        await page.click('#stGrid [data-id="lvlBreak"] .st-exits summary');
+        assert.equal(await page.inputValue('#stGrid [data-id="lvlBreak"] [data-x="tpV"]'), '2', 'заповнено з профілю');
+        await page.check('#stGrid [data-id="lvlBreak"] [data-x="on"]');
+        assert.equal(await page.isVisible('#stGrid [data-id="lvlBreak"] [data-x="slV"]'), false, 'стоп за структурою — без відстані');
+        await page.selectOption('#stGrid [data-id="lvlBreak"] [data-x="slU"]', 'tick');
+        assert.equal(await page.isVisible('#stGrid [data-id="lvlBreak"] [data-x="slV"]'), true);
+        await page.fill('#stGrid [data-id="lvlBreak"] [data-x="slV"]', '30');
+        await page.selectOption('#stGrid [data-id="lvlBreak"] [data-x="trU"]', 'natr');
+        await page.fill('#stGrid [data-id="lvlBreak"] [data-x="trV"]', '1.5');
+        await page.click('#stGrid [data-id="lvlBreak"] [data-xsave]');
+        await page.waitForFunction(() => /Виходи збережено в цьому браузері/.test(document.querySelector('#stGrid [data-id="lvlBreak"]').textContent));
+        assert.match(await page.textContent('#stGrid [data-id="lvlBreak"] .st-facts'), /Свої виходи: стоп 30 тіків.*трейлінг 1,5 NATR/);
+        assert.equal(saved.length, 0);
+        assert.equal(await page.isVisible('#stGrid [data-id="lvlBreak"] [data-x="tpV"]'), true, 'форма лишилась відкритою');
+        // збережено в браузері; без перезавантаження: Chromium записує localStorage на диск із запізненням, і перезавантаження одразу
+        // після запису інколи читає старе сховище (як і в «Скинути профіль», profile.js) — це особливість тесту, не форми
+        const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('stExits')).lvlBreak);
+        assert.equal(kept.on, true); assert.equal(kept.slU, 'tick'); assert.equal(kept.slV, 30);
+        // увімкнення торгівлі — разом зі своїми виходами
+        await page.check('#stGrid [data-id="lvlBreak"] [data-live]');
+        await page.waitForFunction(() => /Бот торгує цією стратегією/.test(document.querySelector('#stGrid [data-id="lvlBreak"]').textContent));
+        assert.deepEqual(saved.at(-1).p_settings.strat.lvlBreak.exits.sl, { v: 30, u: 'tick' });
+        assert.deepEqual(saved.at(-1).p_settings.strat.lvlBreak.exits.tr, { v: 1.5, u: 'natr' });
+        // стратегія торгує: зміна виходів — одразу на сервер; вимкнули свої виходи — ключа exits немає (профіль)
+        await page.click('#stGrid [data-id="trBreak"] .st-exits summary');
+        assert.equal(await page.inputValue('#stGrid [data-id="trBreak"] [data-x="slV"]'), '1');
+        await page.fill('#stGrid [data-id="trBreak"] [data-x="slV"]', '2');
+        await page.click('#stGrid [data-id="trBreak"] [data-xsave]');
+        await page.waitForFunction(() => /Виходи збережено: бот веде з ними нові угоди/.test(document.querySelector('#stGrid [data-id="trBreak"]').textContent));
+        assert.deepEqual(saved.at(-1).p_settings.strat.trBreak.exits.sl, { v: 2, u: 'pct' });
+        await page.uncheck('#stGrid [data-id="trBreak"] [data-x="on"]');
+        await page.click('#stGrid [data-id="trBreak"] [data-xsave]');
+        await page.waitForFunction(() => /Виходи — як у профілі/.test(document.querySelector('#stGrid [data-id="trBreak"]').textContent));
+        assert.equal(saved.at(-1).p_settings.strat.trBreak.exits, undefined);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    }, browser);
+
+    await run('bot tab: where to search — whole market, filters with units, exclusions and schedule, saved with the strategy', async page => {
+        await tradeSetup(page);
+        const saved = await botRoutes(page, {
+            row: { enabled: true, settings: { exchange: 'bybit', symbols: ['ETHUSDT'], deposit: 1000, strat: { trBreak: { p: 'mid', live: true, scan: { on: true, flt: [{ m: 'natr', from: 0.8, to: null }] } }, lvlBounce: { p: 'mid', live: false, scan: { on: true, days: 'we' } } } }, last_run_at: null, last_note: null },
+        });
+        const dialogs = [];
+        page.on('dialog', d => { dialogs.push(d.message()); d.accept(); });
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        const lvl = '#stGrid [data-id="lvlBreak"] ', tr = '#stGrid [data-id="trBreak"] ';
+        await page.waitForFunction(() => /Де шукає: свої монети; волатильність \(NATR\) від 0,8 %/.test(document.querySelector('#stGrid [data-id="trBreak"] .st-facts')?.textContent || ''));
+        assert.equal(await page.isVisible(lvl + '[data-w="mode"]'), false, 'згорнуто');
+        assert.match(await page.textContent('#stGrid [data-id="lvlBounce"] .st-facts'), /Де шукає: свої монети; вихідні/, 'вимкнена стратегія: фільтри із сервера на новому пристрої');
+        await page.click(lvl + '.st-scan summary');
+        await page.check(lvl + '[data-w="on"]');
+        await page.selectOption(lvl + '[data-w="mode"]', 'market');
+        assert.equal(await page.isChecked(lvl + '[data-w="on"]'), true, 'перемальовування не губить введене');
+        assert.equal(await page.inputValue(lvl + '[data-f="from"]'), '10', 'обсяг — у млн $');
+        await page.click(lvl + '[data-fadd]');
+        await page.locator(lvl + '[data-f="m"]').nth(1).selectOption('chg24');
+        await page.locator(lvl + '[data-f="from"]').nth(1).fill('5');
+        await page.locator(lvl + '[data-f="to"]').nth(1).fill('-2,5');
+        await page.click(lvl + '[data-wsave]');
+        assert.match(await page.textContent(lvl + '[data-werr]'), /Фільтр 2 .*«від» більше за «до»/);
+        assert.equal(saved.length, 0);
+        await page.locator(lvl + '[data-f="from"]').nth(1).fill('-10');
+        await page.fill(lvl + '[data-w="bl"]', 'pepe, doge');
+        await page.selectOption(lvl + '[data-w="days"]', 'wd');
+        await page.check(lvl + '[data-ses="sEu"]');
+        await page.click(lvl + '[data-wsave]');
+        await page.waitForFunction(() => /Пошук збережено в цьому браузері/.test(document.querySelector('#stGrid [data-id="lvlBreak"]').textContent));
+        assert.equal(saved.length, 0, 'стратегія не торгує — на сервер нічого');
+        assert.match(await page.textContent(lvl + '.st-facts'), /весь ринок Bybit; обсяг за 24 год від 10 млн \$; зміна ціни за 24 год від −10 до −2,5 %; без PEPE, DOGE; будні; Європа 07–16 UTC/);
+        assert.equal(await page.locator(lvl + '.st-coins').count(), 0, 'на всьому ринку свій список не потрібен');
+        await page.check(lvl + '[data-live]');
+        await page.waitForFunction(() => /Бот торгує цією стратегією/.test(document.querySelector('#stGrid [data-id="lvlBreak"]').textContent));
+        assert.match(dialogs[0], /з усього ринку Bybit \(до 15 за запуск/);
+        assert.deepEqual(saved.at(-1).p_settings.strat.lvlBreak.scan, { on: true, mode: 'market', flt: [{ m: 'vol24', from: 1e7, to: null }, { m: 'chg24', from: -10, to: -2.5 }],
+            bl: ['PEPEUSDT', 'DOGEUSDT'], days: 'wd', ses: ['sEu'] });
+        assert.deepEqual(saved.at(-1).p_settings.strat.trBreak.scan.flt, [{ m: 'natr', from: 0.8, to: null }], 'інша стратегія не загубила свого');
+        // стратегія торгує: вимкнули — одразу на сервер, ключа scan немає
+        await page.click(tr + '.st-scan summary');
+        await page.uncheck(tr + '[data-w="on"]');
+        await page.click(tr + '[data-wsave]');
+        await page.waitForFunction(() => /Свої фільтри вимкнено\. Збережено/.test(document.querySelector('#stGrid [data-id="trBreak"]').textContent));
+        assert.equal(saved.at(-1).p_settings.strat.trBreak.scan, undefined);
+        // усереднення: фільтри є, всього ринку немає
+        await page.click('#stGrid [data-id="dca"] .st-scan summary');
+        assert.equal(await page.locator('#stGrid [data-id="dca"] [data-w="mode"]').count(), 0);
+        assert.equal(await page.isVisible('#stGrid [data-id="dca"] [data-fadd]'), true);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'без горизонтального прокручування');
+        if (process.env.SHOT) await page.locator(lvl.trim()).screenshot({ path: process.env.SHOT });
+    }, browser);
+
+    await run('bot tab: constructor — any strategy, own numbers over a ready profile, limits, history check, saved with the strategy, 360 px', async page => {
+        await tradeSetup(page);
+        const now = Math.floor(Date.now() / 60000) * 60000;
+        await page.route('**/api.bybit.com/**', route => {
+            const u = new URL(route.request().url());
+            const end = +(u.searchParams.get('end') || now), n = +u.searchParams.get('limit') || 1;
+            const list = Array.from({ length: n }, (_, i) => { const t = end - (end % 60000) - i * 60000, k = t / 60000, c = 100 + 3 * Math.sin(k / 40);
+                return [String(t), String(c), String(c + 0.3), String(c - 0.3), String(c), '10', '1000']; });
+            return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ retCode: 0, retMsg: 'OK', result: { list } }) });
+        });
+        const saved = await botRoutes(page, {
+            row: { enabled: true, settings: { exchange: 'bybit', symbols: ['ETHUSDT'], deposit: 1000, strat: { impFade: { p: 'calm', live: true, own: { ret: 0.4 } } } }, last_run_at: null, last_note: null },
+        });
+        const dialogs = [];
+        page.on('dialog', d => { dialogs.push(d.message()); d.accept(); });
+        const open = async () => { await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot'))); await page.waitForFunction(() => !document.getElementById('boMain').hidden && document.querySelector('#stGrid [data-id="impFade"] [data-live]:checked')); };
+        await open();
+        const card = '#stGrid [data-id="lvlBreak"]';
+        // вибір стратегії: «Злам структури» й усі 9 стратегій каталогу; спершу видно форму «Зламу структури»
+        assert.equal(await page.locator('#ocPick option').count(), 10);
+        assert.equal(await page.isVisible('#bcForm'), true); assert.equal(await page.isVisible('#ocForm'), false);
+        for (const id of ['denBounce', 'denBreak', 'lvlBounce', 'trBounce', 'trBreak', 'impCont', 'dca']) {
+            await page.selectOption('#ocPick', id);
+            assert.ok(await page.locator('#ocForm .oc-row').count() >= 5, id);
+            assert.equal(await page.locator('#ocTest').count(), id.startsWith('den') ? 0 : 1, id);
+        }
+        // збережене на сервері: «Затухання» торгує зі своїм числом
+        assert.equal(await page.getAttribute('#stGrid [data-id="impFade"] [data-prof="own"]', 'aria-checked'), 'true');
+        await page.click('#stGrid [data-id="impFade"] [data-own]');
+        assert.equal(await page.inputValue('#oc_ret'), '0.4');
+        // «Свій» без чисел відкриває конструктор цієї стратегії
+        await page.click(card + ' [data-prof="own"]');
+        assert.equal(await page.inputValue('#ocPick'), 'lvlBreak'); assert.equal(await page.isVisible('#bcForm'), false);
+        await page.fill('#oc_rr', '99'); await page.click('#ocSave');
+        assert.match(await page.textContent('#ocState'), /впишіть число від 0,3 до 10/);
+        await page.fill('#oc_rr', '3'); await page.fill('#oc_touch', '4');
+        assert.equal(await page.locator('#ocForm .oc-row.on').count(), 2);
+        await page.click('#ocForm [data-undo="touch"]');
+        assert.equal(await page.locator('#ocForm .oc-row.on').count(), 1);
+        await page.click('#ocForm [data-base="calm"]');
+        assert.equal(await page.inputValue('#oc_rr'), '3');
+        // історія: готові профілі й «Свій»
+        await page.click('#ocTest');
+        await page.waitForSelector('#ocRes .st-res', { timeout: 8000 });
+        assert.equal(await page.locator('#ocRes .st-col').count(), 4);
+        assert.match(await page.textContent('#ocRes .st-col.on'), /Свій/);
+        // стратегія не торгує — лише в браузері
+        await page.click('#ocSave');
+        await page.waitForFunction(() => /збережено в цьому браузері/.test(document.getElementById('ocMsg').textContent));
+        assert.equal(saved.length, 0);
+        if (process.env.SHOTS) for (const [w, th] of [[360, 'light'], [1024, 'dark']]) {
+            await page.setViewportSize({ width: w, height: 900 }); await page.evaluate(t => { document.documentElement.dataset.theme = t; }, th); await page.waitForTimeout(500);
+            await page.locator('section.bc').screenshot({ path: `${process.env.SHOTS}/own-${w}-${th}.png` }); await page.locator(card).screenshot({ path: `${process.env.SHOTS}/own-card-${w}-${th}.png` });
+        }
+        assert.equal(await page.getAttribute(card + ' [data-prof="own"]', 'aria-checked'), 'true');
+        assert.match(await page.textContent(card + ' .st-facts'), /3/);
+        // file:// інколи віддає новій сторінці порожнє localStorage (через http такого немає) — підставляємо щойно збережене
+        const kept = await page.evaluate(() => ({ stOwn: localStorage.stOwn, stProf: localStorage.stProf }));
+        assert.deepEqual(JSON.parse(kept.stOwn).lvlBreak, { on: true, p: 'calm', v: { rr: 3 } });
+        await page.addInitScript(k => { for (const [q, v] of Object.entries(k)) if (!localStorage.getItem(q)) localStorage.setItem(q, v); }, kept);
+        await page.reload(); await open();
+        assert.equal(await page.getAttribute(card + ' [data-prof="own"]', 'aria-checked'), 'true');
+        // увімкнення торгівлі: у підтвердженні «Свій», на сервер ідуть основа й лише змінені числа
+        await page.check(card + ' [data-live]');
+        await page.waitForFunction(() => /Бот торгує цією стратегією/.test(document.querySelector('#stGrid [data-id="lvlBreak"]').textContent));
+        assert.match(dialogs.at(-1), /«Пробій рівня» \(профіль «Свій»\)/);
+        assert.deepEqual(saved.at(-1).p_settings.strat, { impFade: { p: 'calm', live: true, own: { ret: 0.4 } }, lvlBreak: { p: 'calm', live: true, own: { rr: 3 } } });
+        // торгує — конструктор зберігає на сервер; готовий профіль на картці прибирає own
+        await page.click(card + ' [data-own]'); await page.fill('#oc_tmr', '60'); await page.click('#ocSave');
+        await page.waitForFunction(() => /бот бере його/.test(document.getElementById('ocMsg').textContent));
+        assert.deepEqual(saved.at(-1).p_settings.strat.lvlBreak, { p: 'calm', live: true, own: { rr: 3, tmr: 60 } });
+        await page.click(card + ' [data-prof="agro"]');
+        await page.waitForFunction(() => /Профіль збережено/.test(document.querySelector('#stGrid [data-id="lvlBreak"]').textContent));
+        assert.deepEqual(saved.at(-1).p_settings.strat.lvlBreak, { p: 'agro', live: true });
+        // відмова сервера: на картці лишається те, з чим бот торгує, введене в конструкторі не губиться
+        await page.click('#stGrid [data-id="impFade"] [data-own]'); await page.fill('#oc_ret', '0.7');
+        await page.evaluate(() => { window.botSaveStrat = async () => { throw new Error('немає звʼязку'); }; });
+        await page.click('#ocSave');
+        await page.waitForFunction(() => /Не збережено/.test(document.getElementById('ocMsg').textContent));
+        assert.equal(await page.inputValue('#oc_ret'), '0.7');
+        assert.match(await page.textContent('#stGrid [data-id="impFade"] .st-facts'), /40|0,4/);
+        await page.setViewportSize({ width: 360, height: 800 });
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+    }, browser);
+
+    await run('bot tab: what the bot does — watching, setups and missed signals in three tabs, keyboard, 360 px', async page => {
+        await tradeSetup(page);
+        const at = m => new Date(Date.now() - m * 60e3).toISOString();
+        const S = (id, o) => ({ id, strategy: 'lvlBounce', symbol: 'ETHUSDT', side: 'short', price: 3410, level: 3420, outcome: 'skipped', reason: 'slots', note: null, created_at: at(id * 7), ...o });
+        const setups = [S(1), S(2, { outcome: 'entered', reason: null }), S(3, { reason: 'price', note: 'ціна вже за стопом <b>або</b> тейком' }), ...Array.from({ length: 20 }, (_, i) => S(4 + i))];
+        await botRoutes(page, {
+            row: { enabled: true, settings: { exchange: 'bybit', symbols: ['ETHUSDT'], deposit: 1000 }, last_run_at: at(0), last_note: null,
+                watch: { at: at(0), why: { code: 'slots', text: 'Стратегії: відкрито 1 з 1 угод.' }, items: [
+                    { id: 'dca', sym: null, k: 'text', t: '«Усереднення» чекає вільного місця.' }, { id: 'trBreak', sym: 'ADAUSDT', k: 'noline' },
+                    { id: 'impFade', sym: 'BTCUSDT', k: 'move', now: 1.2, need: 4, win: 5, b: 'pause' }, { id: 'lvlBounce', sym: 'ETHUSDT', k: 'level', p: 3420, d: 0.4, dir: -1 }] } },
+            setups,
+        });
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForSelector('#bwBody .bw-row');
+        assert.match(await page.textContent('.bw-why'), /Нових входів зараз немає.*відкрито 1 з 1/);
+        assert.match(await page.locator('#bwBody .bw-row').first().textContent(), /ETH.*Відскок від рівня.*Рівень 3420: до нього 0,4 %, вхід у Short/s);
+        assert.equal(await page.locator('#bwBody .bw-row').count(), 4);
+        const shot = async n => { if (process.env.SHOTS) for (const [w, th] of [[360, 'light'], [1024, 'dark']]) {
+            await page.setViewportSize({ width: w, height: 900 }); await page.evaluate(t => { document.documentElement.dataset.theme = t; }, th); await page.waitForTimeout(400);
+            await page.locator('#bwRoot').screenshot({ path: `${process.env.SHOTS}/bw-${n}-${w}.png` });
+        } };
+        await shot('now');
+        await page.focus('#bwT_now'); await page.keyboard.press('ArrowRight');
+        assert.equal(await page.getAttribute('#bwT_all', 'aria-selected'), 'true');
+        assert.match(await page.textContent('#bwBody'), /23 сигнали за 7 днів, увійшов у 1/);
+        assert.equal(await page.locator('#bwBody .bw-row').count(), 15);
+        await page.click('#bwBody [data-more]'); assert.equal(await page.locator('#bwBody .bw-row').count(), 23);
+        await page.click('#bwT_miss');
+        assert.match(await page.textContent('#bwBody'), /Найчастіше: не було вільного місця.*Угод одночасно/s);
+        assert.equal(await page.locator('#bwBody .bw-bars li').count(), 2); assert.equal(await page.locator('#bwBody .bw-row b b, #bwBody small b').count(), 0);
+        await shot('miss');
+        for (const w of [320, 360, 768, 1440]) { await page.setViewportSize({ width: w, height: 800 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, String(w)); }
+    }, browser);
+
     await run('bot tab: strategy cards show their own Bybit Demo results for 30 days (count, wins, sum with sign, open coins)', async page => {
         await tradeSetup(page);
         const reqs = [];
@@ -1172,6 +1476,47 @@ async function run(name, fn, browser) {
         assert.match(await page.textContent('#stGrid [data-fam="bos"]:not([data-id]) .st-live-res'), /\+0,10 USDT/);
         assert.ok(reqs.some(u => /strategy=not\.is\.null/.test(u) && /created_at=gte\./.test(u)), 'окремий запит угод стратегій за 30 днів');
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    }, browser);
+
+    await run('bot tab: results — totals, calendar day opens its deals, split by coins and hours, entry and exit reasons, unknown results, 360 px', async page => {
+        await page.setViewportSize({ width: 360, height: 780 });
+        await tradeSetup(page);
+        const now = new Date(), day = (back, h) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - back, h).toISOString();
+        const t = (id, o) => ({ id, status: 'closed', side: 'long', notional: 100, lev: 3, entry: '0.3432', exit: null, pnl: null, reason: 'wall', strategy: 'denBounce', symbol: 'APTUSDT',
+            created_at: day(0, 0), opened_at: day(0, 0), closed_at: day(0, 0), wall: { side: 'bid', price: 0.3413, qty: 177231 }, ...o });
+        await botRoutes(page, { row: { enabled: true, settings: { exchange: 'bybit', symbols: ['ETHUSDT'], deposit: 1000 }, last_run_at: null, last_note: null }, trades: [
+            t(9, { status: 'open', symbol: 'SOLUSDT', closed_at: null, reason: null }),
+            t(8), t(7, { pnl: '-0.14', exit: '0.3428' }),
+            t(6, { symbol: 'BNBUSDT', strategy: 'denBreak', side: 'short', pnl: '0.30', entry: '453.86', exit: '452.58', reason: 'exchange', level: 453.32, target: 452.58, sl_now: 454.68, wall: null }),
+            t(5, { symbol: '<img src=x>USDT', pnl: '-31.5', closed_at: day(10, 5), opened_at: day(10, 4), created_at: day(10, 4) }),
+        ] });
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForFunction(() => document.querySelector('#brList .br-deal'));
+        const text = id => page.textContent(id);
+        assert.match(await text('#brSum'), /−31,34USDT[\s\S]*4 угоди · у плюс 1 з 3 \(33%\)[\s\S]*1 угода без результату з біржі/);
+        await page.click('#brDays [data-days="7"]');
+        assert.match(await text('#brSum'), /\+0,16/);
+        assert.match(await text('#brList'), /велика заявка на купівлю 0,3413 \(≈ 60 тис\. \$\)[\s\S]*зникла заявка, від якої входили/);
+        assert.match(await text('#brList'), /велику заявку на купівлю 453,32 виконано[\s\S]*виконано тейк на біржі/);
+        assert.match(await text('#brOpenList'), /SOL[\s\S]*відкрита/);
+        assert.match(await text('#brBars'), /BNB[\s\S]*\+0,30[\s\S]*APT[\s\S]*−0,14/);
+        await page.click('#brBy [data-by="hour"]');
+        assert.match(await text('#brBars'), /00:00–01:00/);
+        // день поза вибраним періодом відкривається з календаря; назва монети — лише текст
+        const old = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 10);
+        if (old.getMonth() !== now.getMonth()) await page.click('#brPrev');
+        await page.click(`#brCal [data-day="${old.getFullYear()}-${String(old.getMonth() + 1).padStart(2, '0')}-${String(old.getDate()).padStart(2, '0')}"]`);
+        assert.equal(await page.locator('#brList .br-deal').count(), 1);
+        assert.match(await text('#brList'), /<img src=x>[\s\S]*−31,50/);
+        assert.equal(await page.locator('#brRoot img').count(), 0);
+        await page.click('#brDay');
+        assert.equal(await page.locator('#brList .br-deal').count(), 3);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'без прокрутки вбік на 360 px');
+        if (process.env.SHOT) {
+            for (const [w, n] of [[360, 'm'], [1280, 'd']]) { await page.setViewportSize({ width: w, height: 900 }); await page.locator('#brRoot').screenshot({ path: `${process.env.SHOT}/br-${n}.png` }); }
+            await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; document.documentElement.dataset.tone = 'light'; });
+            await page.setViewportSize({ width: 360, height: 900 }); await page.locator('#brRoot').screenshot({ path: `${process.env.SHOT}/br-l.png` });
+        }
     }, browser);
 
     await run('bot tab: strategy «Злам структури» — same sections as the video, saves into settings.bos without touching the bot', async page => {

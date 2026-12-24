@@ -14,11 +14,12 @@ const Metrics = require('../js/shell/metrics.js');
 const B = require('../js/trade/bos-core.js');
 const BC = require('../js/trade/bos-config.js');
 const SC = require('../js/trade/strat-core.js');
+const X = require('../js/trade/scan-core.js');
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const T0 = Date.UTC(2026, 11, 20, 10, 0, 30);
 const r2 = v => Math.round(v * 100) / 100;
 
-function world({ p = 'calm', symbols = ['ZZZUSDT'], trades = [], maxOpen = 2, maxHoldH = 24 } = {}) {
+function world({ p = 'calm', symbols = ['ZZZUSDT'], trades = [], maxOpen = 2, maxHoldH = 24, scan, own } = {}) {
     const db = { trades: trades.map((t, i) => ({ id: i + 1, ...t })), status: null, nextId: 100, events: [] };
     const calls = { orders: [], closes: [], stops: [], limits: [], cancels: [] };
     const orders = new Map();
@@ -46,15 +47,15 @@ function world({ p = 'calm', symbols = ['ZZZUSDT'], trades = [], maxOpen = 2, ma
             const o = orders.get(link);
             if (o && o.status === 'New') orders.set(link, { ...o, status: 'Cancelled' });
         },
-        closedPnl: async () => [{ t: now + 1e9, pnl: 1.4, px: 101.5 }],
+        closedPnl: async () => [{ t: now + 1e9, pnl: 1.4, q: 1e6, px: 101.5 }],
     };
     const deps = {
-        A, Metrics, B, BC, SC, now: () => now, rand: n => new Uint8Array(n).fill(171),
+        A, Metrics, B, BC, SC, X, now: () => now, rand: n => new Uint8Array(n).fill(171),
         fetchJson: async url => {
             if (url.includes('/kline')) return { retCode: 0, result: { list: [] } };
             return { retCode: 0, result: { list: symbols.map(symbol => ({ symbol, lastPrice: '100', turnover24h: '9e8', lowPrice24h: '99', highPrice24h: '103', price24hPcnt: '0.01' })) } };
         },
-        listUsers: async () => [{ user_id: 'u1', settings: { enabled: true, exchange: 'bybit', symbols, deposit: 1000, riskPct: 1, lev: 3, maxOpen, maxHoldH, strat: { dca: { p, live: true } } } }],
+        listUsers: async () => [{ user_id: 'u1', settings: { enabled: true, exchange: 'bybit', symbols, deposit: 1000, riskPct: 1, lev: 3, maxOpen, maxHoldH, strat: { dca: { p, live: true, ...(own ? { own } : {}), ...(scan ? { scan: { on: true, ...scan } } : {}) } } } }],
         openTrades: async () => db.trades.filter(t => t.status === 'opening' || t.status === 'open').map(t => ({ ...t })),
         stratTrades: async () => db.trades.filter(t => t.strategy).map(t => ({ ...t })),
         closedToday: async () => [], lastOpenAt: async () => null,
@@ -281,7 +282,7 @@ test('стеля DCA окрема: «Злам структури» й катал
 
 test('функція bot: dca-live.mjs у переліку файлів, відкриті угоди читаються незалежно від віку, міграція дозволяє dca', () => {
     const ts = fs.readFileSync(path.join(ROOT, 'supabase/functions/bot/index.ts'), 'utf8');
-    assert.match(ts, /\(16\):.*\n.*dca-live\.mjs/);
+    assert.match(ts, /\(20\):.*\n.*dca-live\.mjs/);
     assert.match(ts, /\.in\("status", \["opening", "open"\]\)/);
     const sql = fs.readFileSync(path.join(ROOT, 'supabase/migrations/20261220090000_bot_dca.sql'), 'utf8');
     for (const id of ['bos', 'dca', ...SC.LIVE_IDS]) assert.ok(sql.includes(`'${id}'`), id);
@@ -310,4 +311,23 @@ test('стеля DCA спільна: усі угоди «Усереднення�
     const pr = SC.profile('dca', 'agro'), z = SC.dcaSize(pr, 1, 1, Infinity);
     assert.equal(Math.round(DL.dcaBudgetOf(SC, { first: 5.1, steps: z.rungs })), Math.round(5.1 * z.sumV));
     assert.equal(DL.dcaBudgetOf(SC, { first: 5.1, steps: z.rungs, budget: 77 }), 77);
+});
+
+test('«Де шукати» для усереднення: фільтр тікера й розклад діють; без свічок фільтр за свічками не пускає', async () => {
+    const n = async scan => { const w = world({ scan }); await runAll(w.deps); return { n: w.calls.orders.length, note: w.db.status }; };
+    assert.equal((await n({ flt: [{ m: 'vol24', from: 1e8 }] })).n, 1);
+    assert.equal((await n({ flt: [{ m: 'vol24', from: 1e9 }] })).n, 0);
+    const natr = await n({ flt: [{ m: 'natr', from: 0, to: 100 }] });   // біржа не віддала свічок
+    assert.equal(natr.n, 0); assert.match(natr.note, /немає даних|свічки не отримано/);
+    const day = new Date(T0).getUTCDay();
+    assert.equal((await n({ days: day % 6 ? 'we' : 'wd' })).n, 0);
+    assert.equal((await n({ days: day % 6 ? 'wd' : 'we' })).n, 1);
+});
+
+test('профіль «Свій» усереднення: тейк, стоп і кількість докупівель — числа власника', async () => {
+    const w = world({ own: { tp: 2.5, so: 2, sl: 9 } });
+    await runAll(w.deps);
+    const p = w.db.trades[0].plan;
+    assert.equal(p.prof, 'own'); assert.equal(p.tpPct, 2.5); assert.equal(p.slPct, 9);
+    assert.equal(SC.dcaSize(SC.profile('dca', { p: 'calm', own: { so: 2 } }), 1, 1, Infinity).rungs.length, 2);
 });
