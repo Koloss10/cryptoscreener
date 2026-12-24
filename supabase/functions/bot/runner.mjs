@@ -13,9 +13,13 @@
 //    звичайний сигнал помічника нових угод не відкриває.
 // Пауза на просадці: закриті угоди від dd_from просіли від піку на ddPausePct % депозиту → bot_pause (нових угод немає,
 // відкриті супроводжуються); зняти паузу може лише власник («Відновити», bot_resume з 2FA). Входи, виходи й збої → bot_events.
+// Запобіжники (guards.mjs, за замовчуванням вимкнені): серія збитків, різкий рух BTC — без нових входів (як пауза, але знімаються самі);
+// ліміт входів на монету за добу, блок монети після збитків, стеля маржі — для помічника й усіх стратегій.
 import { decide, normalizeBot, newLink, pnlUsd, ddLimitHit, drawdownUsd } from './core.mjs';
-import { marketRows } from './market.mjs';
+import { marketRows, bybitWindow } from './market.mjs';
 import { runBos } from './bos-runner.mjs';
+import { guardState, guardsOn, btcMovePct } from './guards.mjs';
+import { toColumns } from './bos-live.mjs';
 
 export const OPENING_TIMEOUT_MS = 120e3;
 // Оренда користувача на запуск: довша за найдовший запуск функції; прострочена звільняється сама (міграція *_bot_run_lock.sql)
@@ -73,7 +77,10 @@ export async function runUser(u, deps) {
     const ex = deps.makeExchange(s.exchange, keys.key, keys.secret);
     const log = [], events = [];
     const paused = await checkPause(u, s, deps, events);
-    const gate = paused ? { ...s, enabled: false } : s;      // на паузі — як вимкнений: нових угод немає, відкриті ведемо
+    const guard = await guardsFor(uid, s, deps, now);
+    if (guard.event) events.push({ kind: 'pause', symbol: null, text: guard.event });
+    const stop = paused || guard.block;
+    const gate = stop ? { ...s, enabled: false } : s;        // на паузі — як вимкнений: нових угод немає, відкриті ведемо
 
     // 2) незавершені входи: лише читаємо стан ордера за ідентифікатором
     for (const t of trades.filter(t => t.status === 'opening')) {
@@ -106,9 +113,10 @@ export async function runUser(u, deps) {
     // 4) рішення (коли торгує «Злам структури», помічник лише супроводжує свої відкриті угоди)
     const dec = decide({
         settings: bosLive ? { ...gate, enabled: false } : gate, rows, trades: live, busySymbols,
-        closedToday: await deps.closedToday(uid), lastOpenAt: await deps.lastOpenAt(uid), now
+        closedToday: await deps.closedToday(uid), lastOpenAt: await deps.lastOpenAt(uid), now,
+        coinBlock: guard.coinBlock, marginLeft: guard.marginLeft
     }, A);
-    const actions = dec.actions, notes = paused ? [paused] : bosLive ? [] : dec.notes;
+    const actions = dec.actions, notes = stop ? [stop] : bosLive ? [] : dec.notes;
 
     for (const a of actions.filter(a => a.type === 'close')) {
         const t = live.find(x => x.symbol === a.symbol);
@@ -145,13 +153,32 @@ export async function runUser(u, deps) {
 
     // 6) стратегії: «Злам структури» і каталог
     if (deps.B && deps.BC) {
-        try { await runBos(u, deps, { ex, s: gate, paused: !!paused, positions, log, notes }); }
+        try { await runBos(u, deps, { ex, s: gate, paused: !!stop, positions, log, notes, guard }); }
         catch (e) { log.push('«Злам структури»: збій запуску: ' + short(e)); }
     }
 
     await emit(deps, uid, [...events, ...asEvents(log)]);
     await deps.setStatus(uid, [...log, ...notes, ...errors.map(x => 'Дані: ' + x)].join(' · ').slice(0, 1000) || 'Без змін.');
     return { uid, actions: actions.length, log };
+}
+
+// Запобіжники на цей запуск. Угоди — за добу з лишком (ліміт на добу UTC, вікна до 24 год) і всі відкриті.
+// BTC не прочитано → btcMove = null (guardState у сумніві не пускає нові входи).
+async function guardsFor(uid, s, deps, now) {
+    if (!guardsOn(s)) return guardState(s, [], now, 0);
+    let trades;
+    try { trades = deps.recentTrades ? await deps.recentTrades(uid, new Date(now - 26 * 3600e3).toISOString()) : []; }
+    catch (e) {
+        // угоди не прочитано: нових входів немає, але відкриті угоди цей запуск супроводжує як завжди
+        console.error('bot guards failed:', short(e));
+        return { ...guardState(s, [], now, 0), block: 'Запобіжники не перевірено (угоди не прочитано): нових входів немає цього запуску.', marginLeft: 0 };
+    }
+    let move = 0;
+    if (s.btcMovePct > 0) {
+        try { move = btcMovePct(toColumns(await bybitWindow('BTCUSDT', deps.fetchJson, 1), now).c, s.btcWinMin); }
+        catch (e) { console.error('bot btc failed:', short(e)); move = null; }
+    }
+    return guardState(s, trades, now, move);
 }
 
 // Пауза на просадці. Повертає текст для статусу, якщо бот на паузі (уже був або щойно поставлено), інакше null.

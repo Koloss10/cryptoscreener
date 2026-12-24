@@ -21,6 +21,9 @@
     <link rel="stylesheet" href="css/theme.css">
     <link rel="stylesheet" href="css/bot-bos.css">
     <link rel="stylesheet" href="css/bot-strat.css">
+    <link rel="stylesheet" href="css/bot-results.css">
+    <link rel="stylesheet" href="css/bot-own.css">
+    <link rel="stylesheet" href="css/bot-watch.css">
 </head>
 <body class="min-h-screen p-2 sm:p-3 pb-16">
     <!-- ВЕРХНЯ ШАПКА -->
@@ -457,12 +460,87 @@
         </div>
         <p id="boGate" class="lv-note lv-warn">Увійдіть в акаунт Scope у вкладці «Торгівля», щоб налаштувати бота.</p>
         <button type="button" id="boGo" class="lv-btn" data-go-trade>Перейти до входу й ключів</button>
+        <section id="brRoot" class="br" aria-labelledby="brTitle" hidden>
+            <div class="br-head">
+                <h3 id="brTitle" class="bo-h">Результати</h3>
+                <div id="brDays" class="br-seg" role="radiogroup" aria-label="За який час">
+                    <button type="button" role="radio" data-days="7" aria-checked="false">7 днів</button>
+                    <button type="button" role="radio" data-days="30" aria-checked="true">30 днів</button>
+                    <button type="button" role="radio" data-days="0" aria-checked="false">Весь час</button>
+                </div>
+            </div>
+            <p id="brErr" class="lv-note lv-warn" role="status" hidden></p>
+            <div id="brBody" hidden>
+                <div id="brSum"></div>
+                <div class="br-split">
+                    <div>
+                        <div class="br-mon">
+                            <button type="button" id="brPrev" aria-label="Попередній місяць">‹</button>
+                            <h4><span id="brMonth"></span><small id="brMonthSum"></small></h4>
+                            <button type="button" id="brNext" aria-label="Наступний місяць">›</button>
+                        </div>
+                        <div id="brCal" class="br-cal"></div>
+                        <p class="lv-note">Натисніть на день, щоб побачити його угоди.</p>
+                    </div>
+                    <div>
+                        <div id="brBy" class="br-seg" role="radiogroup" aria-label="Розбивка прибутку">
+                            <button type="button" role="radio" data-by="coin" aria-checked="true">Монети</button>
+                            <button type="button" role="radio" data-by="strat" aria-checked="false">Стратегії</button>
+                            <button type="button" role="radio" data-by="hour" aria-checked="false">Години</button>
+                        </div>
+                        <ul id="brBars" class="br-bars"></ul>
+                        <p id="brHour" class="lv-note" hidden>Година входу в угоду.</p>
+                    </div>
+                </div>
+                <div id="brOpen" hidden>
+                    <h4 class="bo-h">Зараз відкрито</h4>
+                    <ul id="brOpenList" class="br-deals"></ul>
+                </div>
+                <div id="brDeals" class="br-deals-h">
+                    <h4 class="bo-h">Закриті угоди</h4>
+                    <button type="button" id="brDay" class="lv-btn" hidden></button>
+                </div>
+                <ul id="brList" class="br-deals"></ul>
+                <button type="button" id="brMore" class="lv-btn" hidden></button>
+                <p class="lv-note">Дні й години — за часом вашого пристрою. Результат стратегій — з біржі, разом із комісіями; угоди помічника пораховано за ціною, без комісій.</p>
+            </div>
+        </section>
+        <section id="bwRoot" class="bw" aria-labelledby="bwTitle" hidden>
+            <h3 id="bwTitle" class="bo-h">Що робить бот</h3>
+            <div id="bwTabs" class="bw-tabs" role="tablist" aria-labelledby="bwTitle">
+                <button type="button" role="tab" id="bwT_now" data-tab="now" aria-controls="bwBody" aria-selected="true">Сторожить</button>
+                <button type="button" role="tab" id="bwT_all" data-tab="all" aria-controls="bwBody" aria-selected="false" tabindex="-1">Сетапи</button>
+                <button type="button" role="tab" id="bwT_miss" data-tab="miss" aria-controls="bwBody" aria-selected="false" tabindex="-1">Пропуски</button>
+            </div>
+            <p id="bwErr" class="lv-note lv-warn" role="alert" hidden></p>
+            <div id="bwBody" role="tabpanel" aria-labelledby="bwT_now"></div>
+            <p class="lv-note">Оновлюється раз на хвилину. Сигнали зберігаються 7 днів.</p>
+        </section>
         <section class="st" aria-labelledby="stTitle">
             <h3 id="stTitle" class="bo-h">Стратегії</h3>
-            <p class="lv-note">Десять стратегій у шести групах. У кожної три профілі ризику. Перевірка на історії рахує всі три профілі на хвилинних свічках Bybit за останні ~3,5 доби для вибраної монети; це не обіцянка прибутку. Шість стратегій на свічках можна ввімкнути перемикачем «Торгувати на Bybit Demo»: бот торгує ними на монетах, які ви вибрали для кожної стратегії (будь-які пари USDT з Bybit, до 20 на стратегію; не вибрано — пари з налаштувань бота), лише коли бот увімкнено. На одній монеті одночасно — лише одна угода, хоч би яка стратегія її відкрила. «Злам структури» налаштовується окремим конструктором нижче.</p>
+            <p class="lv-note">Десять стратегій у шести групах. У кожної три готові профілі ризику й «Свій», який ви задаєте в конструкторі. Перевірка на історії рахує всі три профілі на хвилинних свічках Bybit за останні ~3,5 доби для вибраної монети; це не обіцянка прибутку. Шість стратегій на свічках можна ввімкнути перемикачем «Торгувати на Bybit Demo»: бот торгує ними на монетах, які ви вибрали для кожної стратегії (будь-які пари USDT з Bybit, до 20 на стратегію; не вибрано — пари з налаштувань бота), лише коли бот увімкнено. На одній монеті одночасно — лише одна угода, хоч би яка стратегія її відкрила. «Злам структури» налаштовується окремим конструктором нижче.</p>
             <label class="st-sym">Монета для перевірки<input id="stSym" type="text" list="stAll" autocomplete="off" spellcheck="false" value="BTC" placeholder="Напр. BTC"></label>
             <div id="stGrid" class="st-grid"></div>
             <datalist id="stAll"></datalist>
+        </section>
+        <section class="bc" aria-labelledby="bcTitle">
+            <h3 id="bcTitle" class="bo-h">Конструктор стратегій</h3>
+            <label class="oc-pick">Яку стратегію налаштувати<select id="ocPick"></select></label>
+            <div id="ocForm" hidden></div>
+            <div id="bcBos">
+            <p class="lv-note lv-warn">Налаштування в тих самих розділах, що й у конструкторі з відео. Перевірка на історії Binance за пів року дала збиток (docs/BOS.md), тому торгувати нею можна лише на демо-рахунку — щоб подивитись, як вона поводиться наживо. Сірі рядки потребують даних, яких в історії немає (потік угод, марк-ціна), тому їх не перевірити.</p>
+            <div class="lv-row">
+                <label class="bc-pre">Набір<select id="bcPreset"></select></label>
+                <button type="button" id="bcApply" class="lv-btn">Підставити набір</button>
+            </div>
+            <div id="bcForm"></div>
+            <label class="bc-live"><input type="checkbox" id="bcLive"> Торгувати цією стратегією на Bybit Demo</label>
+            <p class="lv-note">Працює разом з увімкненим ботом (його налаштування — нижче, біржа Bybit Demo): до 100 $ на угоду, монети бот вибирає сам з усього ринку за вашими фільтрами. Наживо поки працюють вхід на підході та на пробої і рівні з графіків до 15 хв.</p>
+            <div class="lv-row">
+                <button type="button" id="bcSave" class="lv-btn lv-on">Зберегти стратегію</button>
+            </div>
+            <p id="bcMsg" class="lv-note" role="status"></p>
+            </div>
         </section>
         <div id="boMain" hidden>
             <p class="lv-note">Бот працює на сервері Scope раз на хвилину: шукає сигнал (рух за 15 хв + сплеск обсягу в бік години) на ваших парах, входить за ринком із сумою за вашим ризиком, ставить стоп і тейк і закриває угоду за ними або за часом. Лише Bybit Demo / Binance Futures Testnet, ключ із «Торгівлі». Сигнал не перевірений на історії.</p>
@@ -480,6 +558,21 @@
                 <label>Пауза після входу, хв<input id="bo_cooldownMin" type="number" min="1" max="240" step="1" inputmode="numeric"></label>
                 <label>Найдовше в угоді, год<input id="bo_maxHoldH" type="number" min="1" max="72" step="1" inputmode="numeric"></label>
             </div>
+            <details class="bo-guards">
+                <summary>Запобіжники (0 — вимкнено)</summary>
+                <p class="lv-note">Діють для бота й усіх стратегій. Пауза знімається сама, коли мине час.</p>
+                <div class="lv-filters">
+                    <label>Входів на монету за добу<input id="bo_coinDayMax" type="number" min="0" max="20" step="1" inputmode="numeric"></label>
+                    <label>Пауза після збитків: скільки угод<input id="bo_stopsN" type="number" min="0" max="10" step="1" inputmode="numeric"></label>
+                    <label>…за хвилин<input id="bo_stopsWinMin" type="number" min="5" max="1440" step="5" inputmode="numeric"></label>
+                    <label>…пауза, хв<input id="bo_stopsPauseMin" type="number" min="5" max="1440" step="5" inputmode="numeric"></label>
+                    <label>Блок монети: збитків на ній<input id="bo_coinStopsN" type="number" min="0" max="10" step="1" inputmode="numeric"></label>
+                    <label>…за хвилин<input id="bo_coinBlockMin" type="number" min="5" max="1440" step="5" inputmode="numeric"></label>
+                    <label>Пауза на русі BTC, %<input id="bo_btcMovePct" type="number" min="0" max="20" step="0.1" inputmode="decimal"></label>
+                    <label>…за хвилин<input id="bo_btcWinMin" type="number" min="1" max="240" step="1" inputmode="numeric"></label>
+                    <label>Маржа всіх угод до, USDT<input id="bo_marginCap" type="number" min="0" max="5000" step="10" inputmode="decimal"></label>
+                </div>
+            </details>
             <p id="boRisk" class="lv-note"></p>
             <div id="boPause" class="bo-pause" role="alert" hidden>
                 <p id="boPauseText"></p>
@@ -492,26 +585,9 @@
             </div>
             <p id="boMsg" class="lv-note" role="status"></p>
             <p id="boLast" class="lv-note"></p>
-            <h3 class="bo-h">Останні угоди бота</h3>
-            <div id="boTrades"></div>
             <h3 class="bo-h">Журнал подій</h3>
             <p class="lv-note">Входи, виходи, пауза й збої за останні 30 днів.</p>
             <ol id="boEvents" class="bo-events"></ol>
-            <section class="bc" aria-labelledby="bcTitle">
-                <h3 id="bcTitle" class="bo-h">Стратегія «Злам структури»</h3>
-                <p class="lv-note lv-warn">Налаштування в тих самих розділах, що й у конструкторі з відео. Перевірка на історії Binance за пів року дала збиток (docs/BOS.md), тому торгувати нею можна лише на демо-рахунку — щоб подивитись, як вона поводиться наживо. Сірі рядки потребують даних, яких в історії немає (потік угод, марк-ціна), тому їх не перевірити.</p>
-                <div class="lv-row">
-                    <label class="bc-pre">Набір<select id="bcPreset"></select></label>
-                    <button type="button" id="bcApply" class="lv-btn">Підставити набір</button>
-                </div>
-                <div id="bcForm"></div>
-                <label class="bc-live"><input type="checkbox" id="bcLive"> Торгувати цією стратегією на Bybit Demo</label>
-                <p class="lv-note">Працює разом з увімкненим ботом (вище, біржа Bybit Demo): до 100 $ на угоду, монети бот вибирає сам з усього ринку за вашими фільтрами. Наживо поки працюють вхід на підході та на пробої і рівні з графіків до 15 хв.</p>
-                <div class="lv-row">
-                    <button type="button" id="bcSave" class="lv-btn lv-on">Зберегти стратегію</button>
-                </div>
-                <p id="bcMsg" class="lv-note" role="status"></p>
-            </section>
         </div>
     </section>
 
@@ -644,11 +720,17 @@
     <script src="js/trade/trade.js" defer></script>
     <script src="js/trade/bos-config.js" defer></script>
     <script src="js/trade/bos-core.js" defer></script>
+    <script src="js/trade/scan-core.js" defer></script>
     <script src="js/trade/strat-core.js" defer></script>
     <script src="js/trade/strat-catalog.js" defer></script>
     <script src="js/trade/strat-stats.js" defer></script>
     <script src="js/trade/bot-strat.js" defer></script>
+    <script src="js/trade/bot-own.js" defer></script>
     <script src="js/trade/bot-bos.js" defer></script>
+    <script src="js/trade/bot-results-core.js" defer></script>
+    <script src="js/trade/bot-results.js" defer></script>
+    <script src="js/trade/bot-watch-core.js" defer></script>
+    <script src="js/trade/bot-watch.js" defer></script>
     <script src="js/trade/bot.js" defer></script>
 </body>
 </html>

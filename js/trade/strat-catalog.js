@@ -15,7 +15,46 @@
         calm: { title: 'Спокійний', hint: 'рідше входить, суворіші умови, далі стоп' },
         mid: { title: 'Помірний', hint: 'середина між обережністю й частотою' },
         agro: { title: 'Агресивний', hint: 'частіше входить, м’якші умови, ближче стоп' },
+        own: { title: 'Свій', hint: 'ваші числа — задаються в конструкторі нижче' },
     });
+
+    // Числа профілю «Свій» для конструктора. sec: in — вхід, out — вихід; того самого ключа в іншої родини — byFam
+    const PARAM_TXT = Object.freeze({
+        wallX: { sec: 'in', label: 'Заявка більша за сусідні', unit: 'разів' },
+        dist: { sec: 'in', label: 'Входити, коли до заявки', unit: '% ціни' },
+        eat: { sec: 'in', label: 'Заявку вже виконано на', unit: '%' },
+        pivot: { sec: 'in', label: 'Вершина чи западина: свічок з кожного боку', unit: 'хв', hint: 'більше — рідші й сильніші рівні' },
+        pr: { sec: 'in', label: 'Точка лінії: свічок з кожного боку', unit: 'свічок по 5 хв', hint: 'більше — рідші й надійніші лінії' },
+        maxAge: { sec: 'in', label: 'Не старіше за', unit: 'хв' },
+        touch: { sec: 'in', label: 'Дотиків рівня, щонайменше', unit: '' },
+        zone: { sec: 'in', label: 'Дотик: наблизитись на', unit: '% ціни' },
+        pierce: { sec: 'in', label: 'Прокол рівня не глибше', unit: 'NATR', hint: 'глибше — рівень пробито, відскоку не чекаємо' },
+        brk: { sec: 'in', label: 'Пробій: закритись далі на', unit: 'NATR' },
+        rise: { sec: 'in', label: 'Ціна вище мінімуму доби на', unit: '%' },
+        range: { sec: 'in', label: 'Розмах доби (від мінімуму до максимуму) від', unit: '%' },
+        win: { sec: 'in', label: 'Рух: за скільки', unit: 'хв' },
+        mv: { sec: 'in', label: 'Рух: від', unit: '%' },
+        volWin: { sec: 'in', label: 'Обсяг: середній за', unit: 'хв' },
+        volX: { sec: 'in', label: 'Обсяг більший за звичайний', unit: 'разів', hint: '0 — не перевіряти', byFam: { dca: { label: 'Кожна докупівля більша за попередню', hint: '' } } },
+        minNatr: { sec: 'in', label: 'Волатильність (NATR) від', unit: '%' },
+        so: { sec: 'in', label: 'Докупівель, щонайбільше', unit: '' },
+        step: { sec: 'in', label: 'Перша докупівля нижче на', unit: '%' },
+        stepX: { sec: 'in', label: 'Кожен наступний крок більший', unit: 'разів' },
+        sl: { sec: 'out', label: 'Стоп: за рівнем на', unit: 'NATR', byFam: { book: { label: 'Стоп: за заявкою на', unit: '%' }, impulse: { label: 'Стоп: за піком на' }, trend: { label: 'Стоп: за лінією на' }, dca: { label: 'Стоп від першого входу', unit: '%', hint: '0 — без стопу; докупівлі, що лежать за стопом, не ставляться' } } },
+        slE: { sec: 'out', label: 'Стоп від входу', unit: 'NATR' },
+        slPct: { sec: 'out', label: 'Стоп від входу', unit: '%' },
+        rr: { sec: 'out', label: 'Тейк', unit: 'стопів' },
+        ret: { sec: 'out', label: 'Тейк: частка відкату руху', unit: '', hint: '0,5 — половина руху' },
+        tp: { sec: 'out', label: 'Тейк від входу', unit: 'NATR', byFam: { dca: { label: 'Тейк від середньої ціни', unit: '%' } } },
+        tpPct: { sec: 'out', label: 'Тейк від входу', unit: '%' },
+        part: { sec: 'out', label: 'Тейк закриває', unit: '% позиції', hint: '0 або 100 — усю; решту ведуть беззбиток, трейлінг і таймер' },
+        trail: { sec: 'out', label: 'Трейлінг-стоп на відстані', unit: 'NATR', hint: '0 — без трейлінгу', byFam: { impulse: { unit: '%' } } },
+        trailFrom: { sec: 'out', label: 'Трейлінг вмикається після ходу', unit: 'NATR' },
+        fake: { sec: 'out', label: 'Вийти, якщо ціна повернулась за рівень на', unit: 'NATR', hint: '0 — не виходити' },
+        tmr: { sec: 'out', label: 'Закрити, якщо минуло', unit: 'хв' },
+        pause: { sec: 'out', label: 'Пауза на монеті після угоди', unit: 'хв' },
+    });
+    const paramTxt = (k, fam) => { const { byFam, ...t } = PARAM_TXT[k]; return { ...t, ...((byFam && byFam[fam]) || {}) }; };
 
     const TEXT = Object.freeze({
         denBounce: { short: 'Велика заявка в стакані тримає ціну — бот входить від неї з коротким стопом за заявкою.',
@@ -58,7 +97,8 @@
         if (pr.mv !== undefined) f.push(`рух ≥ ${nf(pr.mv)} % за ${mins(pr.win)}`);
         if (pr.volX > 0) f.push(`обсяг ≥ ×${nf(pr.volX)}`);
         if (pr.slPct !== undefined) f.push(`стоп ${nf(pr.slPct)} %`);
-        else f.push(`стоп ${nf(pr.sl)} NATR ${pr.brk !== undefined ? 'від входу' : id.startsWith('tr') ? 'за лінією' : 'за рівнем'}`);
+        else if (pr.slE !== undefined) f.push(`стоп ${nf(pr.slE)} NATR від входу`);
+        else f.push(`стоп ${nf(pr.sl)} NATR ${id.startsWith('tr') ? 'за лінією' : 'за рівнем'}`);
         if (pr.grid > 1) f.push(`${pr.grid} тейки до ${nf(pr.tpPct)} % разом закривають ${pr.part || 100} %`);
         else f.push(pr.tpPct !== undefined ? `тейк ${nf(pr.tpPct)} %${part}` : `тейк ${nf(pr.tp)} NATR${part}`);
         if (pr.trail) f.push(`трейлінг ${nf(pr.trail)} ${pr.unit === 'pct' ? '%' : 'NATR'}`);
@@ -68,7 +108,20 @@
         return f;
     }
 
-    const api = { FAMILIES, PROFILE_TXT, TEXT, facts };
+    // Свої виходи (StratCore.normExits) одним рядком; '' — виходи профілю
+    const UNIT = { pct: v => `${nf(v)} %`, natr: v => `${nf(v)} NATR`, tick: v => `${nf(v, 0)} тіків`, rr: v => `${nf(v)} стопа` };
+    const dist = d => UNIT[d.u](d.v);
+    function exitsTxt(e) {
+        if (!e) return '';
+        const f = [e.sl ? `стоп ${dist(e.sl)}` : 'стоп за структурою стратегії',
+            `тейк ${dist(e.tp)}${e.grid > 1 ? ` сіткою з ${e.grid}` : ''}${e.gridPct < 100 ? ` (${e.gridPct} % позиції)` : ''}`];
+        if (e.be > 0) f.push(`беззбиток після ${e.be}-го тейка`);
+        if (e.tr) f.push(`трейлінг ${dist(e.tr)} після ходу ${dist(e.trFrom)}`);
+        if (e.tmr > 0) f.push(`таймер ${mins(e.tmr)}`);
+        return 'Свої виходи: ' + f.join(', ');
+    }
+
+    const api = { FAMILIES, PROFILE_TXT, PARAM_TXT, paramTxt, TEXT, facts, exitsTxt };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.StratCatalog = api;
 })(typeof window !== 'undefined' ? window : globalThis);
