@@ -1335,12 +1335,12 @@ async function run(name, fn, browser) {
         assert.equal(await page.inputValue('#ocPick'), 'lvlBreak'); assert.equal(await page.isVisible('#bcForm'), false);
         await page.fill('#oc_tp', '99'); await page.click('#ocSave');
         assert.match(await page.textContent('#ocState'), /впишіть число від 0,3 до 10/);
-        await page.fill('#oc_tp', '3'); await page.fill('#oc_touch', '4');
+        await page.fill('#oc_tp', '5'); await page.fill('#oc_touch', '4');
         assert.equal(await page.locator('#ocForm .oc-row.on').count(), 2);
         await page.click('#ocForm [data-undo="touch"]');
         assert.equal(await page.locator('#ocForm .oc-row.on').count(), 1);
         await page.click('#ocForm [data-base="calm"]');
-        assert.equal(await page.inputValue('#oc_tp'), '3');
+        assert.equal(await page.inputValue('#oc_tp'), '5');
         // історія: готові профілі й «Свій»
         await page.click('#ocTest');
         await page.waitForSelector('#ocRes .st-res', { timeout: 8000 });
@@ -1355,10 +1355,10 @@ async function run(name, fn, browser) {
             await page.locator('section.bc').screenshot({ path: `${process.env.SHOTS}/own-${w}-${th}.png` }); await page.locator(card).screenshot({ path: `${process.env.SHOTS}/own-card-${w}-${th}.png` });
         }
         assert.equal(await page.getAttribute(card + ' [data-prof="own"]', 'aria-checked'), 'true');
-        assert.match(await page.textContent(card + ' .st-facts'), /3/);
+        assert.match(await page.textContent(card + ' .st-facts'), /тейк 5 NATR/);
         // file:// інколи віддає новій сторінці порожнє localStorage (через http такого немає) — підставляємо щойно збережене
         const kept = await page.evaluate(() => ({ stOwn: localStorage.stOwn, stProf: localStorage.stProf }));
-        assert.deepEqual(JSON.parse(kept.stOwn).lvlBreak, { on: true, p: 'calm', v: { tp: 3 } });
+        assert.deepEqual(JSON.parse(kept.stOwn).lvlBreak, { on: true, p: 'calm', v: { tp: 5 } });
         await page.addInitScript(k => { for (const [q, v] of Object.entries(k)) if (!localStorage.getItem(q)) localStorage.setItem(q, v); }, kept);
         await page.reload(); await open();
         assert.equal(await page.getAttribute(card + ' [data-prof="own"]', 'aria-checked'), 'true');
@@ -1366,11 +1366,11 @@ async function run(name, fn, browser) {
         await page.check(card + ' [data-live]');
         await page.waitForFunction(() => /Бот торгує цією стратегією/.test(document.querySelector('#stGrid [data-id="lvlBreak"]').textContent));
         assert.match(dialogs.at(-1), /«Пробій рівня» \(профіль «Свій»\)/);
-        assert.deepEqual(saved.at(-1).p_settings.strat, { impFade: { p: 'calm', live: true, own: { mv: 8 } }, lvlBreak: { p: 'calm', live: true, own: { tp: 3 } } });
+        assert.deepEqual(saved.at(-1).p_settings.strat, { impFade: { p: 'calm', live: true, own: { mv: 8 } }, lvlBreak: { p: 'calm', live: true, own: { tp: 5 } } });
         // торгує — конструктор зберігає на сервер; готовий профіль на картці прибирає own
         await page.click(card + ' [data-own]'); await page.fill('#oc_tmr', '60'); await page.click('#ocSave');
         await page.waitForFunction(() => /бот бере його/.test(document.getElementById('ocMsg').textContent));
-        assert.deepEqual(saved.at(-1).p_settings.strat.lvlBreak, { p: 'calm', live: true, own: { tp: 3, tmr: 60 } });
+        assert.deepEqual(saved.at(-1).p_settings.strat.lvlBreak, { p: 'calm', live: true, own: { tp: 5, tmr: 60 } });
         await page.click(card + ' [data-prof="agro"]');
         await page.waitForFunction(() => /Профіль збережено/.test(document.querySelector('#stGrid [data-id="lvlBreak"]').textContent));
         assert.deepEqual(saved.at(-1).p_settings.strat.lvlBreak, { p: 'agro', live: true });
