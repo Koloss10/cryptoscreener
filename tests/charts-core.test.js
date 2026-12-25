@@ -66,7 +66,9 @@ test('layout handles a flat price and empty input without dividing by zero', () 
 
 test('normalizeState repairs broken storage and keeps valid workspaces and favourites', () => {
     const d = C.normalizeState(null);
-    assert.equal(d.spaces.length, 3); assert.equal(d.active, 0); assert.deepEqual(d.favs, []);
+    assert.equal(d.spaces.length, 2); assert.equal(d.active, 0); assert.deepEqual(d.favs, []);
+    // як у Digash: два простори — «Топ росту» і «Угоди», обидва 5m
+    assert.deepEqual(d.spaces.map(x => [x.name, x.sort, x.tf, x.locked]), [['Топ росту', 'gain24', '5m', false], ['Угоди', 'trades', '5m', false]]);
     const s = C.normalizeState({ spaces: [{ name: 'Мій', sort: 'bogus', tf: '2h', cols: 9 }], active: 5, favs: ['BTCUSDT', 'BTCUSDT', '<img>', 3] });
     assert.equal(s.spaces[0].name, 'Мій');
     assert.equal(s.spaces[0].sort, 'gain24');
@@ -175,6 +177,9 @@ test('candles per card: a workspace setting from 50 to 1000, 60 by default', () 
 test('parseKlines: Binance rows and Bybit newest-first list both come out oldest first', () => {
     const bn = C.parseKlines('binance', [[1000, '1', '2', '0.5', '1.5', '10', 0, '15'], [2000, '1.5', '2', '1', '1.8', '5', 0, '9']]);
     assert.deepEqual(bn.map(c => [c.time, c.close, c.quote]), [[1000, 1.5, 15], [2000, 1.8, 9]]);
+    assert.deepEqual(bn.map(c => c.trades), [undefined, undefined]);              // без 9-го поля угод немає
+    const bt = C.parseKlines('binance', [[1000, '1', '2', '0.5', '1.5', '10', 0, '15', 42]]);
+    assert.equal(bt[0].trades, 42);
     const bb = C.parseKlines('bybit', { retCode: 0, result: { list: [['2000', '1.5', '2', '1', '1.8', '5', '9'], ['1000', '1', '2', '0.5', '1.5', '10', '15']] } });
     assert.deepEqual(bb.map(c => c.time), [1000, 2000]);
     assert.deepEqual(C.parseKlines('bybit', { retCode: 10001, result: {} }), []);
@@ -274,13 +279,39 @@ test('drawings: time maps to x and back; broken drawings are dropped and the lis
     assert.equal(C.normalizeDrawings(Array.from({ length: 50 }, (_, i) => ({ type: 'h', price: i + 1 }))).length, C.MAX_DRAWINGS);
 });
 
-test('screener view flags default to off and only take booleans; vola24 is the 24h range in % of the low', () => {
+test('screener view flags: headers shown and shared crosshair on by default (like Digash); old heads/sync ignored; vola24 is the 24h range in % of the low', () => {
     const d = C.normalizeState(null);
-    assert.deepEqual([d.heads, d.sync, d.alertsOnly, d.folded], [false, false, false, false]);
-    const s = C.normalizeState({ heads: 1, sync: 'yes', alertsOnly: true, folded: 0 });
-    assert.deepEqual([s.heads, s.sync, s.alertsOnly, s.folded], [true, true, true, false]);
+    assert.deepEqual([d.hideHeads, d.crossSync, d.alertsOnly, d.folded], [false, true, false, false]);
+    const old = C.normalizeState({ heads: false, sync: false });             // збережене до 20.12.2026 — отримує нові типові
+    assert.deepEqual([old.hideHeads, old.crossSync], [false, true]);
+    const s = C.normalizeState({ hideHeads: 1, crossSync: 0, alertsOnly: true, folded: 0 });
+    assert.deepEqual([s.hideHeads, s.crossSync, s.alertsOnly, s.folded], [true, false, true, false]);
     assert.equal(C.vola24({ high24: 110, low24: 100 }), 10);
     assert.equal(C.vola24({ high24: 110 }), null);
     assert.equal(C.vola24({ high24: 90, low24: 100 }), null);
     assert.equal(C.vola24(null), null);
+});
+
+test('timeframe labels are Cyrillic like Digash, keys stay Latin', () => {
+    assert.deepEqual(Object.keys(C.TFS).map(C.tfLabel), ['1м', '5м', '15м', '1г', '4г', '1д']);
+    assert.equal(C.tfLabel('2h'), '2h');
+});
+
+test('stats24: trades summed over the last 288 five-minute candles, correlation with BTC over the same day', () => {
+    const mk = (n, f) => Array.from({ length: n }, (_, i) => ({ time: i * 300000, close: f(i), trades: 2 }));
+    const cs = mk(300, i => 100 + i), btc = mk(300, i => 50 + i);
+    const seen = [];
+    const corr = (a, b) => { seen.push([a.length, b.length]); return 87.5; };
+    assert.deepEqual(C.stats24(cs, btc, corr, false), { trades: 288 * 2, corr: 87.5 });
+    assert.deepEqual(seen, [[288, 288]]);
+    // Bybit: угод у свічках немає → null; BTC сам із собою — 100
+    assert.deepEqual(C.stats24(cs.map(({ trades, ...c }) => c), btc, corr, false).trades, null);
+    assert.deepEqual(C.stats24(btc, btc, corr, true), { trades: 576, corr: 100 });
+    assert.deepEqual(C.stats24([], btc, corr, false), { trades: null, corr: null });
+    assert.deepEqual(C.stats24(cs, null, corr, false).corr, null);
+});
+
+test('a locked workspace keeps its lock through normalisation', () => {
+    assert.equal(C.normalizeSpace({ locked: true }, 0).locked, true);
+    assert.equal(C.normalizeSpace({}, 0).locked, false);
 });

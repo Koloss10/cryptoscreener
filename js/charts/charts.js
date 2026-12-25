@@ -23,11 +23,13 @@
     const HTF_TTL = { '1h': 60e3, '4h': 180e3, '1d': 300e3 };
     const LTF_TTL = 300e3;   // історія 1m–15m потрібна лише для давньої частини графіка: свіже дає потік
     const views = {};        // монета → { tf, bars, end, want } — масштаб і прокрутка картки, лише до перезавантаження
-    const hover = {};        // монета → { x, y } — хрестик під курсором
+    const hover = {};
+    const startedAt = Date.now();
+    const NO_DATA_MS = 20e3;     // стільки чекаємо перших даних, перш ніж сказати, що біржі не відповідають        // монета → { x, y } — хрестик під курсором
     let syncT = null;        // спільний хрестик (⌖): { t — час свічки під курсором, src — картка під курсором }
     let syncRaf = 0;
     function syncHover(card, pos) {
-        if (!st.sync || !card.closest('#chGrid')) return;
+        if (!st.crossSync || !card.closest('#chGrid')) return;
         const cv = card.querySelector('canvas'), lay = cv && cv._layout;
         const t = pos && lay && lay.L && lay.L.items.length ? C.timeAtX(cv._candles, pos.x, lay.L.step) : null;
         syncT = t === null ? null : { t, src: card };
@@ -64,36 +66,42 @@
 
     // ---------- панель: простори, сортування, таймфрейм, колонки, фільтри ----------
     // Простори як вкладки (на телефоні — список в аркуші): назва, правило й таймфрейм; у вибраного — змінити, копія, видалити
-    const sortLabel = sp => (C.SORTS[sp.sort] ? C.SORTS[sp.sort].label : sp.sort);
+    // Під назвою простору — біржа й ринок, як «ФЬЮЧ» у Digash
+    const marketLabel = () => (feedSource() === 'bybit' ? 'Bybit' : 'Binance') + ' · ф\'ючерси';
     function renderSpaces() {
         const one = st.spaces.length <= 1, full = st.spaces.length >= C.MAX_SPACES;
         $('chSpaces').innerHTML = st.spaces.map((sp, i) => {
-            const on = i === st.active;
-            return `<span class="ch-sp-item${on ? ' is-on' : ''}"><button type="button" class="ch-space${on ? ' ch-on' : ''}" data-space="${i}" aria-pressed="${on}">${esc(sp.name)}<small class="ch-sp-sub">${esc(sortLabel(sp))} · ${sp.tf}</small></button>`
-                + (on ? `<span class="ch-sp-acts"><button type="button" class="ch-sp-act" data-sp-edit="${i}" title="Змінити простір" aria-label="Змінити простір «${esc(sp.name)}»">✎</button>`
+            const on = i === st.active, lk = sp.locked;
+            // у вибраного простору, як у Digash: замок, копія, змінити, видалити (замкнений не змінюється й не видаляється)
+            return `<span class="ch-sp-item${on ? ' is-on' : ''}"><button type="button" class="ch-space${on ? ' ch-on' : ''}" data-space="${i}" aria-pressed="${on}">${lk ? '<span class="ch-lock" aria-hidden="true">🔒</span>' : ''}${esc(sp.name)}<small class="ch-sp-sub">${esc(marketLabel())}</small></button>`
+                + (on ? `<span class="ch-sp-acts"><button type="button" class="ch-sp-act${lk ? ' ch-on' : ''}" data-sp-lock="${i}" aria-pressed="${lk}" title="${lk ? 'Відімкнути простір' : 'Замкнути простір від змін'}" aria-label="${lk ? 'Відімкнути' : 'Замкнути'} простір «${esc(sp.name)}»">${lk ? '🔒' : '🔓'}</button>`
                     + (full ? '' : `<button type="button" class="ch-sp-act" data-sp-copy="${i}" title="Копія простору" aria-label="Копія простору «${esc(sp.name)}»">⧉</button>`)
-                    + (one ? '' : `<button type="button" class="ch-sp-act" data-sp-del="${i}" title="Видалити простір" aria-label="Видалити простір «${esc(sp.name)}»">🗑</button>`) + '</span>' : '')
+                    + (lk ? '' : `<button type="button" class="ch-sp-act" data-sp-edit="${i}" title="Змінити простір" aria-label="Змінити простір «${esc(sp.name)}»">✎</button>`)
+                    + (one || lk ? '' : `<button type="button" class="ch-sp-act" data-sp-del="${i}" title="Видалити простір" aria-label="Видалити простір «${esc(sp.name)}»">🗑</button>`) + '</span>' : '')
                 + '</span>';
         }).join('')
-            + (full ? '' : '<button type="button" class="ch-space ch-add" data-space-add title="Новий робочий простір (копія поточного)" aria-label="Новий робочий простір">+<span class="ch-sheet-only"> Створити</span></button>');
+            + (full ? '' : '<button type="button" class="ch-space ch-add" data-space-add title="Новий робочий простір (копія поточного)" aria-label="Новий робочий простір">+<span class="ch-sheet-only"> Створити</span></button>')
+            + '<button type="button" class="ch-help" data-space-help title="Як працює скринер (документація)" aria-label="Довідка про скринер">?</button>';
     }
 
     let dockAll = false;
+    let tfMenu = false;      // випадний список таймфреймів на компʼютері відкритий
     function renderControls() {
         const s = space();
         $('chSort').innerHTML = Object.entries(C.SORTS).map(([k, v]) => `<option value="${k}"${k === s.sort ? ' selected' : ''}>${esc(v.label)}</option>`).join('');
-        const tfs = Object.keys(C.TFS).map(t => `<button type="button" class="ch-chip${t === s.tf ? ' ch-on' : ''}" data-tf="${t}" aria-pressed="${t === s.tf}">${t}</button>`).join('');
-        $('chTf').innerHTML = tfs;
+        // на компʼютері таймфрейм простору — випадний список (кнопка «5м ▾», як у Digash)
+        const chip = t => `<button type="button" class="ch-chip${t === s.tf ? ' ch-on' : ''}" data-tf="${t}" aria-pressed="${t === s.tf}">${C.tfLabel(t)}</button>`;
+        $('chTf').innerHTML = `<button type="button" class="ch-ico ch-tf-btn" data-tf-open aria-haspopup="true" aria-expanded="${tfMenu}" title="Таймфрейм усіх карток простору">${C.tfLabel(s.tf)} ▾</button>`
+            + `<span class="ch-tf-menu" role="group" aria-label="Таймфрейми"${tfMenu ? '' : ' hidden'}>${Object.keys(C.TFS).map(chip).join('')}</span>`;
         // на телефоні внизу чотири таймфрейми, решта — кнопкою «⋯» (як «усі таймфрейми» у Digash)
-        const chip = t => `<button type="button" class="ch-chip${t === s.tf ? ' ch-on' : ''}" data-tf="${t}" aria-pressed="${t === s.tf}">${t}</button>`;
         const dockList = dockAll ? Object.keys(C.TFS) : Object.keys(C.TFS).filter(t => ['1m', '5m', '15m', '1h'].includes(t) || t === s.tf);
         $('chDockTf').innerHTML = dockList.map(chip).join('')
             + `<button type="button" class="ch-chip" data-dock-more aria-expanded="${dockAll}" aria-label="${dockAll ? 'Менше таймфреймів' : 'Усі таймфрейми'}">${dockAll ? '‹' : '⋯'}</button>`;
         $('chSpaceName').textContent = s.name;
-        $('chSpaceSub').textContent = sortLabel(s);
+        $('chSpaceSub').textContent = marketLabel();
         const press = (id, on) => { const b = $(id); b.setAttribute('aria-pressed', String(!!on)); b.classList.toggle('ch-on', !!on); };
-        press('chFavOnly', s.favOnly); press('chAlertsOnly', st.alertsOnly); press('chHeads', st.heads); press('chSync', st.sync); press('chFold', st.folded);
-        $('chGrid').classList.toggle('ch-heads', st.heads);
+        press('chFavOnly', s.favOnly); press('chAlertsOnly', st.alertsOnly); press('chHeads', st.hideHeads); press('chSync', st.crossSync); press('chFold', st.folded);
+        $('chGrid').classList.toggle('ch-heads', !st.hideHeads);
         $('view-charts').classList.toggle('ch-folded', st.folded);
         $('chFold').textContent = st.folded ? '›' : '‹';
         $('chFold').title = st.folded ? 'Показати панель просторів' : 'Сховати панель просторів';
@@ -107,7 +115,9 @@
         $('chMinVol').value = s.minVol1h ? s.minVol1h / 1e6 : '';
         $('chMinNatr').value = s.minNatr || '';
         $('chCompact').checked = st.compact;
-        $('chDel').disabled = st.spaces.length <= 1;
+        $('chDel').disabled = st.spaces.length <= 1 || s.locked;
+        // замкнений простір: правила, назву й фільтри не змінюємо (таймфрейм, пошук і обране — можна)
+        for (const id of ['chSort', 'chEdit', 'chName', 'chMinVol', 'chMinNatr', 'chBars']) $(id).disabled = !!s.locked;
     }
 
     function setSpace(patch) {
@@ -133,6 +143,7 @@
     // Шапка картки в один рядок, як у Digash: знак монети, тикер з .F (ф'ючерс; відкриває повний графік), таймфрейми,
     // помічник, закладка (обране) і «на весь екран». Метрики за 24 год накладені на графік угорі ліворуч.
     const CARD_TFS = ['1m', '5m', '15m', '1h'];
+    const fmtCount = tr => (tr === null || tr === undefined ? '—' : tr >= 1e6 ? (tr / 1e6).toFixed(1) + 'M' : tr >= 1e3 ? (tr / 1e3).toFixed(1) + 'K' : String(tr));
     const hue = sym => { let h = 0; for (const ch of sym) h = (h * 31 + ch.charCodeAt(0)) % 360; return h; };
     function cardHtml(r) {
         const tf = cardTf[r.symbol] || space().tf;
@@ -141,22 +152,21 @@
         return `<article class="ch-card" data-sym="${esc(r.symbol)}">
   <header class="ch-head">
     <span class="ch-logo" style="--h:${hue(base)}" aria-hidden="true">${esc(base.replace(/^1000+/, '').slice(0, 1))}</span>
-    <button type="button" class="ch-sym" data-open title="Відкрити повний графік">${esc(base)}<span class="ch-f">.F</span></button>
-    <span class="ch-tfs" role="group" aria-label="Таймфрейм картки">${CARD_TFS.map(t => `<button type="button" class="ch-mini${t === tf ? ' ch-on' : ''}" data-ctf="${t}">${t}</button>`).join('')}</span>
+    <button type="button" class="ch-sym" data-copy title="Скопіювати тикер ${esc(r.symbol)}">${esc(base)}<span class="ch-f">.F</span></button>
+    <span class="ch-tfs" role="group" aria-label="Таймфрейм картки">${CARD_TFS.map(t => `<button type="button" class="ch-mini${t === tf ? ' ch-on' : ''}" data-ctf="${t}">${C.tfLabel(t)}</button>`).join('')}</span>
     <span class="ch-badge" data-badge hidden></span>
     <span class="ch-acts">
-      <button type="button" class="ch-bot" data-assist title="Торговий помічник: сигнал і план угоди" aria-label="Торговий помічник">🤖</button>
       <button type="button" class="ch-fav${fav ? ' ch-on' : ''}" data-fav aria-pressed="${fav}" title="${fav ? 'Прибрати з обраного' : 'В обране'}" aria-label="Обране">🔖</button>
       <button type="button" class="ch-full" data-coin title="Відкрити на великому графіку (вкладка «Монети»)" aria-label="Великий графік">⤢</button>
     </span>
   </header>
   <div class="ch-body">
     <dl class="ch-stats"${st.compact ? ' hidden' : ''}>
-      <div><dt>Об 24г</dt><dd data-m="vol24"></dd></div>
-      <div><dt>Зм 24г</dt><dd data-m="chg24"></dd></div>
-      <div><dt>Вол 24г</dt><dd data-m="vola24"></dd></div>
-      <div><dt>Уг 1г</dt><dd data-m="trades1h"></dd></div>
-      <div><dt>Кор</dt><dd data-m="corrBtc"></dd></div>
+      <div><dt>Об (24г):</dt><dd data-m="vol24"></dd></div>
+      <div><dt>Зм (24г):</dt><dd data-m="chg24"></dd></div>
+      <div><dt>Вол (24г):</dt><dd data-m="vola24"></dd></div>
+      <div><dt>Уг (24г):</dt><dd data-m="trades24"></dd></div>
+      <div><dt>Кор (24г):</dt><dd data-m="corr24"></dd></div>
     </dl>
     <canvas class="ch-canvas" aria-label="Графік ${esc(base)}: колесо або щипок — масштаб, перетягування — прокрутка, подвійний клік — до останніх свічок" role="img"></canvas>
     <p class="ch-lite" aria-hidden="true"><b>${esc(base)}</b> <span data-lite-price></span> <span data-lite-chg></span></p>
@@ -170,13 +180,30 @@
         set('chg24', pct(r.chg24), tone(r.chg24));
         const vo = C.vola24(r);
         set('vola24', vo === null ? '—' : vo.toFixed(2) + '%');
-        const tr = r.trades1h;
-        set('trades1h', tr === null || tr === undefined ? '—' : tr >= 1e6 ? (tr / 1e6).toFixed(1) + 'M' : tr >= 1e3 ? (tr / 1e3).toFixed(1) + 'K' : String(tr));
-        set('corrBtc', r.corrBtc === null || r.corrBtc === undefined ? '—' : Math.round(r.corrBtc) + '%', tone(r.corrBtc));
+        // угоди й кореляція з BTC — за добу, як у Digash: з 5-хвилинних свічок біржі (288 шт.), лише для карток на екрані.
+        // Поки свічки за добу вантажаться (або біржа не дає угод, як Bybit) — «—»; кореляцію до того показуємо з потоку (~8 год).
+        if (onScreen(card)) {
+            const d = day24(r.symbol);
+            if (d) card._d24 = d;
+        }
+        const d = card._d24 || { trades: null, corr: null };
+        set('trades24', fmtCount(d.trades));
+        const corr = d.corr !== null ? d.corr : r.corrBtc;
+        set('corr24', corr === null || corr === undefined ? '—' : corr.toFixed(2) + '%', tone(corr));
         // легкий вигляд картки поза екраном (поки графік не намальовано): монета, ціна, зміна
         const lp = card.querySelector('[data-lite-price]'), lc = card.querySelector('[data-lite-chg]');
         if (lp) lp.textContent = price(r.price);
         if (lc) { lc.textContent = pct(r.chg24); lc.className = tone(r.chg24); }
+    }
+
+    // Угоди й кореляція з BTC за 24 год (C.stats24): свічки 5m за добу з кешу REST (оновлення раз на 5 хв). null — ще вантажиться.
+    function day24(sym) {
+        const cs = histCandles(sym, '5m', C.DAY_5M);
+        if (cs === null) return null;
+        const isBtc = sym === 'BTCUSDT';
+        const btc = isBtc ? cs : histCandles('BTCUSDT', '5m', C.DAY_5M);
+        if (btc === null) return null;
+        return C.stats24(cs, btc, window.RowExtras && window.RowExtras.correlation, isBtc);
     }
 
     // ---------- свічки з біржі (REST): 1h / 4h / 1d і давня історія 1m–15m ----------
@@ -317,7 +344,7 @@
         cv._candles = candles;
         if (!L.items.length) {
             ctx.fillStyle = muC; ctx.font = '12px Inter, sans-serif'; ctx.textAlign = 'center';
-            ctx.fillText(loading ? `Завантажую свічки ${tf}…` : C.isHtf(tf) ? `Свічки ${tf} недоступні` : 'Чекаю свічки…', w / 2, h / 2);
+            ctx.fillText(loading ? `Завантажую свічки ${C.tfLabel(tf)}…` : 'Немає свічок цієї монети на біржі', w / 2, h / 2);
             return;
         }
         // обсяг — напівпрозорі стовпчики внизу, колір свічки
@@ -421,7 +448,7 @@
         // панелі індикаторів під графіком: RSI 0–100 з рівнями 30/70, MACD з гістограмою, ATR
         if (indRes) indRes.panes.forEach((pn, k) => paintPane(ctx, pn, { top: h + k * paneH, height: paneH, plotW, w, first, items: L.items, count: candles.length, muC, upC, dnC, lnC: css.getPropertyValue('--ln').trim() || '#222838' }));
         // спільний хрестик: час свічки під курсором на іншій картці сітки
-        if (st.sync && syncT && syncT.src !== card && card.closest('#chGrid')) {
+        if (st.crossSync && syncT && syncT.src !== card && card.closest('#chGrid')) {
             const sx = C.xAtTime(candles, syncT.t, L.step);
             if (sx !== null && sx >= 0 && sx <= plotW) {
                 ctx.strokeStyle = muC; ctx.setLineDash([2, 3]);
@@ -728,7 +755,10 @@
         const syms = picked.map(r => r.symbol);
         $('chCount').textContent = rows.length ? `${picked.length} з ${rows.length} монет${feedSource() === 'bybit' ? ' · Bybit' : ''}${isPhone() ? ' · телефон' : ''}` : '';
         if (!rows.length) {
-            grid.innerHTML = '<p class="lv-empty">Чекаю дані з біржі… Сітка з\'явиться, щойно прийдуть перші свічки (Binance Futures, а якщо він не відповідає — Bybit).</p>';
+            // довго без даних — кажемо прямо, що біржі не відповідають (а не «чекаю» без кінця)
+            grid.innerHTML = Date.now() - startedAt > NO_DATA_MS
+                ? '<p class="lv-empty">Біржі не відповідають цьому браузеру: ні Binance Futures, ні Bybit не віддали дані. Перевірте інтернет або VPN і натисніть ↻. Сітка з\'явиться сама, щойно дані прийдуть.</p>'
+                : '<p class="lv-empty">Чекаю дані з біржі… Сітка з\'явиться, щойно прийдуть перші свічки (Binance Futures, а якщо він не відповідає — Bybit).</p>';
             shown = [];
             return;
         }
@@ -783,13 +813,34 @@
         else card.dataset.stale = '1';
     }
 
+    // Натиск на тикер копіює його (як у Digash): BTCUSDT → буфер обміну, коротко «✓ скопійовано»
+    function copyTicker(btn, sym) {
+        const done = ok => {
+            btn.classList.toggle('ch-copied', ok);
+            btn.dataset.copied = ok ? '1' : '0';
+            btn.title = ok ? `Скопійовано: ${sym}` : `Не вдалося скопіювати ${sym}`;
+            clearTimeout(btn._t); btn._t = setTimeout(() => { btn.classList.remove('ch-copied'); btn.title = `Скопіювати тикер ${sym}`; }, 1500);
+        };
+        // браузер може не відповісти на запит до буфера обміну (без дозволу) — тоді за 2 с кажемо, що не вдалося
+        let settled = false;
+        const finish = ok => { if (!settled) { settled = true; done(ok); } };
+        setTimeout(() => finish(false), 2000);
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(sym).then(() => finish(true), () => finish(false)); return; }
+        } catch (e) { /* без буфера обміну */ }
+        finish(false);
+    }
+
     function rebuild() { shown = []; renderSpaces(); renderControls(); render(); }
 
     function bind() {
         $('chSpaces').addEventListener('click', e => {
             const b = e.target.closest('button');
             if (!b) return;
+            if (b.dataset.spLock !== undefined) { setSpace({ locked: !space().locked }); rebuild(); return; }
+            if (b.hasAttribute('data-space-help')) { closePanel(); window.openTab('docs', $('nav-docs')); return; }
             if (b.dataset.spEdit !== undefined) {
+                if (space().locked) return;
                 closePanel();
                 if (window.openSpaceWizard) window.openSpaceWizard(space(), { title: `Простір «${space().name}»` }).then(next => applySpace(next, false));
                 return;
@@ -799,7 +850,7 @@
                 save(); rebuild(); return;
             }
             if (b.dataset.spDel !== undefined) {
-                if (st.spaces.length <= 1 || !confirm(`Видалити робочий простір «${space().name}»?`)) return;
+                if (st.spaces.length <= 1 || space().locked || !confirm(`Видалити робочий простір «${space().name}»?`)) return;
                 st = C.removeSpace(st, st.active);
                 for (const k of Object.keys(orderCache)) delete orderCache[k];
                 save(); rebuild(); return;
@@ -821,11 +872,11 @@
         document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('view-charts').classList.contains('ch-sheet-open')) closePanel(); });
         $('chFavOnly').addEventListener('click', () => { setSpace({ favOnly: !space().favOnly }); renderControls(); shown = []; render(); });
         $('chAlertsOnly').addEventListener('click', () => { st.alertsOnly = !st.alertsOnly; save(); if (st.alertsOnly) refreshAlertSyms(true); renderControls(); shown = []; render(); });
-        $('chHeads').addEventListener('click', () => { st.heads = !st.heads; save(); renderControls(); $('chGrid').querySelectorAll('.ch-card').forEach(drawIfSeen); });
-        $('chSync').addEventListener('click', () => { st.sync = !st.sync; syncT = null; save(); renderControls(); $('chGrid').querySelectorAll('.ch-card').forEach(drawIfSeen); });
+        $('chHeads').addEventListener('click', () => { st.hideHeads = !st.hideHeads; save(); renderControls(); $('chGrid').querySelectorAll('.ch-card').forEach(drawIfSeen); });
+        $('chSync').addEventListener('click', () => { st.crossSync = !st.crossSync; syncT = null; save(); renderControls(); $('chGrid').querySelectorAll('.ch-card').forEach(drawIfSeen); });
         $('chFold').addEventListener('click', () => { st.folded = !st.folded; save(); renderControls(); });
         $('chDel').addEventListener('click', () => {
-            if (st.spaces.length <= 1) return;
+            if (st.spaces.length <= 1 || space().locked) return;
             if (!confirm(`Видалити робочий простір «${space().name}»?`)) return;
             st = C.removeSpace(st, st.active);
             for (const k of Object.keys(orderCache)) delete orderCache[k];     // номери просторів зсунулися
@@ -837,6 +888,7 @@
             setSpace({ sort: v, sorts: [v, ...space().sorts.slice(1).filter(k => k !== v)] }); render();
         });
         $('chEdit').addEventListener('click', () => {
+            if (space().locked) return;
             closePanel();
             if (window.openSpaceWizard) window.openSpaceWizard(space(), { title: `Простір «${space().name}»` }).then(next => applySpace(next, false));
         });
@@ -854,12 +906,18 @@
         $('chBars').addEventListener('change', e => { setSpace({ bars: +e.target.value }); for (const k of Object.keys(views)) delete views[k]; render(); });
         const onTf = e => {
             const b = e.target.closest('[data-tf]'); if (!b) return;
+            tfMenu = false;
             setSpace({ tf: b.dataset.tf });
             for (const k of Object.keys(cardTf)) delete cardTf[k];
             for (const k of Object.keys(views)) delete views[k];
             shown = []; renderControls(); render();
         };
-        $('chTf').addEventListener('click', onTf);
+        $('chTf').addEventListener('click', e => {
+            // stopPropagation: кнопку перемальовано, і закриття «клік поза списком» не має її сплутати з кліком поза ним
+            if (e.target.closest('[data-tf-open]')) { e.stopPropagation(); tfMenu = !tfMenu; renderControls(); return; }
+            onTf(e);
+        });
+        document.addEventListener('click', e => { if (tfMenu && !e.target.closest('#chTf')) { tfMenu = false; renderControls(); } });
         $('chDockTf').addEventListener('click', e => {
             if (e.target.closest('[data-dock-more]')) { dockAll = !dockAll; renderControls(); return; }
             dockAll = false; onTf(e);
@@ -879,9 +937,9 @@
             if (e.target.closest('[data-fav]')) { st = C.toggleFav(st, sym); save(); shown = []; render(); return; }
             const t = e.target.closest('[data-ctf]');
             if (t) { cardTf[sym] = t.dataset.ctf; card.querySelectorAll('[data-ctf]').forEach(x => x.classList.toggle('ch-on', x === t)); draw(card); return; }
-            if (e.target.closest('[data-assist]') && window.openAssist) { window.openAssist(sym); return; }
             if (e.target.closest('[data-coin]') && window.openCoin) { window.openCoin(sym); return; }
-            if (e.target.closest('[data-open]') && window.openFuturesChart) window.openFuturesChart(sym);
+            const cp = e.target.closest('[data-copy]');
+            if (cp) copyTicker(cp, sym);
         });
 
         bindChartGestures($('chGrid'));

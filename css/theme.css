@@ -60,7 +60,7 @@ button:active { transform: scale(.98); }
 .sc-main > button.gold-btn { color: var(--actx); background: linear-gradient(135deg, var(--ac), color-mix(in srgb, var(--ac) 70%, var(--ac2))); }
 /* шапка: тонка; інструменти терміналу — лише на вкладках, яким вони потрібні */
 header.panel { padding-top: 10px; padding-bottom: 10px; }
-@media (max-width: 639px) { .hdr-sub { display: none; } }
+.hdr-sub { display: none; }
 
 /* --- вкладка «Скринер» (live) --- */
 .lv-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; }
@@ -436,7 +436,6 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 .ch-sp-acts { display: inline-flex; gap: 1px; padding-right: 4px; }
 .ch-sp-act { border: 0; background: transparent; color: var(--mu); min-width: 28px; min-height: 28px; border-radius: 8px; cursor: pointer; font-size: 13px; }
 .ch-sp-act:hover { color: var(--ac); background: color-mix(in srgb, var(--ac) 12%, transparent); }
-.ch-folded #chPanel { display: none; }
 
 /* картка: шапка в один рядок, метрики поверх графіка, бліда легка версія поза екраном */
 #chGrid .ch-card { position: relative; }
@@ -479,8 +478,8 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
     .m-nav button span { font-size: 18px; line-height: 1; filter: grayscale(.6); }
     .m-nav button.is-on { color: var(--ac); }
     .m-nav button.is-on span { filter: none; }
+    /* «Бот» виділено кольоровим значком, але не кольором вибраного розділу: інакше здається, що відкрито «Бот» */
     .m-nav button.m-bot span { filter: none; }
-    .m-nav button.m-bot { color: var(--ac); font-weight: 700; }
     .ch-desk { display: none; }
     .ch-count { display: none; }
     #view-charts { padding-bottom: 76px; }
@@ -503,4 +502,43 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
     .ch-dock .ch-chip { min-width: 30px; padding: 0 5px; font-size: 11px; }
     #chGrid .ch-stats { position: static; flex-direction: row; flex-wrap: wrap; gap: 0 10px; border-radius: 0; background: transparent; padding: 4px 8px 0; }
     #chGrid .ch-canvas { height: 290px; }
+}
+
+/* ===== Скринер і шапка як у Digash (20.12.2026) ===== */
+/* шапка: на компʼютері меню розділів у тому ж рядку, що й лого; на телефоні — назва розділу посередині, пошук і профіль */
+.hdr-title, .hdr-search { display: none; }
+header .sc-nav.hdr-nav { flex: 1 1 auto; min-width: 0; background: transparent; border: 0; padding: 0; }
+.hdr-search { width: 40px; height: 40px; border-radius: 50%; border: 0; background: transparent; color: var(--tx); font-size: 22px; cursor: pointer; }
+.ch-help { flex: 0 0 auto; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--ln); background: transparent; color: var(--mu); font: 600 13px Inter, sans-serif; cursor: pointer; }
+.ch-help:hover { color: var(--ac); border-color: var(--ac); }
+.ch-lock { margin-right: 4px; font-size: 11px; }
+.ch-sp-act.ch-on { color: var(--ac); }
+#chGrid .ch-sym.ch-copied { color: var(--up); }
+#chTf { position: relative; }
+.ch-tf-btn { width: auto; min-width: 56px; padding: 0 10px; font: 600 13px 'JetBrains Mono', monospace; }
+.ch-tf-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; display: flex; flex-direction: column; gap: 2px; min-width: 70px; padding: 4px; border: 1px solid var(--ln); border-radius: 12px; background: var(--pan); box-shadow: 0 12px 30px -12px rgba(0, 0, 0, .7); }
+.ch-tf-menu[hidden] { display: none; }
+@media (max-width: 639px) {
+    header.panel > div:first-child { flex-wrap: nowrap; }
+    .brand-name, .hdr-btc { display: none; }
+    .hdr-title { display: block; flex: 1 1 auto; min-width: 0; text-align: center; font: 700 17px Inter, sans-serif; color: var(--tx); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .hdr-search { display: inline-grid; place-items: center; }
+    .ch-row { display: contents; }
+}
+@media (min-width: 640px) {
+    /* один рядок над сіткою: простори ліворуч; таймфрейм, ⚙, пошук і кнопки праворуч */
+    .ch-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 10px; }
+    .ch-row > #chPanel { order: 0; flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .ch-row > #chTop { order: 1; flex: 0 1 auto; margin: 0; }
+    .ch-row > .ch-note { order: 2; flex-basis: 100%; margin: 0; }
+    #chPanel .ch-spaces { margin: 0; }
+    #chPanel .ch-toolbar { margin: 0 0 0 auto; }
+    #chPanel .ch-inline, #chEdit { display: none; }        /* сортування й майстер — через ✎ на просторі, як у Digash */
+    .ch-find { flex: 0 1 190px; min-height: 40px; }
+    #chMore { margin: 0; }
+    #chMore > summary { list-style: none; display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--ln); background: var(--pan2); cursor: pointer; }
+    #chMore > summary::-webkit-details-marker { display: none; }
+    .ch-more-txt { display: none; }
+    #chMore[open] { flex-basis: 100%; order: 5; }
+    .ch-folded #chSpaces { display: none; }
 }
