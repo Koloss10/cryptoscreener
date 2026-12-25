@@ -108,8 +108,11 @@
 <span class="st-seg" role="radiogroup" aria-label="Профіль ризику">${seg}</span>
 <ul class="st-facts">${facts}</ul>
 <details class="st-how"><summary>Як працює</summary><ol>${t.how.map(h => `<li>${esc(h)}</li>`).join('')}</ol></details>
-${act}${statsHtml(x.id)}<div class="st-out">${resHtml(results[x.id], p)}</div></article>`;
+${act}${stopHtml(x.id, isLive(x.id))}${statsHtml(x.id)}<div class="st-out">${resHtml(results[x.id], p)}</div></article>`;
     }
+
+    // «Зупинити й чекати» / «Закрити зараз» цієї стратегії (bot-stop.js)
+    const stopHtml = (id, live) => (window.botStop ? window.botStop.card(id, live) : '');
 
     // Результат стратегії на Bybit Demo за 30 днів: показуємо, якщо стратегія торгує або вже мала угоди
     function statsHtml(id) {
@@ -271,7 +274,7 @@ ${l.length ? `<ul class="st-chips">${chips}</ul>` : ''}<span class="st-add"><inp
         box.innerHTML = S.LIST.map(card).join('') + `<article class="st-card" data-fam="bos">
 <header><span class="st-fam"><span aria-hidden="true">🏗️</span> Структура</span><span class="st-badge" data-k="check">Конструктор нижче</span></header>
 <h4>Злам структури</h4><p class="st-short">Каскад рівнів і вхід на підході до першого з них. Повний конструктор з усіма налаштуваннями — нижче.</p>
-<button type="button" class="lv-btn" data-bos>Відкрити конструктор</button>${statsHtml('bos')}</article>`;
+<button type="button" class="lv-btn" data-bos>Відкрити конструктор</button>${stopHtml('bos', !!(window.botBosLive && window.botBosLive()))}${statsHtml('bos')}</article>`;
     }
 
     function sym(v) {

@@ -139,6 +139,7 @@ ${s.groups.map(g => `<div class="bc-grp">${g.title ? `<h4>${esc(g.title)}</h4>` 
         if ($('bcLive')) $('bcLive').checked = cfg.live;
         render();
     };
+    window.botBosLive = () => saved.live;
     window.botBosRead = () => { read(); return cfg; };
     window.addEventListener('DOMContentLoaded', () => { if ($('bcForm') && C) bind(); });
 })();

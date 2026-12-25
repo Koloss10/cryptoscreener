@@ -128,17 +128,23 @@ export async function manageDca(t, env) {
     await env.save(plan);
 }
 
-// Зняти всі ордери угоди, потім закрити залишок позиції й записати результат. Не вдалося зняти — угода лишається відкритою.
-async function endDeal(t, plan, reason, text, hasPos, env) {
-    const { ex, log, deps } = env, sym = t.symbol;
+// Зняти всі ордери угоди; повертає, скількох зняти не вдалося
+export async function dropOrders(t, plan, { ex, log }) {
     // усі страхувальні, незалежно від позначки: ордер, відповідь на який загубилась (on: false), може бути на біржі;
     // ордера немає — біржа відповідає 110001, cancel вважає це знятим
     const links = [...(plan.steps || []).map(x => rungLink(t.link, x.k)), ...(plan.tpLink ? [plan.tpLink] : [])];
     let failed = 0;
     for (const l of links) {
-        try { await ex.cancel(sym, l); } catch (e) { failed++; log.push(`${sym}: ордер ${l.slice(-3)} не знято (${short(e)})`); }
+        try { await ex.cancel(t.symbol, l); } catch (e) { failed++; log.push(`${t.symbol}: ордер ${l.slice(-3)} не знято (${short(e)})`); }
     }
-    if (failed) { log.push(`${sym}: угоду DCA ще не закрито — не всі ордери знято, повторю наступного запуску`); return env.save(plan); }
+    if (failed) log.push(`${t.symbol}: угоду DCA ще не закрито — не всі ордери знято, повторю наступного запуску`);
+    return failed;
+}
+
+// Зняти всі ордери угоди, потім закрити залишок позиції й записати результат. Не вдалося зняти — угода лишається відкритою.
+async function endDeal(t, plan, reason, text, hasPos, env) {
+    const { ex, deps } = env, sym = t.symbol;
+    if (await dropOrders(t, plan, env)) return env.save(plan);
     if (hasPos) {
         try { await deps.closePosition(ex, sym, exitLink(t.link)); }
         catch (e) { if (e && e.code !== DUP) throw e; }

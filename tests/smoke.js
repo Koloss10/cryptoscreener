@@ -887,6 +887,59 @@ async function run(name, fn, browser) {
         return saved;
     }
 
+    await run('bot stop: wait and close buttons, list before closing, one request, closing state', async page => {
+        const row = { enabled: true, settings: { exchange: 'bybit', symbols: ['BTCUSDT'], deposit: 1000, strat: { dca: { p: 'calm', live: true } } }, last_run_at: null, last_note: null };
+        const base = { status: 'open', exchange: 'bybit', notional: 50, lev: 3, entry: 100, created_at: new Date().toISOString(), close_req: null };
+        const trades = [{ ...base, id: 1, symbol: 'BTCUSDT', side: 'long', strategy: 'dca' }, { ...base, id: 2, symbol: 'APTUSDT', side: 'short', strategy: null }];
+        const calls = await tradeSetup(page, { fn: () => ({ status: 200, json: { positions: [{ symbol: 'BTCUSDT', amt: 1, pnl: -1.25 }, { symbol: 'APTUSDT', amt: -1, pnl: 2 }, { symbol: 'XRPUSDT', amt: 5, pnl: 99 }] } }) });
+        await botRoutes(page, { row, trades });
+        const sent = []; let fail = false;
+        await page.route(`**/${SB_HOST}/rest/v1/rpc/bot_stop`, r => {
+            if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 200, headers: CORS });
+            const b = JSON.parse(r.request().postData()); sent.push(b);
+            if (fail) return r.fulfill({ status: 400, contentType: 'application/json', headers: CORS, body: '{"message":"mfa required"}' });
+            if (b.p_strategy) row.settings.strat[b.p_strategy].live = false; else row.enabled = false;
+            if (b.p_close) for (const t of trades) if (!b.p_strategy || t.strategy === b.p_strategy) t.close_req = new Date().toISOString();
+            return r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: '1' });
+        });
+        const shot = async n => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${n}.png` }); };
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForFunction(() => /0,75/.test(document.getElementById('bsHead').textContent));
+        assert.match(await page.textContent('#bsHead'), /2 угоди, зараз \+0,75 USDT/);
+        assert.ok(calls.exchange.every(x => x.action === 'positions'));
+        await shot('stop-panel');
+        // картка стратегії: лише її угода; перше натискання нічого не надсилає
+        await page.click('[data-bs="dca"] [data-stop="close"]');
+        assert.equal(await page.locator('#bsList li').count(), 1); assert.match(await page.textContent('#bsList'), /BTC.*−1,25/s);
+        assert.match(await page.textContent('#bsDlg'), /докупили ту саму монету/);
+        assert.equal(sent.length, 0);
+        await page.click('#bsNo'); assert.equal(sent.length, 0);
+        // відмова сервера видна, стан не змінився
+        fail = true; await page.click('#bsBtns [data-stop="wait"]');
+        await page.waitForFunction(() => /2FA/.test(document.getElementById('bsMsg').textContent)); fail = false;
+        assert.equal(await page.textContent('#boState'), 'Увімкнено');
+        // закрити угоди стратегії: подвійне натискання — один запит
+        sent.length = 0;
+        await page.click('[data-bs="dca"] [data-stop="close"]'); await shot('stop-dialog');
+        await page.evaluate(() => { const b = document.getElementById('bsYes'); b.click(); b.click(); });
+        await page.waitForFunction(() => /Закривається: BTC/.test(document.getElementById('bsWait').textContent));
+        assert.deepEqual(sent, [{ p_close: true, p_strategy: 'dca' }]);
+        assert.equal(await page.isChecked('.st-card[data-id="dca"] [data-live]'), false);
+        assert.equal(await page.isDisabled('[data-bs="dca"] [data-stop="close"]'), true);
+        // увесь бот: зупинити й чекати, потім увімкнути знову
+        await page.click('#bsBtns [data-stop="wait"]');
+        await page.waitForSelector('#bsBtns [data-stop="on"]');
+        assert.deepEqual(sent[1], { p_close: false, p_strategy: null });
+        assert.equal(await page.textContent('#boState'), 'Вимкнено');
+        assert.equal(await page.isEnabled('#bsBtns [data-stop="close"]'), true); await shot('stop-off');
+        for (const width of [320, 1024]) {
+            await page.setViewportSize({ width, height: 800 });
+            await page.evaluate(() => { const v = innerWidth > 400 ? 'light' : 'dark'; if (v === 'light') Object.assign(document.documentElement.dataset, { theme: v, tone: v }); });
+            assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'ширина ' + width); await shot('stop-' + width);
+        }
+        await page.locator('.st-card[data-id="dca"]').scrollIntoViewIfNeeded(); await shot('stop-card');
+    }, browser);
+
     await run('bot tab: highlighted button in the top menu and in the phone bottom menu', async page => {
         await tradeSetup(page, { session: null });
         // телефон: «Бот» у нижньому меню (Плотності переїхали в «Ще»)

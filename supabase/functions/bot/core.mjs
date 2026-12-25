@@ -117,3 +117,12 @@ export function drawdownUsd(closed) {
 
 // Чи досягнуто межі просадки для паузи (налаштування з normalizeBot)
 export const ddLimitHit = (closed, s) => drawdownUsd(closed) >= s.deposit * s.ddPausePct / 100;
+
+// «Закрити зараз»: закрити позицію ринком і переконатися, що її немає. left — що лишилось (частково або біржа ще не оновила) → повторити
+export async function closeFully(ex, deps, symbol) {
+    const f = await deps.closePosition(ex, symbol, newLink(deps.rand));       // reduceOnly: повтор не відкриє нової позиції
+    const left = (await ex.positions(symbol)).find(p => p.symbol === symbol && p.amt !== 0);
+    return { f, left: left ? Math.abs(left.amt) : 0 };
+}
+// Власник зупинив бота або стратегію, поки тривав запуск: база не дала записати угоду, ордер не надсилали (bot_trade_guard)
+export const isStopped = e => /bot stopped/.test(String((e && e.message) || ''));

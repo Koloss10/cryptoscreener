@@ -20,8 +20,8 @@
 import { BOS_MAX_USD, BOS_HOLD_MIN, liveIssues, pickUniverse, toColumns, tradeCtx, seriesPausedUntil, entryFor,
     takeLegs, legLink, exitLink, manage, roundTick, REASON_UA } from './bos-live.mjs';
 import { bybitWindow, bybitTickers } from './market.mjs';
-import { newLink } from './core.mjs';
-import { manageDca, dcaEntrySize, dcaNewPlan, dcaBudgetOf } from './dca-live.mjs';
+import { newLink, closeFully, isStopped } from './core.mjs';
+import { manageDca, dropOrders, dcaEntrySize, dcaNewPlan, dcaBudgetOf } from './dca-live.mjs';
 import * as DN from './den-live.mjs';
 import { resultOf, settle, needQty } from './settle.mjs';
 import { createWatch } from './watch.mjs';
@@ -114,7 +114,7 @@ export async function runBos(u, deps, ctx) {
         if (dcaLive) await explained(deps.SC.DCA_ID, async () => { if (!hold) await tryDca(); });
     }
     // Щонайбільше один вхід за запуск: далі лише облік сигналів
-    function afterEntry() { holdOn(activeCount() + 1 >= s.maxOpen ? 'slots' : 'one', 'Щойно відкрито угоду: наступний вхід — не раніше ніж за хвилину.'); }
+    function afterEntry() { if (!hold) holdOn(activeCount() + 1 >= s.maxOpen ? 'slots' : 'one', 'Щойно відкрито угоду: наступний вхід — не раніше ніж за хвилину.'); }
     // Стратегія без рівнів для показу: пояснення — те, що вона сама написала в статус
     async function explained(id, fn) {
         const n = notes.length;
@@ -133,6 +133,7 @@ export async function runBos(u, deps, ctx) {
     async function manageOne(t) {
         const pos = posBy.get(t.symbol);
         const plan = t.plan || {};
+        if (t.close_req) return closeAsked(t, plan, pos);
         if (plan.kind === 'dca') return dcaOne(t, pos);
         if (!pos) return finish(t, 'exchange', 'позиції на біржі вже немає (стоп або тейки біржі)');
         if (plan.strat === 'denBounce' && plan.wall && deps.D && await wallLeft(t, plan)) {
@@ -150,6 +151,18 @@ export async function runBos(u, deps, ctx) {
         }
         const next = await protect(t, res.plan);
         await deps.updateTrade(t.id, { plan: next });
+    }
+
+    // «Закрити зараз» (bot_stop). В усереднення спершу знімаємо страхувальні, щоб вони не відкрили позицію знову.
+    // Не все знято чи закрито — угода лишається відкритою, повторимо наступного запуску.
+    async function closeAsked(t, plan, pos) {
+        const dca = plan.kind === 'dca';
+        if (dca && await dropOrders(t, plan, { ex, log })) return;
+        if (pos) {
+            const { left } = await closeFully(ex, deps, t.symbol);
+            if (left) { log.push(`${t.symbol}: закрито не все (лишилось ${left}), повторю`); return; }
+        }
+        await finish(dca ? { ...t, plan: { ...plan, legs: [] } } : t, 'manual', 'закрито на ваше прохання');
     }
 
     // «Відскок від плотності»: чи зникла заявка, від якої входили (стакан не прочитано — перевіримо наступного запуску)
@@ -431,8 +444,16 @@ export async function runBos(u, deps, ctx) {
             return false;
         }
         const side = plan.dir > 0 ? 'long' : 'short', link = newLink(deps.rand);
-        const id = await deps.insertTrade({ user_id: uid, exchange: 'bybit', symbol: sym, side, notional, lev, sl: plan.stop, tp: plan.target,
-            entry: price, link, status: 'opening', strategy, plan });
+        let id;
+        try {
+            id = await deps.insertTrade({ user_id: uid, exchange: 'bybit', symbol: sym, side, notional, lev, sl: plan.stop, tp: plan.target,
+                entry: price, link, status: 'opening', strategy, plan });
+        } catch (e) {
+            if (!isStopped(e)) throw e;
+            sent = { code: 'off', text: `«${label}» щойно зупинено, входу немає` };
+            holdOn('off', sent.text + '.'); notes.push(hold.text);
+            return true;
+        }
         let f;
         try { f = await deps.marketNotional(ex, sym, side === 'long' ? 'BUY' : 'SELL', notional, lev, link); }
         catch (e) {

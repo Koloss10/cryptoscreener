@@ -24,6 +24,7 @@
     <link rel="stylesheet" href="css/bot-results.css">
     <link rel="stylesheet" href="css/bot-own.css">
     <link rel="stylesheet" href="css/bot-watch.css">
+    <link rel="stylesheet" href="css/bot-stop.css">
     <link rel="stylesheet" href="css/crowd.css">
 </head>
 <body class="min-h-screen p-2 sm:p-3 pb-16">
@@ -461,6 +462,23 @@
         </div>
         <p id="boGate" class="lv-note lv-warn">Увійдіть в акаунт Scope у вкладці «Торгівля», щоб налаштувати бота.</p>
         <button type="button" id="boGo" class="lv-btn" data-go-trade>Перейти до входу й ключів</button>
+        <section id="bsRoot" class="bs" aria-label="Зупинити бота або закрити угоди" hidden>
+            <p id="bsHead" class="bs-head"></p>
+            <p id="bsNote" class="lv-note"></p>
+            <p id="bsWait" class="bs-wait" role="status" hidden></p>
+            <div id="bsBtns" class="bs-btns"></div>
+            <p id="bsMsg" class="lv-note" role="status"></p>
+        </section>
+        <dialog id="bsDlg" class="bs-dlg" aria-labelledby="bsTitle">
+            <h3 id="bsTitle"></h3>
+            <ul id="bsList" class="bs-list"></ul>
+            <p id="bsWhat"></p>
+            <p>Закриття за ринком: біржа візьме комісію, а ціна може трохи відрізнятися. Якщо ви самі докупили ту саму монету на цьому рахунку, закриється все разом, бо для біржі це одна позиція.</p>
+            <div class="bs-btns">
+                <button type="button" id="bsNo" class="lv-btn">Скасувати</button>
+                <button type="button" id="bsYes" class="lv-btn lv-sell"></button>
+            </div>
+        </dialog>
         <section id="brRoot" class="br" aria-labelledby="brTitle" hidden>
             <div class="br-head">
                 <h3 id="brTitle" class="bo-h">Результати</h3>
@@ -744,6 +762,8 @@
     <script src="js/trade/bot-bos.js" defer></script>
     <script src="js/trade/bot-results-core.js" defer></script>
     <script src="js/trade/bot-results.js" defer></script>
+    <script src="js/trade/bot-stop-core.js" defer></script>
+    <script src="js/trade/bot-stop.js" defer></script>
     <script src="js/trade/bot-watch-core.js" defer></script>
     <script src="js/trade/crowd-core.js" defer></script>
     <script src="js/trade/crowd.js" defer></script>
