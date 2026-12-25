@@ -3,7 +3,9 @@
 // Мережа й база передаються через d, тож запуск тестується без Deno: tests/market-server.test.mjs.
 import { HOSTS, parseBybitTickers, parseBybitKlines, bybitBook } from './market.mjs';
 
-export const COINS = 40;
+export const COINS = 40;                    // без акцій, індексів і сировини (TRADFI)
+export const START_DELAY_MS = 20000;        // бот і алерти стартують на нульовій секунді й ходять до Bybit тією ж адресою: пропускаємо їх уперед
+export const REQUEST_GAP_MS = 100;          // не частіше 10 запитів на секунду
 export const CANDLES = 130;                 // горизонт сигналу — 60 свічок, похилі лінії дивляться на 2 × 60
 export const BOOK_LIMIT = 500;              // Bybit linear: найбільше рівнів на бік
 export const WALL_OPTS = { minUsd: 100000, minRatio: 8, maxDistPct: 5, perSide: 5 };
@@ -12,9 +14,24 @@ export const WALL_KEEP_MS = 3 * 60000;      // книга монети не ві
 const CONCURRENCY = 8;
 const MIN = 60000;
 const USDT = /^[A-Z0-9]{1,20}USDT$/;
+const ALSO_SKIP = ['SPCXUSDT'];            // акції SpaceX: у TRADFI (список за контрактами Binance) їх немає
 
 const round = (v, digits) => Number(v.toPrecision(digits));
 const result = j => { if (!j || j.retCode !== 0 || !j.result) throw new Error((j && j.retMsg) || 'порожня відповідь'); return j.result; };
+
+// Запити до Bybit по одному на REQUEST_GAP_MS. Щойно Bybit каже «забагато запитів», решту цього запуску пропускаємо:
+// ліміт спільний із торговим ботом, а збирач може почекати хвилину.
+function pacedApi(d, report) {
+    let next = 0;
+    return async query => {
+        const at = Math.max(d.now(), next);
+        next = at + REQUEST_GAP_MS;
+        if (at > d.now()) await d.sleep(at - d.now());
+        if (report.limited) throw new Error('ліміт Bybit, пропущено');
+        try { return result(await d.fetchJson(`${HOSTS.bybit}/v5/market/${query}`)); }
+        catch (e) { if (/too many visits|rate limit|HTTP (403|429)/i.test(String(e && e.message))) report.limited = true; throw e; }
+    };
+}
 
 // Задачі з обмеженою кількістю одночасних запитів; помилка однієї монети не зупиняє інших
 async function pool(items, errors, fn) {
@@ -90,30 +107,32 @@ const toRow = (s, style) => ({ id: s.id, symbol: s.symbol, type: s.type, side: s
     status: s.status, r: s.r, closed_t: s.closedAt || null });
 const fromRow = r => ({ id: r.id, symbol: r.symbol, type: r.type, side: r.side, style: r.style, time: +r.t, entry: +r.entry, stop: +r.stop, take: +r.take, status: r.status, r: r.r });
 
-async function runStyle(d, style, tickers, walls, now, report) {
+async function runStyle(d, api, style, tickers, walls, now, report) {
     const F = d.Formations, tf = F.STYLES[style].tf;
     const saved = (await d.openSignals(style, now - F.P.cooldownMs * tf)).map(fromRow).sort((a, b) => a.time - b.time);
     const top = tickers.map(t => t.symbol);
     const symbols = [...new Set([...top, ...saved.filter(s => s.status === 'open').map(s => s.symbol)])];
     const candles = await pool(symbols, report.errors, async s =>
-        closedOnly(parseBybitKlines(result(await d.fetchJson(`${HOSTS.bybit}/v5/market/kline?category=linear&symbol=${s}&interval=${tf}&limit=${CANDLES}`))), tf, now));
+        closedOnly(parseBybitKlines(await api(`kline?category=linear&symbol=${s}&interval=${tf}&limit=${CANDLES}`)), tf, now));
     const wallsBy = new Map();
     for (const w of walls) wallsBy.set(w.symbol, [...(wallsBy.get(w.symbol) || []), { ...w, ageMs: now - w.firstSeen, updatedAt: w.seenAt }]);
     const step = formStep(F, style, saved, candles, top, wallsBy, now);
     if (step.added.length) await d.addSignals(step.added.map(s => toRow(s, style)));
     if (step.closed.length) await d.closeSignals(step.closed.map(s => toRow(s, style)));
     report.added += step.added.length; report.closed += step.closed.length;
-    return candles.size > 0;
+    return candles.size > 0 && !report.limited;
 }
 
 export async function runMarket(d) {
-    const now = d.now(), report = { coins: 0, walls: 0, styles: [], added: 0, closed: 0, errors: [] };
-    const tickers = parseBybitTickers(result(await d.fetchJson(`${HOSTS.bybit}/v5/market/tickers?category=linear`))).filter(t => USDT.test(t.symbol)).slice(0, COINS);
+    await d.sleep(START_DELAY_MS);
+    const now = d.now(), report = { limited: false, coins: 0, walls: 0, styles: [], added: 0, closed: 0, errors: [] };
+    const api = pacedApi(d, report), skip = new Set([...d.TRADFI, ...ALSO_SKIP]);
+    const tickers = parseBybitTickers(await api('tickers?category=linear')).filter(t => USDT.test(t.symbol) && !skip.has(t.symbol)).slice(0, COINS);
     if (!tickers.length) throw new Error('Bybit не дав списку монет');
     report.coins = tickers.length;
 
     const books = await pool(tickers.map(t => t.symbol), report.errors, async s => {
-        const book = d.Density.parseBook(bybitBook(result(await d.fetchJson(`${HOSTS.bybit}/v5/market/orderbook?category=linear&symbol=${s}&limit=${BOOK_LIMIT}`))));
+        const book = d.Density.parseBook(bybitBook(await api(`orderbook?category=linear&symbol=${s}&limit=${BOOK_LIMIT}`)));
         if (!book) throw new Error('стакан порожній');
         return book;
     });
@@ -124,7 +143,7 @@ export async function runMarket(d) {
     const slots = { ...((await d.getFact('fslots')) || {}) };
     for (const style of dueStyles(d.Formations, slots, now)) {
         try {
-            if (await runStyle(d, style, tickers, dens.walls, now, report)) { slots[style] = Math.floor(now / (d.Formations.STYLES[style].tf * MIN)); report.styles.push(style); }
+            if (await runStyle(d, api, style, tickers, dens.walls, now, report)) { slots[style] = Math.floor(now / (d.Formations.STYLES[style].tf * MIN)); report.styles.push(style); }
         } catch (e) { report.errors.push(`${style}: ${String((e && e.message) || e).slice(0, 120)}`); }
     }
     await d.setFact('fslots', { ...slots, since: slots.since || now });
