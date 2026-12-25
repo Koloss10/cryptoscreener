@@ -61,6 +61,7 @@ ${ok ? '' : `<p>${esc(W.reasonOf(x.reason))}${x.note && !['slots', 'one', 'busy'
             if (a.error || b.error) throw new Error((a.error || b.error).message);
             if (st.c !== c) return;
             Object.assign(st, { row: (a.data && a.data[0]) || null, rows: b.data || [], err: '' });
+            if (window.optPanel) window.optPanel.sync();
             if (window.crowdPanel) window.crowdPanel.sync(c, window.CrowdCore.coinsOf(st.row && st.row.enabled ? st.row.watch : null, st.row && st.row.symbols));
         } catch (e) { st.err = 'Не вдалося прочитати, що робить бот: ' + (e.message || e); }
         draw();
@@ -80,7 +81,7 @@ ${ok ? '' : `<p>${esc(W.reasonOf(x.reason))}${x.note && !['slots', 'one', 'busy'
 
     window.botWatch = {
         load: c => { st.c = c; $('bwRoot').hidden = false; return read(); },
-        hide: () => { Object.assign(st, { c: null, row: null, rows: null }); if ($('bwRoot')) { $('bwRoot').hidden = true; $('bwBody').innerHTML = ''; } if (window.crowdPanel) window.crowdPanel.hide(); },
+        hide: () => { Object.assign(st, { c: null, row: null, rows: null }); if ($('bwRoot')) { $('bwRoot').hidden = true; $('bwBody').innerHTML = ''; } if (window.crowdPanel) window.crowdPanel.hide(); if (window.optPanel) window.optPanel.hide(); },
     };
     window.addEventListener('DOMContentLoaded', () => { if ($('bwRoot')) bind(); });
 })();

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://www.okx.com https://api.bitget.com https://api.gateio.ws https://fapi.binance.com wss://fstream.binance.com https://api.binance.com https://data-api.binance.vision https://api.bybit.com https://ozffbhmfyoerdiosbfqq.supabase.co https://raw.githubusercontent.com https://api.telegram.org https://o4512438054551552.ingest.de.sentry.io; object-src 'none'; base-uri 'none'; form-action 'self'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://www.okx.com https://api.bitget.com https://api.gateio.ws https://fapi.binance.com wss://fstream.binance.com https://api.binance.com https://data-api.binance.vision https://api.bybit.com https://ozffbhmfyoerdiosbfqq.supabase.co https://raw.githubusercontent.com https://www.deribit.com https://api.telegram.org https://o4512438054551552.ingest.de.sentry.io; object-src 'none'; base-uri 'none'; form-action 'self'">
     <title>Okavo Scope — скринер криптовалют</title>
     <meta name="description" content="Скринер графіків ф'ючерсів, плотності в стакані, алерти 24/7, лістинги, формації, торгівля на Demo/Testnet і бот.">
     <meta name="theme-color" content="#0B0D12">
@@ -525,6 +525,12 @@
             <p class="lv-note">Хто тримає ф'ючерси BTC та ETH на біржі CME, у контрактах. Звіт виходить приблизно раз на тиждень і показує минулі дні. «Зміна» — Long мінус Short проти минулого звіту. Short хедж-фондів часто лише страхує куплені монети.</p>
             <div id="cwFunds"></div>
         </section>
+        <section id="opRoot" class="bw" aria-labelledby="opTitle" hidden>
+            <h3 id="opTitle" class="bo-h">Опціони</h3>
+            <p class="lv-note">Біржа Deribit, BTC та ETH. Кол — право купити за відомою ціною, пут — право продати. Згоряння — мить, коли строк опціону закінчується. Лише для перегляду: бот на ці дані не зважає.</p>
+            <div id="opBody"><p class="lv-note">Завантажую дані Deribit…</p></div>
+            <p class="lv-note">Типовий рух — оцінка з цін опціонів, а не прогноз напрямку. Багато путів часто означає захист куплених монет, а не очікування падіння.</p>
+        </section>
         <section class="st" aria-labelledby="stTitle">
             <h3 id="stTitle" class="bo-h">Стратегії</h3>
             <p class="lv-note">Десять стратегій у шести групах. У кожної три готові профілі ризику й «Свій», який ви задаєте в конструкторі. Перевірка на історії рахує всі три профілі на хвилинних свічках Bybit за останні ~3,5 доби для вибраної монети; це не обіцянка прибутку. Шість стратегій на свічках можна ввімкнути перемикачем «Торгувати на Bybit Demo»: бот торгує ними на монетах, які ви вибрали для кожної стратегії (будь-які пари USDT з Bybit, до 20 на стратегію; не вибрано — пари з налаштувань бота), лише коли бот увімкнено. На одній монеті одночасно — лише одна угода, хоч би яка стратегія її відкрила. «Злам структури» налаштовується окремим конструктором нижче.</p>
@@ -741,6 +747,8 @@
     <script src="js/trade/bot-watch-core.js" defer></script>
     <script src="js/trade/crowd-core.js" defer></script>
     <script src="js/trade/crowd.js" defer></script>
+    <script src="js/trade/options-core.js" defer></script>
+    <script src="js/trade/options.js" defer></script>
     <script src="js/trade/bot-watch.js" defer></script>
     <script src="js/trade/bot.js" defer></script>
 </body>

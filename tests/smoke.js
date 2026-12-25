@@ -48,6 +48,7 @@ async function run(name, fn, browser) {
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     page.on('console', m => { if (/Content Security Policy|violates the following/i.test(m.text())) errors.push('CSP: ' + m.text().slice(0, 200)); });
+    await page.route('**/www.deribit.com/**', r => r.abort());
     await page.route('**/api.bybit.com/**', r => r.abort());           // запасне джерело Bybit: без мережі, якщо тест не підмінить сам
     try { await fn(page); assert.deepEqual(errors, [], 'page errors'); console.log('ok   ' + name); }
     catch (e) { console.error('FAIL ' + name + ': ' + e.message); process.exitCode = 1; }
@@ -1441,6 +1442,32 @@ async function run(name, fn, browser) {
         if (process.env.SHOTS) for (const [w, th] of [[360, 'light'], [1024, 'dark']]) {
             await page.setViewportSize({ width: w, height: 900 }); await page.evaluate(t => { document.documentElement.dataset.theme = t; }, th); await page.waitForTimeout(400);
             await page.locator('#cwRoot').screenshot({ path: `${process.env.SHOTS}/cw-${w}.png` });
+        }
+        for (const w of [320, 360, 768, 1440]) { await page.setViewportSize({ width: w, height: 800 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, String(w)); }
+    }, browser);
+
+    await run('bot tab: options block shows expected move, expiries and put/call, warns about a big expiry, survives no answer, 320 px', async page => {
+        await tradeSetup(page); await botRoutes(page, { row: { enabled: true, settings: { exchange: 'bybit', symbols: ['BTCUSDT'], deposit: 1000 }, last_run_at: new Date().toISOString(), last_note: null } });
+        const M = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'], day = n => { const d = new Date(Date.now() + n * 864e5); return `${d.getUTCDate()}${M[d.getUTCMonth()]}${String(d.getUTCFullYear()).slice(2)}`; };
+        const J = body => ({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(body) }), row = (n, oi) => ({ instrument_name: n, open_interest: oi, estimated_delivery_price: 50000 });
+        let n = 0, down = true;
+        await page.route('**/www.deribit.com/**', r => {
+            const u = r.request().url(), eth = u.includes('currency=ETH'); n++;
+            if (down) return r.abort();
+            if (u.includes('volatility')) return r.fulfill(J({ result: { data: [[Date.now() - 864e5, 0, 0, 0, 64], [Date.now(), 0, 0, 0, 63]] } }));
+            return r.fulfill(J({ result: eth ? [row(`ETH-${day(1)}-1500-C`, 1e5), row(`ETH-${day(90)}-1500-P`, 9e5)] : [row(`BTC-${day(1)}-60000-C`, 2e5), row(`BTC-${day(20)}-60000-P`, 1e5), row(`BTC-${day(90)}-60000-C`, 2e5)] }));
+        });
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForSelector('#opRoot:not([hidden])'); await page.locator('#opRoot').scrollIntoViewIfNeeded();
+        await page.waitForFunction(() => /Deribit не відповів/.test(document.getElementById('opBody').textContent));
+        down = false; await page.clock.install({ time: Date.now() + 3 * 60e3 }); await page.evaluate(() => window.optPanel.sync());
+        await page.waitForSelector('.op-table'); const t = (await page.textContent('#opBody')).replace(/\s+/g, ' ');
+        assert.match(t, /BTC: .* згорає 40 % усіх опціонів/); assert.doesNotMatch(t, /ETH: .* згорає/); assert.match(t, /Типовий рух за добу±3,3 %±3,3 %/); assert.match(t, /DVOL\)63−1,0 за добу/);
+        assert.match(t, /40 % усіх, \$10,0 млрд/); assert.match(t, /Путів на 1 кол0,259,00/);
+        const was = n; await page.evaluate(() => window.optPanel.sync()); assert.equal(n, was, 'не частіше ніж раз на 10 хв');
+        if (process.env.SHOTS) for (const [w, th] of [[360, 'light'], [1024, 'dark']]) {
+            await page.setViewportSize({ width: w, height: 900 }); await page.evaluate(x => { document.documentElement.dataset.theme = x; }, th);
+            await page.locator('#opRoot').screenshot({ path: `${process.env.SHOTS}/op-${w}.png` });
         }
         for (const w of [320, 360, 768, 1440]) { await page.setViewportSize({ width: w, height: 800 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, String(w)); }
     }, browser);
