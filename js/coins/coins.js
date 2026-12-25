@@ -39,6 +39,7 @@
             case 'x': return v === null || v === undefined ? '—' : '×' + v.toFixed(1);
             case 'count': return count(v);
             case 'corr': return v === null || v === undefined ? '—' : Math.round(v) + '%';
+            case 'int': return v === null || v === undefined ? '—' : String(Math.round(v));
             case 'fund': return v === null || v === undefined ? '—' : (v * 100).toFixed(4) + '%';
             default: return String(v);
         }

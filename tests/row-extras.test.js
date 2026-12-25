@@ -51,6 +51,22 @@ test('extendRows: changes for 1m, 30m and 4h, trades for 5 and 15 minutes; too l
     assert.equal(short.chg240, null);
 });
 
+test('extendRows: NATR 1m, RSI 5m, place in the 24h range and difference with BTC; unknown inputs give null', () => {
+    const I = require('../js/charts/indicators-core.js');
+    const btc = series(200, i => 100 + i * 0.1), eth = series(200, i => 50 + i * 0.1);
+    const extra = X.pageExtra({ Metrics, IndicatorsCore: I });
+    const go = (t, e = extra, b = btc) => X.extendRows([{ symbol: 'ETHUSDT' }], s => (s === 'BTCUSDT' ? b : eth), () => t, Metrics.aggregate, e)[0];
+    const last = eth[199].close, r = go({ highPrice: String(last + 1), lowPrice: String(last - 3) });
+    assert.equal(Math.round(r.pos24), 75);
+    assert.equal(r.rsi5, 100);                                               // лише зростання
+    assert.ok(Math.abs(r.natr1 - Metrics.natr(eth, 14)) < 1e-9);
+    const ch = c => (c[199].close / c[139].close - 1) * 100;
+    assert.ok(r.vsBtc > 0); assert.ok(Math.abs(r.vsBtc - (ch(eth) - ch(btc))) < 1e-9);
+    const n = go({}, {}, null);
+    assert.deepEqual([n.pos24, n.rsi5, n.natr1, n.vsBtc], [null, null, null, null]);
+    assert.equal(X.rangePosition(12, 5, 10), 100); assert.equal(X.rangePosition(7, 10, 10), null);
+});
+
 test('extendRows: distance to the nearest level and order-book wall; null without a source or prices', () => {
     const cs = series(30, () => 100), run = extra => X.extendRows([{ symbol: 'ETHUSDT' }], () => cs, () => ({}), Metrics.aggregate, extra)[0];
     const r = run({ levels: () => [{ price: 97 }, { price: 102 }], walls: s => (s === 'ETHUSDT' ? [{ price: 99.5 }] : []) });

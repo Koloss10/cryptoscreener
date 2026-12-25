@@ -701,6 +701,10 @@
                     <button type="button" id="saTgTest" class="lv-btn">Тестове повідомлення</button>
                     <button type="button" id="saTgDel" class="lv-btn">Відключити</button>
                 </div>
+                <h3 class="bo-h">Голос</h3>
+                <label class="lv-check"><input id="saVoice" type="checkbox"> Озвучувати спрацювання голосом</label>
+                <p id="saVoiceNote" class="lv-note" role="status"></p>
+                <p class="lv-note">Сайт має бути відкритим; коли він закритий, працює Telegram. Якщо у «Формаціях» увімкнено звук, голос називає й нові формації.</p>
                 <h3 class="bo-h">Останні спрацювання</h3>
                 <div id="saEvents"></div>
             </div>
@@ -744,6 +748,8 @@
     <script src="js/shell/blacklist.js" defer></script>
     <script src="js/shell/market-core.js" defer></script>
     <script src="js/shell/market-server.js" defer></script>
+    <script src="js/shell/voice-core.js" defer></script>
+    <script src="js/shell/voice.js" defer></script>
     <script src="js/coins/coins-core.js" defer></script>
     <script src="js/charts/levels-core.js" defer></script>
     <script src="js/density/densmap-core.js" defer></script>

@@ -1903,6 +1903,34 @@ async function run(name, fn, browser) {
         assert.equal(calls.exchange.length, 0);
     }, browser);
 
+    await run('voice: alerts are spoken from any tab after the switch is on, old ones are not, the choice survives a reload', async page => {
+        await page.addInitScript(() => {
+            window.__said = [];
+            window.SpeechSynthesisUtterance = function (t) { this.text = t; };
+            Object.defineProperty(window, 'speechSynthesis', { value: { getVoices: () => [{ lang: 'en-US' }], speak: u => { if (u.volume) window.__said.push(u.lang + '|' + u.text); }, cancel() {} } });
+            const real = window.setInterval; window.setInterval = (f, ms, ...a) => real(f, ms === 30000 ? 300 : ms, ...a);
+        });
+        const ev = (id, text) => ({ id, rule_name: 'Рух', symbol: 'ETHUSDT', text, created_at: '2026-12-25T07:00:00Z' });
+        await tradeSetup(page);
+        const db = await alertRoutes(page, { events: [ev(5, 'старе')] });
+        await page.evaluate(() => window.openTab('alerts', document.getElementById('nav-alerts')));
+        await page.waitForFunction(() => /старе/.test(document.getElementById('saEvents').textContent));
+        assert.match(await page.textContent('#saVoiceNote'), /Вимкнено/);
+        await page.check('#saVoice');
+        assert.match(await page.textContent('#saVoiceNote'), /Українського голосу на пристрої немає/);
+        if (process.env.SHOT) { await page.locator('#saVoice').scrollIntoViewIfNeeded(); await page.screenshot({ path: process.env.SHOT + '/voice.png' }); }
+        await page.evaluate(() => window.openTab('charts', document.getElementById('nav-charts')));
+        db.events = [ev(6, 'Фандинг 0.2000% (поріг ±0.1%)'), ...db.events];
+        await page.waitForFunction(() => window.__said.length >= 2);
+        await page.waitForTimeout(700);
+        assert.deepEqual(await page.evaluate(() => window.__said), ['uk-UA|Озвучування увімкнено', 'uk-UA|ETH: Фандинг 0.2%, поріг плюс мінус 0.1%']);
+        await page.reload();
+        await page.waitForTimeout(900);                                      // перше читання після перезавантаження — без голосу
+        assert.equal(await page.isChecked('#saVoice'), true); assert.deepEqual(await page.evaluate(() => window.__said), []);
+        db.events = [ev(7, 'зміна 3%'), ...db.events];
+        await page.waitForFunction(() => window.__said.length === 1);
+    }, browser);
+
     await run('listings: counts, a 30-day chart and new coins since the last visit; a click opens the coin', async page => {
         const now = Date.now(), DAY = 86400000;
         await page.addInitScript(() => { window.WebSocket = class { close() {} }; if (!sessionStorage.getItem('seeded')) { localStorage.setItem('cs_listings_v1', JSON.stringify({ symbols: ['OLDUSDT', 'MIDUSDT'] })); sessionStorage.setItem('seeded', '1'); } });
