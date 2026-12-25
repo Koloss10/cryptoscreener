@@ -1,5 +1,5 @@
-// Додаткові метрики рядка скрінера, яких немає в Metrics.buildRow: обсяг за 5 і 15 хв, кількість угод за годину,
-// денні максимум і мінімум, кореляція з BTC. Окремо від metrics.js, бо той файл побайтово скопійовано в серверного бота.
+// Додаткові метрики рядка скрінера, яких немає в Metrics.buildRow: обсяг за 5 і 15 хв, кількість угод за 5 хв, 15 хв і годину,
+// зміна ціни за 1 хв, 30 хв і 4 год, денні максимум і мінімум, кореляція з BTC, відстань до найближчого рівня й плотності. Окремо від metrics.js, бо той файл побайтово скопійовано в серверного бота.
 // Без DOM і мережі. Тести: tests/row-extras.test.js.
 (function (root) {
     'use strict';
@@ -25,6 +25,20 @@
         return sum;
     }
 
+    // Зміна ціни за останні minutes хвилин, %
+    function pctChange(candles, minutes) {
+        if (!Array.isArray(candles) || candles.length <= minutes) return null;
+        const past = candles[candles.length - 1 - minutes].close;
+        return past > 0 ? (candles[candles.length - 1].close / past - 1) * 100 : null;
+    }
+
+    // Відстань від ціни до найближчої з цін, % (без знака); немає цін — null
+    function nearestPct(price, prices) {
+        if (!(price > 0)) return null;
+        const ds = (prices || []).filter(p => p > 0).map(p => Math.abs(p - price) / price * 100);
+        return ds.length ? Math.min(...ds) : null;
+    }
+
     // Кореляція Пірсона логарифмічних доходностей двох рядів свічок, вирівняних за часом, × 100 (від −100 до +100).
     // Менше ніж minPoints спільних доходностей або нульовий розкид — null.
     function correlation(a, b, minPoints = 12) {
@@ -48,20 +62,30 @@
 
     // Рядки зі свічками й тікерами → ті самі рядки з додатковими полями.
     // Кореляція — на 5-хвилинних свічках за весь потік (до ~8 год), з BTCUSDT; у самого BTC — 100.
-    function extendRows(rows, getCandles, getTicker, aggregate) {
+    // extra.levels(свічки 5m) → [{ price }] і extra.walls(монета) → [{ price }] — лише на сторінці; на сервері їх немає (null).
+    function extendRows(rows, getCandles, getTicker, aggregate, extra = {}) {
         const btc = getCandles('BTCUSDT');
         const btc5 = btc && btc.length && aggregate ? aggregate(btc, 5) : null;
         return (rows || []).map(r => {
             const cs = getCandles(r.symbol) || [];
             const t = getTicker(r.symbol) || {};
+            const last = cs.length ? cs[cs.length - 1].close : null;
+            const cs5 = aggregate ? aggregate(cs, 5) : [];
             let corrBtc = null;
             if (r.symbol === 'BTCUSDT') corrBtc = btc5 ? 100 : null;
-            else if (btc5 && aggregate) corrBtc = correlation(aggregate(cs, 5), btc5);
+            else if (btc5 && aggregate) corrBtc = correlation(cs5, btc5);
             return {
                 ...r,
                 vol5: quoteVolume(cs, 5),
                 vol15: quoteVolume(cs, 15),
+                trades5: tradeCount(cs, 5),
+                trades15: tradeCount(cs, 15),
                 trades1h: tradeCount(cs, 60),
+                chg1: pctChange(cs, 1),
+                chg30: pctChange(cs, 30),
+                chg240: pctChange(cs, 240),
+                levelDist: extra.levels ? nearestPct(last, extra.levels(cs5).map(l => l.price)) : null,
+                wallDist: extra.walls ? nearestPct(last, extra.walls(r.symbol).map(w => w.price)) : null,
                 high24: num(t.highPrice),
                 low24: num(t.lowPrice),
                 corrBtc
@@ -69,7 +93,15 @@
         });
     }
 
-    const api = { quoteVolume, tradeCount, correlation, extendRows };
+    // Джерела рівнів і плотностей для сторінки (root — window). Рівні — ті самі, що на графіку 5m, від двох дотиків.
+    function pageExtra(root) {
+        return {
+            levels: root.LevelsCore ? cs5 => root.LevelsCore.findLevels(cs5, { tf: '5m', minTouches: 2 }) : null,
+            walls: sym => (root.densFeed && root.densFeed.priceLevels ? root.densFeed.priceLevels(sym) : [])
+        };
+    }
+
+    const api = { quoteVolume, tradeCount, pctChange, nearestPct, pageExtra, correlation, extendRows };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.RowExtras = api;
 })(typeof window !== 'undefined' ? window : globalThis);

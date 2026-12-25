@@ -120,7 +120,7 @@
                     <div class="co-oi-head"><span class="lv-mu">Відкритий інтерес</span><span id="coOiInfo" class="lv-mu"></span></div>
                     <canvas id="coOi" class="co-oi-canvas" role="img" aria-label="Відкритий інтерес"></canvas>
                 </div>
-                <p class="lv-note">Пробіл або ↓ — наступна монета, ↑ — попередня, Alt+1…6 — таймфрейм. Колесо або щипок — масштаб, перетягування — прокрутка. Шкалу ціни праворуч можна тягнути вгору й униз або крутити колесом над нею; подвійний клік по шкалі або «A» — автомасштаб. Лінії зберігаються для кожної монети в цьому браузері. «🔔 Алерт» відкриває форму алерту з ціною, на яку ви торкнулися. Це аналітика, а не рекомендація.</p>
+                <p class="lv-note">Пробіл або ↓ — наступна монета, ↑ — попередня, Alt+1…6 — таймфрейм. Колесо або щипок — масштаб, перетягування — прокрутка. Шкалу ціни праворуч можна тягнути вгору й униз або крутити колесом над нею; подвійний клік по шкалі або «A» — автомасштаб. Лінії зберігаються для кожної монети в цьому браузері. «🔔 Алерт» відкриває форму алерту з ціною, на яку ви торкнулися; «🔔 На лінію» — з останньою трендовою лінією, яку ви намалювали. Це аналітика, а не рекомендація.</p>
             </div>
             <aside class="co-side" aria-label="Монети">
                 <div class="co-tools">
@@ -165,6 +165,7 @@
                 <label>Свічок на картці<select id="chBars"></select></label>
                 <label>Обсяг 1г від, млн $<input id="chMinVol" type="number" min="0" step="0.5" inputmode="decimal"></label>
                 <label>NATR 5m від, %<input id="chMinNatr" type="number" min="0" step="0.1" inputmode="decimal"></label>
+                <label title="Один список для «Скринера» й «Плотностей»">Чорний список<input type="text" data-blacklist placeholder="PEPE, DOGE" autocomplete="off" spellcheck="false"></label>
                 <label>Назва простору<input id="chName" type="text" maxlength="24" autocomplete="off"></label>
             </div>
             <div class="ch-bar">
@@ -216,6 +217,7 @@
         <div class="lv-filters">
             <label>Розмір від, тис. $<input id="dsMinUsd" type="number" min="0" step="50" inputmode="decimal"></label>
             <label>Відстань до ціни до, %<input id="dsMaxDist" type="number" min="0.05" step="0.1" inputmode="decimal"></label>
+            <label title="Один список для «Скринера» й «Плотностей»">Чорний список<input type="text" data-blacklist placeholder="PEPE, DOGE" autocomplete="off" spellcheck="false"></label>
             <span class="ch-group" id="dsMode" role="group" aria-label="Вигляд"><button type="button" class="ch-chip" data-mode="table">Таблиця</button><button type="button" class="ch-chip" data-mode="map">Карта</button></span>
         </div>
         <div id="dsMapWrap" class="ds-map" hidden>
@@ -301,6 +303,10 @@
     <section id="view-updates" class="tab-view hidden panel p-3.5">
         <div class="lv-top"><h2>📣 Оновлення</h2></div>
         <ol class="up-list">
+            <li><time>25.12.2026</time><b>Алерт на трендову лінію.</b> Намалюйте тренд у «Монетах» і натисніть «🔔 На лінію», або введіть дві точки в «Алертах».</li>
+            <li><time>25.12.2026</time><b>Чорний список монет</b> для «Скринера» й «Плотностей»: один список на обидві вкладки.</li>
+            <li><time>25.12.2026</time><b>Нові метрики.</b> Зміна за 1 хв, 15 хв, 30 хв і 4 год, угоди за 5 і 15 хв, відстань до найближчого рівня й плотності.</li>
+            <li><time>25.12.2026</time><b>Три експериментальні формації:</b> похила лінія, падаючий ніж, Smart Money. На історії вони після комісій переважно в мінусі.</li>
             <li><time>17.12.2026</time><b>Скринер як у Digash.</b> Панель знизу на телефоні, нижнє меню, шапки карток в один рядок, метрики на графіку, спільний хрестик, 12 тем.</li>
             <li><time>17.12.2026</time><b>Графік монети.</b> Лінії, тренд, алерт з графіка, масштаб шкали ціни, індикатори SMA, EMA, Боллінджер, VWAP, RSI, MACD, ATR.</li>
             <li><time>17.12.2026</time><b>Лише розділи Digash.</b> Старі дубльовані вкладки прибрано, торгівля й бот — у меню профілю.</li>
@@ -390,7 +396,7 @@
                 <tbody id="fmBody"></tbody>
             </table>
         </div>
-        <p class="lv-note">Детектор шукає 13 формацій на закритих свічках 40 монет зі «Скринера» у трьох стилях: скальпінг (1m), середньострок (5m) і довгострок (15m, лише з ~8 годин історії), поки ця сторінка відкрита; історія й статистика зберігаються лише в цьому браузері (до 500 сигналів). Результат — за наступними свічками, до 60 свічок відповідного таймфрейму: якщо стоп і тейк у межах однієї свічки, рахується стоп; комісії й проковзування не враховані; «невідомо» — коли свічок для перевірки вже немає. «Відскок від плотності» працює лише коли відкрито «Плотності», «Формації» або «Термінал» (інакше стіни не оновлюються й ігноруються). Правила й пороги — мої власні, не Digash; вони не доведені як прибуткові. Це аналітика й навчальна статистика, а не рекомендація.</p>
+        <p class="lv-note">Детектор шукає 16 формацій на закритих свічках 40 монет зі «Скринера» у трьох стилях: скальпінг (1m), середньострок (5m) і довгострок (15m, лише з ~8 годин історії), поки ця сторінка відкрита; історія й статистика зберігаються лише в цьому браузері (до 500 сигналів). Результат — за наступними свічками, до 60 свічок відповідного таймфрейму: якщо стоп і тейк у межах однієї свічки, рахується стоп; комісії й проковзування не враховані; «невідомо» — коли свічок для перевірки вже немає. «Відскок від плотності» працює лише коли відкрито «Плотності», «Формації» або «Термінал» (інакше стіни не оновлюються й ігноруються). На 90 днях історії (вересень–грудень 2026) жодна формація після комісій не дала стійкого плюса, тож це підказка, куди дивитися, а не сигнал до входу. «Експериментальна» — нова формація з такою самою перевіркою. Правила й пороги — мої власні, не Digash; вони не доведені як прибуткові. Це аналітика й навчальна статистика, а не рекомендація.</p>
     </section>
 
 
@@ -623,9 +629,13 @@
                     <label>Назва<input id="saName" type="text" maxlength="60" autocomplete="off" placeholder="Напр. BTC пробій"></label>
                     <label>Умова<select id="saType"></select></label>
                     <label data-for="price_cross">Ціна<input id="sa_price" type="number" min="0" step="any" inputmode="decimal"></label>
+                    <label data-for="trend_cross">Точка 1: час<input id="sa_t1" type="datetime-local" step="1"></label>
+                    <label data-for="trend_cross">Точка 1: ціна<input id="sa_p1" type="number" min="0" step="any" inputmode="decimal"></label>
+                    <label data-for="trend_cross">Точка 2: час<input id="sa_t2" type="datetime-local" step="1"></label>
+                    <label data-for="trend_cross">Точка 2: ціна<input id="sa_p2" type="number" min="0" step="any" inputmode="decimal"></label>
                     <label data-for="price_change oi_change">Зміна, %<input id="sa_pct" type="number" min="0.1" max="100" step="0.1" inputmode="decimal" value="3"></label>
                     <label data-for="price_change oi_change">За період<select id="sa_period"><option value="5m">5 хв</option><option value="15m" selected>15 хв</option><option value="1h">1 год</option><option value="24h">24 год</option></select></label>
-                    <label data-for="price_cross price_change oi_change">Напрям<select id="sa_dir"><option value="any">будь-який</option><option value="up">вгору</option><option value="down">вниз</option></select></label>
+                    <label data-for="price_cross trend_cross price_change oi_change">Напрям<select id="sa_dir"><option value="any">будь-який</option><option value="up">вгору</option><option value="down">вниз</option></select></label>
                     <label data-for="volume_spike">Обсяг, × до середнього<input id="sa_mult" type="number" min="1.5" max="100" step="0.5" inputmode="decimal" value="3"></label>
                     <label data-for="natr">NATR 5m від, %<input id="sa_natr" type="number" min="0.1" max="50" step="0.1" inputmode="decimal" value="1"></label>
                     <label data-for="density">Плотність від, $<input id="sa_usd" type="number" min="10000" step="10000" inputmode="numeric" value="500000"></label>
@@ -696,6 +706,7 @@
     <script src="js/shell/shell.js" defer></script>
     <script src="js/shell/metrics.js" defer></script>
     <script src="js/shell/row-extras.js" defer></script>
+    <script src="js/shell/blacklist.js" defer></script>
     <script src="js/coins/coins-core.js" defer></script>
     <script src="js/charts/levels-core.js" defer></script>
     <script src="js/density/densmap-core.js" defer></script>

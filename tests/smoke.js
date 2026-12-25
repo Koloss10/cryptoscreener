@@ -617,6 +617,38 @@ async function run(name, fn, browser) {
         assert.ok(Number(await page.inputValue('#sa_price')) > 0);
     }, browser);
 
+    await run('coins: «На лінію» opens the alert form with the last trend line and saves nothing', async page => {
+        await liveSetup(page);
+        await page.evaluate(() => window.openTab('coins'));
+        await page.waitForSelector('#coDraw [data-act="tralert"]');
+        assert.equal(await page.isDisabled('#coDraw [data-act="tralert"]'), true);
+        const sym = await page.evaluate(() => window.coinsSymbol());
+        const now = Date.now();
+        await page.evaluate(([s, t]) => localStorage.setItem('okavo_scope_drawings_v1', JSON.stringify({ [s]: [{ type: 't', t1: t - 3600e3, p1: 100, t2: t - 7200e3, p2: 90 }] })), [sym, now]);
+        await page.reload();
+        await page.evaluate(() => window.openTab('coins'));
+        await page.waitForFunction(() => !document.querySelector('#coDraw [data-act="tralert"]').disabled);
+        await page.click('#coDraw [data-act="tralert"]');
+        assert.equal(await page.inputValue('#saType'), 'trend_cross');
+        assert.equal(await page.inputValue('#saSyms') + 'USDT', sym);
+        assert.deepEqual([await page.inputValue('#sa_p1'), await page.inputValue('#sa_p2')], ['90', '100'], 'раніша точка — перша');
+        const t1 = await page.evaluate(() => new Date(document.getElementById('sa_t1').value).getTime());
+        assert.ok(Math.abs(t1 - (now - 7200e3)) < 1000);
+    }, browser);
+
+    await run('blacklist: one list hides coins in the screener and densities and survives a reload', async page => {
+        await liveSetup(page);
+        await page.waitForSelector('#chGrid .ch-card');
+        const syms = () => page.$$eval('#chGrid .ch-card', els => els.map(e => e.dataset.sym || e.dataset.symbol));
+        const before = await syms();
+        assert.ok(before.length > 1, JSON.stringify(before));
+        await page.evaluate(s => { const i = document.querySelector('#view-charts [data-blacklist]'); i.value = s.replace('USDT', '').toLowerCase(); i.dispatchEvent(new Event('change')); }, before[0]);
+        assert.ok(!(await syms()).includes(before[0]));
+        assert.equal(await page.inputValue('#view-dens [data-blacklist]'), before[0].replace('USDT', ''));
+        await page.reload(); await page.waitForSelector('#chGrid .ch-card');
+        assert.ok(!(await syms()).includes(before[0]));
+    }, browser);
+
     await run('screener like Digash: phone sheets and bottom menu, desktop «Ще» menu, header toggle, updates and docs pages', async page => {
         await liveSetup(page);
         await page.waitForTimeout(300);
@@ -1644,7 +1676,7 @@ async function run(name, fn, browser) {
         await page.waitForTimeout(300);
         assert.equal(await page.isVisible('#saMain'), false);
         assert.match(await page.textContent('#saGate'), /Увійдіть в акаунт Scope/);
-        assert.equal(await page.locator('#saType option').count(), 9);
+        assert.equal(await page.locator('#saType option').count(), 10);
     }, browser);
 
     await run('server alerts: add, edit and delete a rule via RPC; Telegram token goes once and leaves the page', async page => {
@@ -1677,6 +1709,20 @@ async function run(name, fn, browser) {
         // перетин ціни потребує одну монету
         await page.selectOption('#saType', 'price_cross'); await page.fill('#sa_price', '100'); await page.fill('#saSyms', 'BTC, ETH'); await page.click('#saSave');
         assert.match(await page.textContent('#saMsg'), /одну монету/);
+        // трендова лінія: поля лише для неї; час і ціна двох точок доходять у правило, відредагована форма показує той самий час
+        await page.selectOption('#saType', 'trend_cross');
+        assert.equal(await page.isVisible('#sa_t1'), true); assert.equal(await page.isVisible('#sa_price'), false);
+        await page.fill('#saSyms', 'BTC'); await page.fill('#sa_t1', '2026-12-16T10:00:05'); await page.fill('#sa_p1', '100'); await page.click('#saSave');
+        assert.match(await page.textContent('#saMsg'), /двох різних точок/);
+        await page.fill('#sa_t2', '2026-12-16T11:00:05'); await page.fill('#sa_p2', '101'); await page.click('#saSave');
+        await page.waitForFunction(() => /трендову лінію/.test(document.getElementById('saRules').textContent));
+        const tr = db.rpc.filter(c => c.name === 'alert_save').pop().body;
+        assert.equal(tr.p_type, 'trend_cross'); assert.equal(tr.p_params.t2 - tr.p_params.t1, 3600e3); assert.deepEqual([tr.p_params.p1, tr.p_params.p2], [100, 101]);
+        await page.locator('#saRules [data-sa="edit"]').last().click();
+        assert.deepEqual([await page.inputValue('#sa_t1'), await page.inputValue('#sa_p2')], ['2026-12-16T10:00:05', '101']);
+        page.once('dialog', d => d.accept());
+        await page.locator('#saRules [data-sa="del"]').last().click();
+        await page.waitForFunction(() => !/трендову/.test(document.getElementById('saRules').textContent));
         // Telegram: токен поле очищується після відправки
         await page.fill('#saTgTok', '123456789:' + 'A'.repeat(35)); await page.fill('#saTgChat', '42'); await page.click('#saTgSave');
         await page.waitForFunction(() => /Підключено: чат 42/.test(document.getElementById('saTgState').textContent));

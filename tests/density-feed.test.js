@@ -140,3 +140,20 @@ test('getAll and forSymbol read the symbol list once per call, not once per wall
     assert.deepEqual(feed.forSymbol('NOPEUSDT'), []);
     assert.equal(reads, 0);                                  // монета без плотностей — без читання списку
 });
+
+test('priceLevels gives fresh wall prices without asking for coin metadata (rows ask for it while being built)', async () => {
+    let asked = 0;
+    let clock = 1000;
+    const feed = createDensityFeed({
+        Density, now: () => clock, intervalMs: 1e9, fetchImpl: async () => ({ ok: true, status: 200, json: async () => depthBody(100, 900) }),
+        getSymbols: () => { asked++; return [{ symbol: 'AAAUSDT', vol1h: 6e6 }]; }, getPriority: () => null, isActive: () => true, onUpdate() {}, onStatus() {},
+        opts: { minUsd: 10000, minRatio: 8, maxDistPct: 5, perSide: 3 }
+    });
+    await feed.pollOnce();
+    const before = asked;
+    assert.ok(feed.priceLevels('AAAUSDT').some(w => Math.abs(w.price - 102.1) < 1e-6));
+    assert.deepEqual(feed.priceLevels('BBBUSDT'), []);
+    assert.equal(asked, before);
+    clock += 200000;
+    assert.deepEqual(feed.priceLevels('AAAUSDT'), [], 'старі плотності не враховуються');
+});

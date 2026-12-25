@@ -7,6 +7,8 @@
     const SCAN_MS = 5000;
     const DAY = 24 * 60 * 60000;
     const TYPE_NAMES = window.Formations.NAMES;
+    const isExp = type => window.Formations.EXPERIMENTAL.includes(type);
+    const EXP_TAG = ' <span class="lv-mu" title="На історії вересня–грудня 2026 після комісій переважно в мінусі">· експериментальна</span>';
     const STYLES = window.Formations.STYLES;
     const state = { signals: [], type: 'all', style: 'all', styles: Object.keys(STYLES), onlyOpen: false, sound: false };
 
@@ -99,12 +101,12 @@
         const per = ms => window.Formations.stats(inStyle, ms, now);
         const day = per(DAY), week = per(7 * DAY), month = per(30 * DAY), all = per(Infinity);
         document.getElementById('fmStats').innerHTML = Object.entries(TYPE_NAMES).map(([k, name]) =>
-            `<tr><td>${name}</td>${statCell(day[k])}${statCell(week[k])}${statCell(month[k])}${statCell(all[k])}</tr>`).join('');
+            `<tr><td>${name}${isExp(k) ? EXP_TAG : ''}</td>${statCell(day[k])}${statCell(week[k])}${statCell(month[k])}${statCell(all[k])}</tr>`).join('');
 
         const list = inStyle.filter(s => (state.type === 'all' || s.type === state.type) && (!state.onlyOpen || s.status === 'open')).slice().reverse();
         document.getElementById('fmBody').innerHTML = list.length
             ? list.map(s => `<tr data-sym="${esc(s.symbol)}" tabindex="0"><td>${esc(fmtTime(s.time))}</td><td>${esc(s.symbol.replace(/USDT$/, ''))}<span class="lv-mu"> /USDT</span></td>`
-                + `<td>${esc(TYPE_NAMES[s.type])}<span class="lv-mu"> · ${esc(STYLES[styleOf(s)].tf + 'm')}</span></td><td class="${s.side === 'long' ? 'lv-up' : 'lv-dn'}">${s.side === 'long' ? 'LONG ▲' : 'SHORT ▼'}</td>`
+                + `<td>${esc(TYPE_NAMES[s.type])}${isExp(s.type) ? EXP_TAG : ''}<span class="lv-mu"> · ${esc(STYLES[styleOf(s)].tf + 'm')}</span></td><td class="${s.side === 'long' ? 'lv-up' : 'lv-dn'}">${s.side === 'long' ? 'LONG ▲' : 'SHORT ▼'}</td>`
                 + `<td>$${esc(window.fmt(s.entry))}</td><td class="lv-dn">$${esc(window.fmt(s.stop))}</td><td class="lv-up">$${esc(window.fmt(s.take))}</td><td>${statusCell(s)}</td><td><button type="button" class="lv-btn" data-trade="${esc(s.symbol)}" data-side="${s.side}" title="Відкрити торгову панель з цією парою (ордер не надсилається)">🛒</button></td></tr>`).join('')
             : `<tr><td colspan="9" class="lv-empty">${state.signals.length ? 'Немає сигналів за цими фільтрами.' : 'Поки що формацій не знайдено. Детектор працює, поки відкрита сторінка: перший сигнал зʼявиться, коли закриється відповідна свічка.'}</td></tr>`;
         document.getElementById('fmCount').textContent = `${list.length} з ${state.signals.length} сигналів`;
