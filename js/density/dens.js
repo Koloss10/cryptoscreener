@@ -19,6 +19,8 @@
         { key: 'ageMs', label: 'Стоїть', fmt: v => (v < 60000 ? Math.round(v / 1000) + ' с' : Math.round(v / 60000) + ' хв') },
         { key: 'depth', label: 'Глибина книги' }
     ];
+    const blocked = sym => !!(window.scopeBlacklist && window.scopeBlacklist.has(sym));
+    const openCoinSym = () => (visible('view-coins') && window.coinsSymbol ? window.coinsSymbol() : null);
     const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const visible = id => { const el = document.getElementById(id); return !!el && !el.classList.contains('hidden'); };
 
@@ -45,7 +47,7 @@
     }
 
     function rows() {
-        const list = window.densFeed.getAll().filter(w => w.usd >= state.minUsd && w.distPct <= state.maxDist);
+        const list = window.densFeed.getAll().filter(w => !blocked(w.symbol) && w.usd >= state.minUsd && w.distPct <= state.maxDist);
         const sign = state.sortDir === 'asc' ? 1 : -1;
         return list.sort((a, b) => {
             const av = sortValue(a, state.sortKey), bv = sortValue(b, state.sortKey);
@@ -153,9 +155,10 @@
             now: () => Date.now(),
             // ті самі найліквідніші крипто-монети, що в скрінері; метрики обсягу — для «розїдання»
             getSymbols: () => (window.liveFeed ? window.liveFeed.getRows() : [])
-                .filter(r => r.vol24 !== null).sort((a, b) => b.vol24 - a.vol24).slice(0, UNIVERSE)
+                // монету з чорного списку не опитуємо, хіба що її графік зараз відкрито в «Монетах»
+                .filter(r => r.vol24 !== null && (!blocked(r.symbol) || r.symbol === openCoinSym())).sort((a, b) => b.vol24 - a.vol24).slice(0, UNIVERSE)
                 .map(r => ({ symbol: r.symbol, vol1h: r.vol1h, vol24: r.vol24 })),
-            getPriority: () => (visible('view-coins') && window.coinsSymbol ? window.coinsSymbol() : null),
+            getPriority: openCoinSym,
             // плотності потрібні й на графіках сітки та «Монет»
             isActive: () => !document.hidden && ['view-dens', 'view-form', 'view-charts', 'view-coins', 'view-cons'].some(visible),
             getSource: () => (window.liveFeed && window.liveFeed.source ? window.liveFeed.source() : 'binance'),
@@ -166,6 +169,7 @@
             onStatus: (s, detail) => { state.status = s; state.detail = detail || ''; render(); },
             opts: { minUsd: 100000, minRatio: 8, maxDistPct: 5, perSide: 3 }
         });
+        window.addEventListener('scope:blacklist', render);
         window.renderDens = render;
         window.densFeed.start();
         render();

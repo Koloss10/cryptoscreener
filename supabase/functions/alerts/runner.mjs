@@ -63,7 +63,7 @@ export async function runAlerts(d) {
         for (const it of items) {
             const res = R.evaluate(it.rule, ctx, it.row.state || {}, it.symbols || []);
             const hits = res.hits.slice(0, MAX_HITS_PER_RULE);
-            const changed = hits.length || it.rule.type === 'price_cross';
+            const changed = hits.length || R.ONE_SHOT.has(it.rule.type);
             if (changed) await d.saveRule(it.row.id, { state: res.state, ...(hits.length ? { last_fired_at: new Date(now).toISOString() } : {}), ...(res.deactivate ? { active: false } : {}) });
             if (!hits.length) continue;
             report.hits += hits.length;

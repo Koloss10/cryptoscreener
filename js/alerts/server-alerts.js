@@ -18,13 +18,18 @@
         return text.split(/[\s,;]+/).map(x => x.trim().toUpperCase()).filter(Boolean).map(x => (/USDT$/.test(x) ? x : x + 'USDT'));
     }
 
+    // Час точки лінії: поле datetime-local (місцевий час) ↔ мс
+    const toLocal = ms => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 19);
+    const time = id => { const v = new Date($(id).value).getTime(); return Number.isFinite(v) ? v : undefined; };
+
     // Форма → правило у форматі сервера (normalizeRule обрізає до безпечних меж так само, як функція alerts)
     function readForm() {
         const type = $('saType').value;
         return {
             name: $('saName').value, type, telegram: $('saTg').checked, cooldownMin: num('saCool'),
             params: { price: num('sa_price'), pct: num('sa_pct'), period: $('sa_period').value, dir: $('sa_dir').value, mult: num('sa_mult'),
-                natr: num('sa_natr'), usd: num('sa_usd'), dist: num('sa_dist'), max: num('sa_max'), rate: num('sa_rate') },
+                natr: num('sa_natr'), usd: num('sa_usd'), dist: num('sa_dist'), max: num('sa_max'), rate: num('sa_rate'),
+                t1: time('sa_t1'), p1: num('sa_p1'), t2: time('sa_t2'), p2: num('sa_p2') },
             scope: { mode: $('saMode').value, symbols: parseSyms($('saSyms').value) }
         };
     }
@@ -33,7 +38,8 @@
         const p = (row && row.params) || {}, sc = (row && row.scope) || {};
         $('saName').value = row ? row.name : '';
         $('saType').value = row ? row.type : 'price_change';
-        for (const k of ['price', 'pct', 'mult', 'natr', 'usd', 'dist', 'max', 'rate']) if (p[k] !== undefined && p[k] !== null) $('sa_' + k).value = p[k];
+        for (const k of ['price', 'pct', 'mult', 'natr', 'usd', 'dist', 'max', 'rate', 'p1', 'p2']) if (p[k] !== undefined && p[k] !== null) $('sa_' + k).value = p[k];
+        for (const k of ['t1', 't2']) $('sa_' + k).value = p[k] ? toLocal(p[k]) : '';
         if (p.period) $('sa_period').value = p.period;
         $('sa_dir').value = p.dir || 'any';
         $('saMode').value = sc.mode || 'list';
@@ -43,21 +49,23 @@
         syncFields();
     }
 
-    // Показує лише поля обраної умови; для лістингу монети не потрібні, для «перетину ціни» — одна монета
+    // Показує лише поля обраної умови; для лістингу монети не потрібні, для перетинів — одна монета
     function syncFields() {
         const t = $('saType').value;
         document.querySelectorAll('#saForm [data-for]').forEach(l => { l.hidden = !l.dataset.for.split(' ').includes(t); });
         document.querySelectorAll('#saForm [data-scope]').forEach(l => { l.hidden = t === 'listing'; });
         $('sa_period').querySelector('option[value="24h"]').disabled = t === 'oi_change';
         if (t === 'oi_change' && $('sa_period').value === '24h') $('sa_period').value = '1h';
-        if (t === 'price_cross') $('saMode').value = 'list';
-        $('saMode').disabled = t === 'price_cross';
+        if (R.ONE_SHOT.has(t)) $('saMode').value = 'list';
+        $('saMode').disabled = R.ONE_SHOT.has(t);
     }
 
+    const linePrice = p => { const v = R.lineAt(p, Date.now()); return v > 0 ? Number(v.toPrecision(6)) : '—'; };
     function describe(r) {
         const p = r.params || {};
         switch (r.type) {
             case 'price_cross': return `ціна перетне ${p.price}${DIR[p.dir] || ''} (один раз)`;
+            case 'trend_cross': return `ціна перетне трендову лінію${DIR[p.dir] || ''} (один раз); зараз лінія ≈ ${linePrice(p)}`;
             case 'price_change': return `зміна ≥ ${p.pct}%${DIR[p.dir] || ''} за ${PERIOD[p.period] || p.period}`;
             case 'volume_spike': return `обсяг ≥ ×${p.mult} до середнього`;
             case 'natr': return `NATR 5m ≥ ${p.natr}%`;
@@ -160,9 +168,9 @@
 
     async function save() {
         const raw = readForm();
-        if (raw.type === 'price_cross' && raw.scope.symbols.length !== 1) { state.msg = 'Для перетину ціни вкажіть одну монету.'; render(); return; }
+        if (R.ONE_SHOT.has(raw.type) && raw.scope.symbols.length !== 1) { state.msg = `Для перетину ${raw.type === 'price_cross' ? 'ціни' : 'лінії'} вкажіть одну монету.`; render(); return; }
         const rule = R.normalizeRule(raw);
-        if (!rule) { state.msg = raw.type === 'price_cross' ? 'Вкажіть ціну.' : 'Вкажіть хоча б одну монету або оберіть «усі».'; render(); return; }
+        if (!rule) { state.msg = raw.type === 'price_cross' ? 'Вкажіть ціну.' : raw.type === 'trend_cross' ? 'Вкажіть час і ціну двох різних точок лінії.' : 'Вкажіть хоча б одну монету або оберіть «усі».'; render(); return; }
         const ok = await call('alert_save', { p_id: state.edit, p_name: rule.name, p_type: rule.type, p_params: rule.params, p_scope: rule.scope, p_telegram: rule.telegram, p_cooldown: rule.cooldownMin },
             state.edit ? 'Алерт змінено.' : 'Алерт додано. Сервер перевірятиме його раз на хвилину.');
         if (ok) { state.edit = null; fillForm(null); await load(); }
@@ -215,6 +223,20 @@
         if (window.openTab) window.openTab('alerts', $('nav-alerts'));
         const f = $('saForm');
         if (f && f.scrollIntoView) f.scrollIntoView({ block: 'start' });
+    };
+
+    // «🔔 На лінію» на графіку монети: форма «перетин трендової лінії» з двома точками останньої трендової лінії. Теж нічого не зберігає.
+    window.prefillTrendAlert = function (o) {
+        const sym = o && String(o.symbol || '').toUpperCase();
+        const rule = o && R.normalizeRule({ type: 'trend_cross', params: o.line, scope: { mode: 'list', symbols: [sym] } });
+        if (!$('saForm') || !rule) return;
+        const p = rule.params;
+        state.edit = null;
+        fillForm({ name: coin(sym) + ' лінія', type: 'trend_cross', scope: rule.scope, cooldown_min: 15,
+            params: { ...p, p1: Number(p.p1.toPrecision(6)), p2: Number(p.p2.toPrecision(6)) } });
+        state.msg = `Лінія ${coin(sym)} зараз ≈ ${linePrice(p)}. Перевірте напрям і натисніть «Додати алерт».`;
+        if (window.openTab) window.openTab('alerts', $('nav-alerts'));
+        if ($('saForm').scrollIntoView) $('saForm').scrollIntoView({ block: 'start' });
     };
 
     // Монети з ваших правил для фільтра 🔔 у «Скринері»: Set монет; 'all', якщо є правило на всі монети; null — не ввійшли

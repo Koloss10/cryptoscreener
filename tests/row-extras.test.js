@@ -40,3 +40,21 @@ test('extendRows adds short volumes, trades, 24h range and correlation with BTC'
     const noBtc = X.extendRows([{ symbol: 'ETHUSDT' }], s => (s === 'ETHUSDT' ? eth : undefined), () => ({}), Metrics.aggregate);
     assert.equal(noBtc[0].corrBtc, null);
 });
+
+test('extendRows: changes for 1m, 30m and 4h, trades for 5 and 15 minutes; too little history gives null', () => {
+    const cs = series(241, i => 100 + i, { trades: 2 });
+    const [r] = X.extendRows([{ symbol: 'ETHUSDT' }], () => cs, () => ({}), Metrics.aggregate);
+    const pct = from => (340 / from - 1) * 100;
+    assert.ok(Math.abs(r.chg1 - pct(339)) < 1e-9); assert.ok(Math.abs(r.chg30 - pct(310)) < 1e-9); assert.ok(Math.abs(r.chg240 - pct(100)) < 1e-9);
+    assert.equal(r.trades5, 10); assert.equal(r.trades15, 30);
+    const [short] = X.extendRows([{ symbol: 'ETHUSDT' }], () => cs.slice(0, 240), () => ({}), Metrics.aggregate);
+    assert.equal(short.chg240, null);
+});
+
+test('extendRows: distance to the nearest level and order-book wall; null without a source or prices', () => {
+    const cs = series(30, () => 100), run = extra => X.extendRows([{ symbol: 'ETHUSDT' }], () => cs, () => ({}), Metrics.aggregate, extra)[0];
+    const r = run({ levels: () => [{ price: 97 }, { price: 102 }], walls: s => (s === 'ETHUSDT' ? [{ price: 99.5 }] : []) });
+    assert.ok(Math.abs(r.levelDist - 2) < 1e-9); assert.ok(Math.abs(r.wallDist - 0.5) < 1e-9);
+    assert.deepEqual([run({}).levelDist, run({}).wallDist], [null, null]);
+    assert.deepEqual([run({ levels: () => [], walls: () => [] }).levelDist, run({ levels: () => [], walls: () => [] }).wallDist], [null, null]);
+});

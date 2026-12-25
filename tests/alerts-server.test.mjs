@@ -53,6 +53,30 @@ test('evaluate: перетин ціни спрацьовує один раз і 
     assert.equal(evaluate(down, { prices: { BTCUSDT: 101 }, now: NOW }, { last: { BTCUSDT: 99 } }, ['BTCUSDT']).hits.length, 0, 'вгору не цікавить');
 });
 
+const H = 3600e3;
+const trend = (o = {}, symbols = ['BTCUSDT']) => normalizeRule({ type: 'trend_cross', params: { t1: NOW - 2 * H, p1: 90, t2: NOW - H, p2: 95, dir: 'any', ...o }, scope: { symbols } });
+
+test('normalizeRule: трендова лінія — дві різні точки з додатною ціною й одна монета', () => {
+    assert.deepEqual(trend({ t1: NOW - H, p1: 95, t2: NOW - 2 * H, p2: 90 }).params, { t1: NOW - 2 * H, p1: 90, t2: NOW - H, p2: 95, dir: 'any' }, 'раніша точка — перша');
+    for (const bad of [{ t2: NOW - 2 * H }, { p1: 0 }, { p2: undefined }, { t1: 'x' }]) assert.equal(trend(bad), null, JSON.stringify(bad));
+    assert.equal(trend({}, ['BTCUSDT', 'ETHUSDT']), null);
+    assert.equal(normalizeRule({ type: 'trend_cross', params: { t1: 1e12, p1: 1, t2: 2e12, p2: 2 }, scope: { mode: 'all' } }), null);
+});
+
+test('evaluate: трендова лінія рухається з часом — перетин ловиться і при нерухомій ціні, спрацьовує раз', () => {
+    const ev = (rule, price, now, st) => evaluate(rule, { prices: { BTCUSDT: price }, now }, st, ['BTCUSDT']);
+    let r = ev(trend(), 101, NOW, {});                          // лінія 100
+    assert.equal(r.hits.length, 0, 'перший запуск лише запамʼятовує бік');
+    assert.equal(ev(trend(), 101, NOW + 60e3, r.state).hits.length, 0);
+    const down = ev(trend(), 101, NOW + H, r.state);            // лінія 105, ціна та сама
+    assert.equal(down.hits.length, 1); assert.match(down.hits[0].text, /вниз: зараз 101\.00, лінія 105\.00/); assert.equal(down.deactivate, true);
+    assert.equal(ev(trend({ dir: 'up' }), 101, NOW + H, r.state).hits.length, 0);
+    r = ev(trend({ dir: 'up' }), 99, NOW, {});
+    assert.match(ev(trend({ dir: 'up' }), 101, NOW + 60e3, r.state).hits[0].text, /вгору/);
+    const falling = trend({ p1: 95, p2: 1 });                   // лінія вже нижче нуля — не лінія ціни
+    assert.equal(ev(falling, 5, NOW + H, { last: { BTCUSDT: -3 } }).hits.length, 0);
+});
+
 test('evaluate: пороги метрик, напрям і затримка між повтореннями', () => {
     const rows = { A: { chg15: 4, spike: 5, natr5: 2, corrBtc: 10, funding: 0.0012 }, B: { chg15: -4, spike: 1, natr5: 0.2, corrBtc: 90, funding: 0.0001 } };
     const ev = (o, syms = ['A', 'B'], st = {}, now = NOW) => evaluate(normalizeRule({ scope: { symbols: ['AUSDT'] }, ...o }), { rows, now }, st, syms);
@@ -149,6 +173,23 @@ test('runAlerts: спрацювання пишуться в події, ідут
     assert.ok(w.db.rules[0].state.fired.ETHUSDT && w.db.rules[0].last_fired_at);
     const again = await runAlerts(w.deps);
     assert.equal(again.hits, 0, 'затримка між повтореннями');
+});
+
+test('runAlerts: трендова лінія — бік ціни зберігається без спрацювання, після перетину правило вимикається', async () => {
+    const line = p => ({ name: 'Лінія', type: 'trend_cross', params: { t1: NOW - 7200e3, p1: p, t2: NOW - 3600e3, p2: p, dir: 'any' }, scope: { mode: 'list', symbols: ['ETHUSDT'] } });
+    const w = world({ rules: [line(110)] });                   // ціна 100
+    assert.equal((await runAlerts(w.deps)).hits, 0);
+    assert.equal(w.db.rules[0].state.last.ETHUSDT, -10, 'бік запамʼятовано для наступного запуску');
+    w.db.rules[0].params = line(90).params;
+    assert.equal((await runAlerts(w.deps)).hits, 1);
+    assert.equal(w.db.rules[0].active, false);
+});
+
+test('типи алертів: перелік у базі (остання міграція) збігається з AlertRules.TYPES', () => {
+    const dir = path.join(ROOT, 'supabase/migrations');
+    const last = fs.readdirSync(dir).sort().map(f => fs.readFileSync(path.join(dir, f), 'utf8')).filter(q => /check \(type in \([^)]*'price_cross'/.test(q)).pop();
+    const list = last.match(/check \(type in \(([^)]*'price_cross'[^)]*)\)/)[1].match(/\w+/g);
+    assert.deepEqual(list.sort(), Object.keys(AlertRules.TYPES).sort());
 });
 
 test('runAlerts: правило на всі монети обмежене за кількістю спрацювань за запуск', async () => {

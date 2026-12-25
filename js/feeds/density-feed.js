@@ -5,6 +5,7 @@
 
     const REST_BASE = 'https://fapi.binance.com/fapi/v1';
     const BYBIT_BASE = 'https://api.bybit.com/v5/market';
+    const LEVEL_FRESH_MS = 180000;      // повне коло опитування ≈ 75 с; старіша плотність могла вже зникнути
     const DEFAULTS = {
         intervalMs: 2500,        // 1 запит / 2.5 с; глибина 1000 важить 20 → ≈ 480 з 2400 ваги на хвилину
         depthLimit: 1000,        // допустимі значення Binance Futures: 5, 10, 20, 50, 100, 500, 1000
@@ -110,6 +111,10 @@
             return mine.map(w => enrich(w, m));
         };
 
+        // Ціни плотностей монети, побачених не давніше за LEVEL_FRESH_MS. Без метаданих обсягу: рядки скринера питають це
+        // під час свого підрахунку, а метадані самі беруться з тих рядків.
+        const priceLevels = sym => [...walls.values()].filter(w => w.symbol === sym && o.now() - w.seenAt <= LEVEL_FRESH_MS).map(w => ({ price: w.price }));
+
         function start() {
             if (timer) return;
             timer = setInterval(() => {
@@ -120,7 +125,7 @@
         }
         function stop() { clearInterval(timer); timer = null; }
 
-        return { start, stop, pollOnce, getAll, forSymbol };
+        return { start, stop, pollOnce, getAll, forSymbol, priceLevels };
     }
 
     const api = { createDensityFeed, DEFAULTS };

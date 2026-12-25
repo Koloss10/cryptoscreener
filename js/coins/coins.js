@@ -34,6 +34,7 @@
             case 'price': return price(v);
             case 'pct': return pct(v);
             case 'usd': return usd(v);
+            case 'dist':
             case 'natr': return v === null || v === undefined ? '—' : v.toFixed(2) + '%';
             case 'x': return v === null || v === undefined ? '—' : '×' + v.toFixed(1);
             case 'count': return count(v);
@@ -170,11 +171,14 @@
         if (card) { if (tool) card.dataset.tool = tool; else { delete card.dataset.tool; delete card._pending; } if (window.ScopeCharts) window.ScopeCharts.draw(card); }
         renderDrawBar();
     }
+    // Остання намальована трендова лінія монети — для алерту «🔔 На лінію»
+    const lastTrend = () => (window.ScopeCharts ? window.ScopeCharts.drawings.get(st.sym).filter(d => d.type === 't').pop() : null);
     function renderDrawBar() {
         const bar = $('coDraw'); if (!bar) return;
         const n = window.ScopeCharts ? window.ScopeCharts.drawings.get(st.sym).length : 0;
         bar.hidden = st.quad;
         bar.innerHTML = Object.entries(TOOLS).map(([k, v]) => `<button type="button" class="ch-chip${tool === k ? ' ch-on' : ''}" data-tool="${k}" aria-pressed="${tool === k}">${v}</button>`).join('')
+            + `<button type="button" class="ch-chip" data-act="tralert"${lastTrend() ? '' : ' disabled'} title="Алерт, коли ціна перетне останню намальовану трендову лінію">🔔 На лінію</button>`
             + `<button type="button" class="ch-chip" data-act="undo"${n ? '' : ' disabled'} title="Прибрати останню лінію">↶</button>`
             + `<button type="button" class="ch-chip" data-act="clear"${n ? '' : ' disabled'} title="Прибрати всі лінії цієї монети">🗑</button>`
             + `<button type="button" class="ch-chip" data-act="auto" title="Автомасштаб шкали ціни">A</button>`
@@ -279,6 +283,7 @@
             if (b.dataset.tool) { setTool(tool === b.dataset.tool ? '' : b.dataset.tool); return; }
             const card = bigCard(), S = window.ScopeCharts;
             if (!S) return;
+            if (b.dataset.act === 'tralert') { if (lastTrend() && window.prefillTrendAlert) window.prefillTrendAlert({ symbol: st.sym, line: lastTrend() }); return; }
             if (b.dataset.act === 'undo') S.drawings.undo(st.sym);
             if (b.dataset.act === 'clear' && confirm(`Прибрати всі лінії ${st.sym.replace(/USDT$/, '')}?`)) S.drawings.clear(st.sym);
             if (b.dataset.act === 'auto' && card) S.autoScale(card);

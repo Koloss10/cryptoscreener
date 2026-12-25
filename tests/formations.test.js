@@ -194,8 +194,9 @@ const walk = (closes, from, start) => {
 const line = (a, b, steps) => Array.from({ length: steps }, (_, k) => a + (b - a) * (k + 1) / steps);
 const find = (cs, type) => F.detect('XUSDT', cs, { walls: [] }).filter(s => s.type === type).map(s => s.side);
 
-test('13 types and 3 styles are named', () => {
-    assert.equal(Object.keys(F.NAMES).length, 13);
+test('16 types and 3 styles are named', () => {
+    assert.equal(Object.keys(F.NAMES).length, 16);
+    assert.deepEqual(F.EXPERIMENTAL, ['trend', 'knife', 'smc']);
     assert.deepEqual(Object.keys(F.STYLES), ['scalp', 'mid', 'long']);
 });
 
@@ -281,4 +282,48 @@ test('mid style: signals on 5m candles carry the style, their own id and a 5× l
 test('charts highlight knows every formation type', () => {
     const C = require('../js/charts/charts-core.js');
     for (const k of Object.keys(F.NAMES)) assert.equal(C.FORMATIONS[k], F.NAMES[k], k);
+});
+
+// ---- Експериментальні: похила лінія, падаючий ніж, Smart Money ----
+// Дзеркало відносно 100: вершини стають днами
+const mirror = cs => cs.map(c => ({ ...c, open: 200 - c.open, high: 200 - c.low, low: 200 - c.high, close: 200 - c.close }));
+// Спадні вершини 101, 100.7, 100.4 (через 14 свічок), далі свічка last
+const slope = last => {
+    const closes = [...line(100, 101, 7), ...line(101, 99.8, 7), ...line(99.8, 100.7, 7), ...line(100.7, 99.5, 7), ...line(99.5, 100.4, 7), ...line(100.4, 99.4, 7)];
+    const n = 40 + closes.length;
+    return [...flat(40), ...walk(closes, 40, 100), bar(n, last), forming(n + 1)];
+};
+
+test('trend: a close above a falling line with three touches and volume is a long; the mirror is a short', () => {
+    const cs = slope({ o: 99.4, h: 100.75, l: 99.4, c: 100.7, q: 5000 });
+    assert.deepEqual(find(cs, 'trend'), ['long']);
+    const s = F.detect('XUSDT', cs, { walls: [] }).find(x => x.type === 'trend');
+    assert.ok(s.level > 99.9 && s.level < 100.4, 'лінія продовжена до свічки пробою: ' + s.level);
+    assert.deepEqual(find(mirror(cs), 'trend'), ['short']);
+});
+
+test('trend: no signal without volume, below the line, or when a candle had already closed beyond it', () => {
+    assert.deepEqual(find(slope({ o: 99.4, h: 100.75, l: 99.4, c: 100.7, q: 1000 }), 'trend'), []);
+    assert.deepEqual(find(slope({ o: 99.4, h: 100, l: 99.4, c: 99.9, q: 5000 }), 'trend'), []);
+    const early = slope({ o: 99.4, h: 100.75, l: 99.4, c: 100.7, q: 5000 });
+    const k = early.length - 5;
+    early[k] = { ...early[k], close: 101.5, high: 101.6 };
+    assert.deepEqual(find(early, 'trend'), []);
+});
+
+test('knife: a sharp fall and a candle closing above the previous high is a long; a calm fall is not', () => {
+    const cs = [...flat(62), ...walk(line(100, 98, 5), 62, 100), bar(67, { o: 98, h: 98.6, l: 97.9, c: 98.55 }), forming(68)];
+    assert.deepEqual(find(cs, 'knife'), ['long']);
+    assert.deepEqual(find(mirror(cs), 'knife'), ['short']);
+    const calm = [...flat(62), ...walk(line(100, 99.5, 5), 62, 100), bar(67, { o: 99.5, h: 99.8, l: 99.45, c: 99.75 }), forming(68)];
+    assert.deepEqual(find(calm, 'knife'), []);
+});
+
+test('smc: a sweep of the previous low, then a close above the last high is a long; without the sweep it is not', () => {
+    const base = [...line(100, 99, 6), ...line(99, 100, 6), ...line(100, 99.2, 5)];
+    const make = low => { const w = walk(base, 50, 100), n = 50 + base.length;
+        return [...flat(50), ...w, bar(n, { o: 99.2, h: 99.5, l: low, c: 99.4 }), ...walk([99.7, 99.9, 100.4], n + 1, 99.4), forming(n + 4)]; };
+    assert.deepEqual(find(make(98.7), 'smc'), ['long']);
+    assert.deepEqual(find(mirror(make(98.7)), 'smc'), ['short']);
+    assert.deepEqual(find(make(99.1), 'smc'), []);
 });

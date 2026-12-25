@@ -42,8 +42,10 @@
         breakout: 'Пробій рівня', retest: 'Ретест рівня', surge: 'Сплеск обсягу', bounce: 'Відскок від плотності',
         fakeout: 'Хибний пробій', range: 'Вихід із проторговки', impulse: 'Імпульс', bos: 'Злам структури',
         double: 'Подвійна вершина / дно', engulf: 'Поглинання біля рівня', pin: 'Пін-бар біля рівня', squeeze: 'Піджаття до рівня',
-        ema: 'Відкат до EMA 20'
+        ema: 'Відкат до EMA 20', trend: 'Похила лінія', knife: 'Падаючий ніж', smc: 'Smart Money'
     };
+    // Формації, користь яких на історії не доведена (docs/FORMATIONS.md): сторінка показує біля них мітку
+    const EXPERIMENTAL = ['trend', 'knife', 'smc'];
     const styleOf = name => STYLES[name] || STYLES.scalp;
     const paramsFor = name => { const st = styleOf(name); return { ...P, lookback: st.lookback, minHistory: st.minHistory, tf: st.tf, style: STYLES[name] ? name : 'scalp' }; };
     const tfMs = sig => (STYLES[sig && sig.style] ? STYLES[sig.style].tf : 1) * MIN;
@@ -287,11 +289,72 @@
         return [];
     }
 
+    // Похила лінія: пряма через ≥ 3 спадні вершини (зростаючі дна), яку жодна свічка між ними не закрила; остання свічка
+    // закрилася за нею з обсягом. Пробій спадної лінії — Long, зростаючої — Short.
+    function trendLines(symbol, closed, a, p) {
+        const n = closed.length, last = closed[n - 1];
+        if (!volOk(last, closed.slice(0, n - 1))) return [];
+        const from = Math.max(0, n - 1 - 2 * p.lookback), part = closed.slice(from, n - 1), end = part.length;
+        const { highs, lows } = pivots(part, 3), tol = 0.25 * a;
+        const broken = (idx, side) => {
+            const v = i => (side === 'long' ? part[i].high : part[i].low), sign = side === 'long' ? 1 : -1, pts = idx.slice(-8);
+            for (let x = 0; x < pts.length; x++) for (let y = pts.length - 1; y > x + 1; y--) {
+                const slope = (v(pts[y]) - v(pts[x])) / (pts[y] - pts[x]), at = i => v(pts[x]) + slope * (i - pts[x]);
+                if (slope * sign >= 0 || pts.filter(i => i >= pts[x] && Math.abs(v(i) - at(i)) <= tol).length < 3) continue;
+                let held = true;
+                for (let i = pts[x]; i < end && held; i++) held = (part[i].close - at(i)) * sign <= tol;
+                if (held && (last.close - at(end)) * sign > tol) return at(end);
+            }
+            return null;
+        };
+        const up = broken(highs, 'long'), down = broken(lows, 'short'), out = [];
+        if (up !== null) out.push(build(symbol, 'trend', 'long', last, up, Math.min(last.low, up) - 0.5 * a, p));
+        if (down !== null) out.push(build(symbol, 'trend', 'short', last, down, Math.max(last.high, down) + 0.5 * a, p));
+        return out;
+    }
+
+    // Падаючий ніж: за ≤ 8 свічок ціна пройшла ≥ 5 ATR в один бік з екстремумом у двох останніх, і остання свічка
+    // закрилась за протилежним краєм попередньої — вхід проти руху. ATR береться до падіння, бо воно саме його роздуває.
+    function knives(symbol, closed, a, p) {
+        const n = closed.length, last = closed[n - 1], prev = closed[n - 2], run = closed.slice(n - 9, n - 1);
+        const calm = atr(closed.slice(0, n - 9));
+        if (!(calm > 0)) return [];
+        const low = Math.min(prev.low, last.low), high = Math.max(prev.high, last.high);
+        if (maxHigh(run) - low >= 5 * calm && low <= minLow(run) && last.close > prev.high && last.close > last.open) return [build(symbol, 'knife', 'long', last, low, low - 0.2 * calm, p)];
+        if (high - minLow(run) >= 5 * calm && high >= maxHigh(run) && last.close < prev.low && last.close < last.open) return [build(symbol, 'knife', 'short', last, high, high + 0.2 * calm, p)];
+        return [];
+    }
+
+    // Smart Money: зняття ліквідності й зміна характеру. Свічка тінню зайшла за попереднє дно й закрилась над ним, а не далі
+    // ніж за 10 свічок ціна закрилась вище останньої вершини, що була до зняття. Дзеркально — Short.
+    function smartMoney(symbol, closed, a, p) {
+        const n = closed.length, last = closed[n - 1], prev = closed[n - 2], from = Math.max(0, n - 1 - 2 * p.lookback);
+        const out = [];
+        for (const side of ['long', 'short']) {
+            const long = side === 'long';
+            for (let s = n - 2; s >= Math.max(from + 8, n - 11); s--) {
+                const { highs, lows } = pivots(closed.slice(from, s), 3);
+                if (!highs.length || !lows.length) continue;
+                const pool = long ? closed[from + lows[lows.length - 1]].low : closed[from + highs[highs.length - 1]].high;
+                const flip = long ? closed[from + highs[highs.length - 1]].high : closed[from + lows[lows.length - 1]].low;
+                const c = closed[s], swept = long ? c.low < pool && c.close > pool : c.high > pool && c.close < pool;
+                if (!swept) continue;
+                const after = closed.slice(s, n);
+                const edge = long ? minLow(after) : maxHigh(after);
+                const crossed = long ? prev.close <= flip && last.close > flip : prev.close >= flip && last.close < flip;
+                if (crossed && edge === (long ? c.low : c.high)) out.push(build(symbol, 'smc', side, last, flip, long ? edge - 0.2 * a : edge + 0.2 * a, p));
+                break;
+            }
+        }
+        return out;
+    }
+
     // Формації на останній ЗАКРИТІЙ свічці (остання в масиві — та, що формується, її відкидаємо)
     // ctx.style: scalp (свічки 1m, типово) | mid (5m) | long (15m) — свічки передаються вже потрібного таймфрейму.
     // ctx.types: які формації шукати (типово всі). Плотності (bounce) — лише для скальпінгу: стіни живуть хвилини.
     const DETECTORS = { breakout: breakouts, retest: retests, surge: surges, fakeout: fakeouts, range: ranges, impulse: impulses,
-        bos: structures, double: doubles, engulf: engulfs, pin: pins, squeeze: squeezes, ema: emaPullbacks };
+        bos: structures, double: doubles, engulf: engulfs, pin: pins, squeeze: squeezes, ema: emaPullbacks,
+        trend: trendLines, knife: knives, smc: smartMoney };
     function detect(symbol, candles, ctx) {
         const p = paramsFor(ctx && ctx.style);
         const closed = candles.slice(0, -1);
@@ -374,7 +437,7 @@
         return out;
     }
 
-    const api = { P, STYLES, NAMES, detect, addSignals, evaluate, stats, isFresh, freshWalls, pivots };
+    const api = { P, STYLES, NAMES, EXPERIMENTAL, detect, addSignals, evaluate, stats, isFresh, freshWalls, pivots };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.Formations = api;
 })(typeof window !== 'undefined' ? window : globalThis);
