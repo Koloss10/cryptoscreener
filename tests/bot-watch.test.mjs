@@ -5,10 +5,11 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { runAll } from '../supabase/functions/bot/runner.mjs';
 import { createWatch, ITEMS_MAX } from '../supabase/functions/bot/watch.mjs';
+import { crowdReader, refreshFunds } from '../supabase/functions/bot/crowd.mjs';
 import { bookWatch } from '../supabase/functions/bot/den-live.mjs';
 const require = createRequire(import.meta.url);
 const A = require('../js/trade/assist-core.js'), Metrics = require('../js/shell/metrics.js'), B = require('../js/trade/bos-core.js');
-const BC = require('../js/trade/bos-config.js'), SC = require('../js/trade/strat-core.js'), X = require('../js/trade/scan-core.js'), D = require('../js/density/density.js');
+const BC = require('../js/trade/bos-config.js'), SC = require('../js/trade/strat-core.js'), X = require('../js/trade/scan-core.js'), D = require('../js/density/density.js'), C = require('../js/trade/crowd-core.js');
 
 // Ті самі свічки, що в tests/bot-strat-live.test.mjs: пробій рівня 102 на свічці 401
 const saw = (n, p, a) => Array.from({ length: n }, (_, i) => { const x = p + (i % 2 ? a : -a) * 0.3; return [x, x + a, x - a, x, 1000]; });
@@ -16,13 +17,18 @@ const ROWS = [...saw(200, 100, 0.2), [100, 102, 99.8, 100.2, 1000], ...saw(200, 
 const SIG = 401, M0 = 29500000, NOW = (M0 + SIG + 1) * 60e3 + 30e3;
 const LIST = ROWS.map((r, i) => [String((M0 + i) * 60e3), ...r.slice(0, 4).map(String), '1', String(r[4])]).reverse();
 
-function world({ strat = { lvlBreak: { p: 'agro', live: true } }, symbols = ['ZZZUSDT'], trades = [], maxOpen = 1, last = '102.8', closed = [], enabled = true, more = {}, fail = {} } = {}) {
-    const db = { trades: trades.map((t, i) => ({ id: i + 1, ...t })), setups: [], watch: null, status: '' }, orders = [];
+function world({ strat = { lvlBreak: { p: 'agro', live: true } }, symbols = ['ZZZUSDT'], trades = [], maxOpen = 1, last = '102.8', closed = [], enabled = true, more = {}, fail = {}, C = null, crowd = 0.6 } = {}) {
+    const db = { trades: trades.map((t, i) => ({ id: i + 1, ...t })), setups: [], watch: null, status: '' }, orders = [], urls = [];
     let pos = db.trades.filter(t => t.status === 'open').map(t => ({ symbol: t.symbol, amt: 1 }));
     const ex = { positions: async () => pos, byLink: async () => null, filt: async () => ({ step: 0.01, minQty: 0.01, minN: 5, tick: 0.01 }), tradingStop: async () => {}, limit: async () => ({}), cancel: async () => {}, closedPnl: async () => [] };
     const deps = {
-        A, Metrics, B, BC, SC, X, D, now: () => NOW, rand: n => new Uint8Array(n).fill(171),
+        A, Metrics, B, BC, SC, X, D, ...(C ? { C } : {}), now: () => NOW, rand: n => new Uint8Array(n).fill(171),
         fetchJson: async url => {
+            if (url.includes('account-ratio') || url.includes('topLongShort')) {
+                urls.push(url); if (crowd === null) throw new Error('403');
+                const at = i => NOW - i * 300e3, l = Array.from({ length: 49 }, (_, i) => i);
+                return url.includes('bybit') ? { retCode: 0, result: { list: l.map(i => ({ timestamp: at(i), buyRatio: crowd })) } } : l.map(i => ({ timestamp: at(i), longAccount: 0.4 }));
+            }
             if (url.includes('/kline')) return { retCode: 0, result: { list: url.includes('end=') ? [] : LIST } };
             return { retCode: 0, result: { list: ['ZZZUSDT', 'YYYUSDT', 'QQQUSDT'].map(symbol => ({ symbol, lastPrice: last, turnover24h: '9e8', lowPrice24h: '99', highPrice24h: '103', price24hPcnt: '0.01' })) } };
         },
@@ -38,7 +44,7 @@ function world({ strat = { lvlBreak: { p: 'agro', live: true } }, symbols = ['ZZ
         saveSetups: async (u, list) => { if (fail.save) throw new Error('db'); db.setups.push(...list); },
         saveWatch: async (u, w) => { if (fail.save) throw new Error('db'); db.watch = JSON.parse(JSON.stringify(w)); },
     };
-    return { db, orders, run: () => runAll(deps) };
+    return { db, orders, urls, run: () => runAll(deps) };
 }
 const OPEN = { strategy: 'lvlBreak', symbol: 'QQQUSDT', status: 'opening', created_at: new Date(NOW).toISOString(), plan: { sig: 1 } };
 
@@ -131,4 +137,44 @@ test('міграція й index.ts: RLS, лише читання для влас
     assert.match(sql, /revoke all on public\.bot_setups from public, anon, authenticated;\s*grant select on public\.bot_setups to authenticated;/);
     const ts = fs.readFileSync(new URL('../supabase/functions/bot/index.ts', import.meta.url), 'utf8');
     assert.match(ts, /saveSetups:[\s\S]*ignoreDuplicates: true[\s\S]*\.lt\("created_at", before\)/); assert.match(ts, /saveWatch:/);
+});
+
+// ---------- «Натовп і великі» (crowd-core.js, crowd.mjs) ----------
+const flt = (m, from, to) => ({ lvlBreak: { p: 'agro', live: true, scan: { on: true, flt: [{ m, from, to }] } } });
+
+test('до сигналу записано натовп і великих; без фільтра вхід від них не залежить', async () => {
+    const w = world({ C });
+    await w.run();
+    assert.equal(w.orders.length, 1);
+    const s = w.db.setups[0]; assert.deepEqual([s.outcome, s.crowd, s.crowd4, s.top, s.top4], ['entered', 60, 0, 40, 0]); assert.equal(w.urls.length, 2, 'по одному запиту на джерело');
+    const bad = world({ C, crowd: null }); await bad.run();
+    assert.equal(bad.orders.length, 1); assert.equal(bad.db.setups[0].crowd, null);
+});
+test('фільтр натовпу: забагато в бік угоди або немає даних — входу немає; у межах — вхід', async () => {
+    const no = world({ C, strat: flt('crowd', null, 55) }); await no.run();
+    assert.equal(no.orders.length, 0); assert.equal(no.db.setups[0].reason, 'filter'); assert.match(no.db.setups[0].note, /Натовп у бік угоди: 60/);
+    const yes = world({ C, strat: flt('crowd', null, 65) }); await yes.run(); assert.equal(yes.orders.length, 1);
+    for (const o of [{ C, crowd: null }, {}]) { const n = world({ ...o, strat: flt('crowd', null, 65) }); await n.run(); assert.equal(n.orders.length, 0); assert.match(n.db.setups[0].note, /немає даних/); }
+});
+test('усереднення теж слухає фільтр натовпу', async () => {
+    const w = world({ C, strat: { dca: { live: true, scan: { on: true, flt: [{ m: 'crowd', from: null, to: 10 }] } } } });
+    await w.run(); assert.equal(w.orders.length, 0); assert.match(w.db.status, /Натовп у бік угоди/);
+});
+test('повільна відповідь не тримає запуск; запит на монету один', async () => {
+    let n = 0; const read = crowdReader({ C: { load: () => { n++; return new Promise(() => {}); } }, nowMs: NOW, limitMs: 20 });
+    assert.deepEqual(await Promise.all([read('AUSDT'), read('AUSDT')]), [{ crowd: null, top: null }, { crowd: null, top: null }]); assert.equal(n, 1);
+});
+test('звіт CFTC: раз на 6 год; збій лишає старий звіт і повторює через 30 хв', async () => {
+    const err = console.error; console.error = () => {};
+    try {
+        let db = null, n = 0, ok = true;
+        const go = t => refreshFunds({ C: { ...C, parseFunds: x => x }, nowMs: t, loadFacts: async () => db, saveFacts: async (k, d) => { db = d; }, fetchJson: async () => { n++; if (!ok) throw new Error('500'); return [{ coin: 'BTC' }]; } });
+        await go(0); await go(3600e3); assert.equal(n, 1); assert.equal(db.next, 6 * 3600e3);
+        ok = false; await go(6 * 3600e3); assert.equal(n, 2); assert.deepEqual(db, { next: 6.5 * 3600e3, list: [{ coin: 'BTC' }] });
+        await refreshFunds({ C, nowMs: 0, loadFacts: async () => { throw new Error('db'); } });
+    } finally { console.error = err; }
+});
+test('міграція: market_facts лише читається після входу', () => {
+    const sql = fs.readFileSync(new URL('../supabase/migrations/20261225010000_crowd.sql', import.meta.url), 'utf8');
+    assert.match(sql, /market_facts enable row level security/); assert.match(sql, /revoke all on public\.market_facts from public, anon, authenticated;\s*grant select on public\.market_facts to authenticated;/);
 });

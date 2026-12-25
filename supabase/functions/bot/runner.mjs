@@ -15,7 +15,7 @@
 // відкриті супроводжуються); зняти паузу може лише власник («Відновити», bot_resume з 2FA). Входи, виходи й збої → bot_events.
 // Запобіжники (guards.mjs, за замовчуванням вимкнені): серія збитків, різкий рух BTC — без нових входів (як пауза, але знімаються самі);
 // ліміт входів на монету за добу, блок монети після збитків, стеля маржі — для помічника й усіх стратегій.
-import { decide, normalizeBot, newLink, pnlUsd, ddLimitHit, drawdownUsd } from './core.mjs';
+import { decide, normalizeBot, newLink, pnlUsd, ddLimitHit, drawdownUsd, closeFully, isStopped } from './core.mjs';
 import { marketRows, bybitWindow } from './market.mjs';
 import { runBos } from './bos-runner.mjs';
 import { guardState, guardsOn, btcMovePct } from './guards.mjs';
@@ -67,7 +67,10 @@ export async function runUser(u, deps) {
     const uid = u.user_id;
     const s = normalizeBot(u.settings, A);
     const now = deps.now();
-    let trades = await deps.openTrades(uid);
+    // Угоди іншої біржі (її змінили в налаштуваннях) не чіпаємо: на цій біржі їх немає, і «позиції немає» було б неправдою
+    const here = t => !t.exchange || t.exchange === s.exchange;
+    const all = await deps.openTrades(uid), away = all.filter(t => !here(t));
+    let trades = all.filter(here);
 
     const keys = await deps.secretsFor(uid, s.exchange);
     if (!keys || keys.status !== 'active') {
@@ -88,7 +91,7 @@ export async function runUser(u, deps) {
         if (filled(f)) { await deps.updateTrade(t.id, { status: 'open', entry: f.price || t.entry, qty: f.qty, opened_at: new Date(now).toISOString() }); log.push(`${t.symbol}: вхід підтверджено`); }
         else if (now - Date.parse(t.created_at) > OPENING_TIMEOUT_MS) { await deps.updateTrade(t.id, { status: 'failed', note: 'ордер не знайдено на біржі' }); log.push(`${t.symbol}: вхід не відбувся`); }
     }
-    trades = (await deps.openTrades(uid));
+    trades = (await deps.openTrades(uid)).filter(here);
     const stratSyms = trades.filter(hasStrat).map(t => t.symbol);
     trades = trades.filter(t => !hasStrat(t));
     const pending = trades.filter(t => t.status === 'opening');
@@ -103,16 +106,19 @@ export async function runUser(u, deps) {
     for (const t of open) {
         if (withPos.has(t.symbol)) { live.push(t); continue; }
         const px = rows[t.symbol] ? rows[t.symbol].price : null;
-        await deps.updateTrade(t.id, { status: 'closed', reason: 'external', exit: px, pnl: px ? pnlUsd(t, px) : null, closed_at: new Date(now).toISOString() });
+        await deps.updateTrade(t.id, { status: 'closed', reason: t.close_req ? 'manual' : 'external', exit: px, pnl: px ? pnlUsd(t, px) : null, closed_at: new Date(now).toISOString() });
         log.push(`${t.symbol}: позиції на біржі вже немає (закрито стопом біржі або вручну)`);
     }
     const mine = new Set([...live, ...pending].map(t => t.symbol));
     const busySymbols = [...withPos].filter(x => !mine.has(x)).concat(pending.map(t => t.symbol), stratSyms);
+    // «Закрити зараз» (bot_stop): угоди помічника; угоди стратегій закриває bos-runner
+    for (const t of live.filter(t => t.close_req)) await closeAsked(t, { ex, deps, log, now, price: rows[t.symbol] && rows[t.symbol].price });
+    const asked = live.filter(t => t.close_req).map(t => t.symbol), kept = live.filter(t => !t.close_req);
     const bosLive = !!(u.settings && u.settings.bos && u.settings.bos.live === true) || !!(deps.SC && deps.SC.liveList(u.settings && u.settings.strat).length);
 
     // 4) рішення (коли торгує «Злам структури», помічник лише супроводжує свої відкриті угоди)
     const dec = decide({
-        settings: bosLive ? { ...gate, enabled: false } : gate, rows, trades: live, busySymbols,
+        settings: bosLive ? { ...gate, enabled: false } : gate, rows, trades: kept, busySymbols: busySymbols.concat(asked),
         closedToday: await deps.closedToday(uid), lastOpenAt: await deps.lastOpenAt(uid), now,
         coinBlock: guard.coinBlock, marginLeft: guard.marginLeft
     }, A);
@@ -132,8 +138,10 @@ export async function runUser(u, deps) {
     const o = actions.find(a => a.type === 'open');
     if (o) {
         const link = newLink(deps.rand);
-        const id = await deps.insertTrade({ user_id: uid, exchange: s.exchange, symbol: o.symbol, side: o.side, notional: o.notional, lev: o.lev, sl: o.sl, tp: o.tp, entry: rows[o.symbol].price, link, status: 'opening' });
-        try {
+        let id = null;
+        try { id = await deps.insertTrade({ user_id: uid, exchange: s.exchange, symbol: o.symbol, side: o.side, notional: o.notional, lev: o.lev, sl: o.sl, tp: o.tp, entry: rows[o.symbol].price, link, status: 'opening' }); }
+        catch (e) { if (!isStopped(e)) throw e; notes.push('Бота щойно зупинено: нових угод немає.'); }
+        if (id !== null) try {
             const f = await deps.marketNotional(ex, o.symbol, o.side === 'long' ? 'BUY' : 'SELL', o.notional, o.lev, link);
             const entry = f.price || rows[o.symbol].price;
             await deps.updateTrade(id, { status: 'open', entry, qty: f.qty, opened_at: new Date(now).toISOString() });
@@ -151,6 +159,8 @@ export async function runUser(u, deps) {
         }
     }
 
+    if (away.length) notes.push(`${away.map(t => t.symbol).join(', ')}: угоди відкрито на іншій біржі. Поверніть її в налаштуваннях бота, щоб він їх вів і закривав.`);
+
     // 6) стратегії: «Злам структури» і каталог
     if (deps.B && deps.BC) {
         try { await runBos(u, deps, { ex, s: gate, paused: !!stop, positions, log, notes, guard }); }
@@ -160,6 +170,17 @@ export async function runUser(u, deps) {
     await emit(deps, uid, [...events, ...asEvents(log)]);
     await deps.setStatus(uid, [...log, ...notes, ...errors.map(x => 'Дані: ' + x)].join(' · ').slice(0, 1000) || 'Без змін.');
     return { uid, actions: actions.length, log };
+}
+
+// Закрити угоду помічника на прохання власника; збій або залишок — повторимо наступного запуску
+async function closeAsked(t, { ex, deps, log, now, price }) {
+    try {
+        const { f, left } = await closeFully(ex, deps, t.symbol);
+        if (left) { log.push(`${t.symbol}: закрито не все (лишилось ${left}), повторю`); return; }
+        const exit = (f && f.price) || price || null;
+        await deps.updateTrade(t.id, { status: 'closed', reason: 'manual', exit, pnl: exit ? pnlUsd(t, exit) : null, closed_at: new Date(now).toISOString() });
+        log.push(`${t.symbol}: закрито на ваше прохання`);
+    } catch (e) { log.push(`${t.symbol}: не вдалося закрити (${short(e)}), повторю`); }
 }
 
 // Запобіжники на цей запуск. Угоди — за добу з лишком (ліміт на добу UTC, вікна до 24 год) і всі відкриті.

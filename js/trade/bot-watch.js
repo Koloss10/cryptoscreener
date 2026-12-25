@@ -18,10 +18,14 @@
             || (why ? '' : empty('Жодна стратегія не торгує. Увімкніть «Торгувати на Bybit Demo» на картці стратегії нижче.'))}</ul>` + more(list.length);
     }
 
+    // Де були натовп і великі в мить сигналу (0…100 % у Long)
+    const pc = v => String(+(+v).toFixed(1)).replace('.', ',') + ' %', has = v => v !== null && v !== undefined;
+    const crowdTxt = x => (has(x.crowd) ? ` · натовп ${pc(x.crowd)} у Long` : '') + (has(x.top) ? ` · великі ${pc(x.top)}${has(x.crowd) ? '' : ' у Long'}` : '');
+
     const setup = x => {
         const ok = x.outcome === 'entered', side = x.side === 'long' ? 'LONG ↑' : x.side === 'short' ? 'SHORT ↓' : '';
         return `<li class="bw-row"><div class="bw-top"><b>${esc(R.base(x.symbol))}</b><span class="br-side">${side}</span><strong class="${ok ? 'on' : ''}">${ok ? 'увійшов' : 'пропустив'}</strong></div>
-<p class="br-meta">${esc(R.nameOf(x.strategy))} · ${esc(time(x.created_at))}${x.price ? ` · ціна ${esc(R.price(x.price))}` : ''}${x.level ? ` · рівень ${esc(R.price(x.level))}` : ''}</p>
+<p class="br-meta">${esc(R.nameOf(x.strategy))} · ${esc(time(x.created_at))}${x.price ? ` · ціна ${esc(R.price(x.price))}` : ''}${x.level ? ` · рівень ${esc(R.price(x.level))}` : ''}${crowdTxt(x)}</p>
 ${ok ? '' : `<p>${esc(W.reasonOf(x.reason))}${x.note && !['slots', 'one', 'busy'].includes(x.reason) ? `<small>${esc(x.note)}</small>` : ''}</p>`}</li>`;
     };
     const more = n => (n > st.show ? `<button type="button" class="lv-btn" data-more>Показати ще (${n - st.show})</button>` : '');
@@ -50,13 +54,15 @@ ${ok ? '' : `<p>${esc(W.reasonOf(x.reason))}${x.note && !['slots', 'one', 'busy'
         const c = st.c; if (!c) return;
         try {
             const [a, b] = await Promise.all([
-                c.from('bot_settings').select('enabled,watch').limit(1),
-                c.from('bot_setups').select('id,strategy,symbol,side,price,level,outcome,reason,note,created_at').gte('created_at', new Date(Date.now() - DAYS * 864e5).toISOString())
+                c.from('bot_settings').select('enabled,watch,symbols:settings->symbols').limit(1),
+                c.from('bot_setups').select('id,strategy,symbol,side,price,level,outcome,reason,note,created_at,crowd,top').gte('created_at', new Date(Date.now() - DAYS * 864e5).toISOString())
                     .order('created_at', { ascending: false }).limit(MAX),
             ]);
             if (a.error || b.error) throw new Error((a.error || b.error).message);
             if (st.c !== c) return;
             Object.assign(st, { row: (a.data && a.data[0]) || null, rows: b.data || [], err: '' });
+            if (window.optPanel) window.optPanel.sync();
+            if (window.crowdPanel) window.crowdPanel.sync(c, window.CrowdCore.coinsOf(st.row && st.row.enabled ? st.row.watch : null, st.row && st.row.symbols));
         } catch (e) { st.err = 'Не вдалося прочитати, що робить бот: ' + (e.message || e); }
         draw();
     }
@@ -75,7 +81,7 @@ ${ok ? '' : `<p>${esc(W.reasonOf(x.reason))}${x.note && !['slots', 'one', 'busy'
 
     window.botWatch = {
         load: c => { st.c = c; $('bwRoot').hidden = false; return read(); },
-        hide: () => { Object.assign(st, { c: null, row: null, rows: null }); if ($('bwRoot')) { $('bwRoot').hidden = true; $('bwBody').innerHTML = ''; } },
+        hide: () => { Object.assign(st, { c: null, row: null, rows: null }); if ($('bwRoot')) { $('bwRoot').hidden = true; $('bwBody').innerHTML = ''; } if (window.crowdPanel) window.crowdPanel.hide(); if (window.optPanel) window.optPanel.hide(); },
     };
     window.addEventListener('DOMContentLoaded', () => { if ($('bwRoot')) bind(); });
 })();

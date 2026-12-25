@@ -98,7 +98,7 @@
         const facts = [...T.facts(x.id, S.profile(x.id, cfgOf(x.id))), ...(ex ? [T.exitsTxt(ex)] : []), ...(scanOf(x.id) ? [X.summary(scanOf(x.id))] : [])].map(f => `<li>${esc(f)}</li>`).join('');
         const act = (x.needs === 'book'
             ? '<p class="st-note">На історії не перевірити: історії стакану в Scope немає. Бот дивиться стакан Bybit раз на хвилину — це спрощена версія стратегії.</p>'
-            : `<button type="button" class="lv-btn" data-test>Перевірити на історії</button>`) + (S.SAVE_IDS.includes(x.id)
+            : `<button type="button" class="lv-btn" data-test>Перевірити на історії</button><button type="button" class="lv-btn" data-report>Звіт за тижні й місяці</button>`) + (S.SAVE_IDS.includes(x.id)
                 ? (isMarket(x.id) ? '' : coinsHtml(x)) + scanHtml(x.id) + (hasExits(x.id) ? exitsHtml(x) : '') + `<label class="st-live"><input type="checkbox" data-live${isLive(x.id) ? ' checked' : ''}> Торгувати на Bybit Demo</label>`
                 : '')
             + (S.SAVE_IDS.includes(x.id) ? '<button type="button" class="lv-btn" data-own>Налаштувати в конструкторі</button>' : '') + (msgs[x.id] ? `<p class="st-note" role="status">${esc(msgs[x.id])}</p>` : '');
@@ -108,8 +108,11 @@
 <span class="st-seg" role="radiogroup" aria-label="Профіль ризику">${seg}</span>
 <ul class="st-facts">${facts}</ul>
 <details class="st-how"><summary>Як працює</summary><ol>${t.how.map(h => `<li>${esc(h)}</li>`).join('')}</ol></details>
-${act}${statsHtml(x.id)}<div class="st-out">${resHtml(results[x.id], p)}</div></article>`;
+${act}${stopHtml(x.id, isLive(x.id))}${statsHtml(x.id)}<div class="st-out">${resHtml(results[x.id], p)}</div></article>`;
     }
+
+    // «Зупинити й чекати» / «Закрити зараз» цієї стратегії (bot-stop.js)
+    const stopHtml = (id, live) => (window.botStop ? window.botStop.card(id, live) : '');
 
     // Результат стратегії на Bybit Demo за 30 днів: показуємо, якщо стратегія торгує або вже мала угоди
     function statsHtml(id) {
@@ -164,7 +167,7 @@ ${market ? `<span class="st-xl">Не торгуємо</span><span class="st-xr">
 <span class="st-xl">Сесії</span><span class="st-xr">${Object.entries(X.SESSIONS).map(([k, t]) => `<label class="st-ses"><input type="checkbox" data-ses="${k}"${f.ses.includes(k) ? ' checked' : ''}> ${esc(t)}</label>`).join('')}</span>
 <span class="st-xl">Свої години</span><span class="st-xr"><i>з</i><input type="number" inputmode="numeric" min="0" max="23" step="1" data-w="h1" value="${esc(f.h1)}" aria-label="Година початку, UTC"><i>до</i><input type="number" inputmode="numeric" min="1" max="24" step="1" data-w="h2" value="${esc(f.h2)}" aria-label="Година кінця, UTC"><i>UTC</i></span>
 </div>
-<p class="st-note">Час — UTC (у Києві взимку +2 год, улітку +3). Без сесій і годин — цілодобово. Фільтри й розклад стосуються лише нових угод: відкриті бот веде далі. Якщо даних для фільтра немає, бот не входить. Перевірка на історії цих налаштувань не враховує.</p>
+<p class="st-note">Час — UTC (у Києві взимку +2 год, улітку +3). Без сесій і годин — цілодобово. Фільтри й розклад стосуються лише нових угод: відкриті бот веде далі. Натовп і великі — частка тих, хто стоїть у той самий бік, що й угода: «до 70» не пустить туди, де вже всі. Якщо даних для фільтра немає, бот не входить. Перевірка на історії цих налаштувань не враховує.</p>
 <p class="st-note st-werr" role="alert" data-werr hidden></p>
 <button type="button" class="lv-btn" data-wsave>Зберегти пошук</button></details>`;
     }
@@ -271,7 +274,7 @@ ${l.length ? `<ul class="st-chips">${chips}</ul>` : ''}<span class="st-add"><inp
         box.innerHTML = S.LIST.map(card).join('') + `<article class="st-card" data-fam="bos">
 <header><span class="st-fam"><span aria-hidden="true">🏗️</span> Структура</span><span class="st-badge" data-k="check">Конструктор нижче</span></header>
 <h4>Злам структури</h4><p class="st-short">Каскад рівнів і вхід на підході до першого з них. Повний конструктор з усіма налаштуваннями — нижче.</p>
-<button type="button" class="lv-btn" data-bos>Відкрити конструктор</button>${statsHtml('bos')}</article>`;
+<button type="button" class="lv-btn" data-bos>Відкрити конструктор</button>${stopHtml('bos', !!(window.botBosLive && window.botBosLive()))}${statsHtml('bos')}</article>`;
     }
 
     function sym(v) {
@@ -327,6 +330,7 @@ ${l.length ? `<ul class="st-chips">${chips}</ul>` : ''}<span class="st-add"><inp
             if (!b || !el) return;
             if (b.dataset.bos !== undefined) { if (window.botOwnOpen) window.botOwnOpen('bos'); return; }
             const id = el.dataset.id;
+            if (b.dataset.report !== undefined) { if (window.botReportOpen) window.botReportOpen(id); return; }
             if (b.dataset.own !== undefined && window.botOwnOpen) { window.botOwnOpen(id); return; }
             if (b.dataset.prof) { chooseProfile(id, b.dataset.prof); return; }
             if (b.dataset.test !== undefined) test(id);
@@ -396,6 +400,8 @@ ${l.length ? `<ul class="st-chips">${chips}</ul>` : ''}<span class="st-add"><inp
     window.botStratOwn = {
         get: id => ({ ...cfgOf(id), live: isLive(id), exits: !!exitsOf(id) }),
         check, resHtml,
+        // для звіту (bot-report.js): те, з чим стратегія торгувала б зараз
+        report: id => ({ cfg: cfgOf(id), exits: exitsOf(id), syms: isMarket(id) ? [] : coinsOf(id), title: T.PROFILE_TXT[ownOf(id) ? 'own' : profOf(id)].title }),
         async set(id, c) {
             const what = c.own ? 'Свій варіант' : `Профіль «${T.PROFILE_TXT[c.p].title}»`;
             if (!isLive(id)) {

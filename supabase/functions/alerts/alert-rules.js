@@ -1,20 +1,31 @@
 // Алерти Scope на сервері: правила, перевірка умов, тексти повідомлень. Чисті функції без мережі й бази.
 // Один файл і для сторінки (форма правил), і для функції alerts (точна копія в supabase/functions/alerts/, перевіряє тест).
-// Тести: tests/alerts-server.test.mjs. Дев'ять типів: перетин ціни, зміна ціни, сплеск обсягу, волатильність (NATR),
+// Тести: tests/alerts-server.test.mjs. Десять типів: перетин ціни, перетин трендової лінії, зміна ціни, сплеск обсягу, волатильність (NATR),
 // плотність у стакані, відкритий інтерес, кореляція з BTC, фандинг, лістинг.
 (function (root) {
     'use strict';
     const TYPES = {
-        price_cross: 'Перетин ціни', price_change: 'Зміна ціни', volume_spike: 'Сплеск обсягу', natr: 'Волатильність (NATR)',
+        price_cross: 'Перетин ціни', trend_cross: 'Перетин трендової лінії', price_change: 'Зміна ціни', volume_spike: 'Сплеск обсягу', natr: 'Волатильність (NATR)',
         density: 'Плотність', oi_change: 'Відкритий інтерес', corr: 'Кореляція з BTC', funding: 'Фандинг', listing: 'Лістинг'
     };
     // Яким типам потрібні хвилинні свічки, книга ордерів чи історія відкритого інтересу (вони дорожчі, тож монет менше)
     const NEEDS_KLINES = new Set(['price_change', 'volume_spike', 'natr', 'corr']);
     const LIMITS = { rulesPerUser: 30, symbolsPerRule: 40, allKlines: 40, allBooks: 10, allOi: 20 };
     const PERIODS = { '5m': 5, '15m': 15, '1h': 60, '24h': 1440 };
+    const ONE_SHOT = new Set(['price_cross', 'trend_cross']);     // одна монета, спрацьовує раз і вимикається
     const SYM_RE = /^[A-Z0-9]{1,20}USDT$/;
     const num = v => (v === null || v === undefined || v === '' || !Number.isFinite(+v) ? null : +v);
     const clamp = (v, lo, hi, dflt) => { const n = num(v); return n === null ? dflt : Math.min(hi, Math.max(lo, n)); };
+
+    // Трендова лінія: дві точки «час (мс) — ціна» з різницею хоча б хвилина, раніша — перша. null — лінії немає.
+    function normalizeLine(p) {
+        const a = { t: num(p.t1), p: num(p.p1) }, b = { t: num(p.t2), p: num(p.p2) };
+        if (![a, b].every(x => x.t !== null && x.t > 0 && x.p !== null && x.p > 0) || Math.abs(a.t - b.t) < 60000) return null;
+        const [x, y] = a.t < b.t ? [a, b] : [b, a];
+        return { t1: Math.round(x.t), p1: x.p, t2: Math.round(y.t), p2: y.p };
+    }
+    // Ціна лінії в момент t: пряма продовжується праворуч, як промінь на графіку
+    const lineAt = (l, t) => l.p1 + (l.p2 - l.p1) * (t - l.t1) / (l.t2 - l.t1);
 
     // Правило з форми → безпечне правило (невідоме — типове значення, межі обрізаються). null — правило некоректне.
     function normalizeRule(raw) {
@@ -27,8 +38,10 @@
         if (o.type !== 'listing' && mode === 'list' && !symbols.length) return null;
         const dir = ['up', 'down', 'any'].includes(p.dir) ? p.dir : 'any';
         const period = PERIODS[p.period] ? p.period : '15m';
+        const line = o.type === 'trend_cross' ? normalizeLine(p) : null;
         const params = {
             price_cross: { price: num(p.price) !== null && +p.price > 0 ? +p.price : null, dir },
+            trend_cross: { ...line, dir },
             price_change: { pct: clamp(p.pct, 0.1, 100, 3), period, dir },
             volume_spike: { mult: clamp(p.mult, 1.5, 100, 3) },
             natr: { natr: clamp(p.natr, 0.1, 50, 1) },
@@ -39,7 +52,8 @@
             listing: {}
         }[o.type];
         if (o.type === 'price_cross' && params.price === null) return null;
-        if (o.type === 'price_cross' && symbols.length !== 1) return null;        // перетин ціни — для однієї монети
+        if (o.type === 'trend_cross' && !line) return null;
+        if (ONE_SHOT.has(o.type) && (mode !== 'list' || symbols.length !== 1)) return null;        // перетин — для однієї монети
         return {
             name: String(o.name || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 60) || TYPES[o.type],
             type: o.type, params,
@@ -92,6 +106,17 @@
                     if ((up && p.dir !== 'down') || (down && p.dir !== 'up')) hit(sym, `Ціна перетнула ${fmtPrice(p.price)} ${up ? 'вгору' : 'вниз'}: зараз ${fmtPrice(price)}`);
                     break;
                 }
+                case 'trend_cross': {
+                    // порівнюємо, з якого боку лінії була ціна: лінія рухається, тож сама ціна могла й не змінитися
+                    const prev = num(st.last[sym]), line = lineAt(p, ctx.now);
+                    if (price === null || !(line > 0)) break;
+                    const gap = price - line;
+                    st.last[sym] = gap;
+                    if (prev === null) break;
+                    const up = prev < 0 && gap >= 0, down = prev > 0 && gap <= 0;
+                    if ((up && p.dir !== 'down') || (down && p.dir !== 'up')) hit(sym, `Ціна перетнула трендову лінію ${up ? 'вгору' : 'вниз'}: зараз ${fmtPrice(price)}, лінія ${fmtPrice(line)}`);
+                    break;
+                }
                 case 'price_change': {
                     const v = num(r[{ '5m': 'chg5', '15m': 'chg15', '1h': 'chg60', '24h': 'chg24' }[p.period]]);
                     if (v !== null && Math.abs(v) >= p.pct && dirOk(p.dir, v)) hit(sym, `Зміна ціни ${signed(v)} за ${p.period}`);
@@ -133,7 +158,7 @@
                 }
             }
         }
-        return { hits, state: st, deactivate: rule.type === 'price_cross' && hits.length > 0 };
+        return { hits, state: st, deactivate: ONE_SHOT.has(rule.type) && hits.length > 0 };
     }
 
     // Нові лістинги: монети, яких не було в попередньому списку. Перший запуск лише запам'ятовує список.
@@ -148,7 +173,7 @@
         return `🔔 Scope · ${rule.name}\n${hit.symbol.replace(/USDT$/, '')}/USDT · ${exchange === 'binance' ? 'Binance Futures' : 'Bybit'}\n${hit.text}`;
     }
 
-    const api = { TYPES, NEEDS_KLINES, LIMITS, normalizeRule, ruleSymbols, evaluate, diffListings, telegramText };
+    const api = { TYPES, ONE_SHOT, lineAt, NEEDS_KLINES, LIMITS, normalizeRule, ruleSymbols, evaluate, diffListings, telegramText };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.AlertRules = api;
 })(typeof window !== 'undefined' ? window : globalThis);

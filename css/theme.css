@@ -277,6 +277,7 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 .sa-ev time { color: var(--mu); white-space: nowrap; }
 .sa-ev b { color: var(--tx); }
 .fm-styles { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 12px; }
+#view-form [hidden], #view-dens [hidden] { display: none !important; }
 
 /* Лістинги (listings.js) і Психологія (psych.js) */
 .ls-chart { width: 100%; height: 140px; display: block; margin: 4px 0 12px; }

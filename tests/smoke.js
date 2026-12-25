@@ -48,6 +48,7 @@ async function run(name, fn, browser) {
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     page.on('console', m => { if (/Content Security Policy|violates the following/i.test(m.text())) errors.push('CSP: ' + m.text().slice(0, 200)); });
+    await page.route('**/www.deribit.com/**', r => r.abort());
     await page.route('**/api.bybit.com/**', r => r.abort());           // запасне джерело Bybit: без мережі, якщо тест не підмінить сам
     try { await fn(page); assert.deepEqual(errors, [], 'page errors'); console.log('ok   ' + name); }
     catch (e) { console.error('FAIL ' + name + ': ' + e.message); process.exitCode = 1; }
@@ -626,6 +627,38 @@ async function run(name, fn, browser) {
         assert.ok(Number(await page.inputValue('#sa_price')) > 0);
     }, browser);
 
+    await run('coins: «На лінію» opens the alert form with the last trend line and saves nothing', async page => {
+        await liveSetup(page);
+        await page.evaluate(() => window.openTab('coins'));
+        await page.waitForSelector('#coDraw [data-act="tralert"]');
+        assert.equal(await page.isDisabled('#coDraw [data-act="tralert"]'), true);
+        const sym = await page.evaluate(() => window.coinsSymbol());
+        const now = Date.now();
+        await page.evaluate(([s, t]) => localStorage.setItem('okavo_scope_drawings_v1', JSON.stringify({ [s]: [{ type: 't', t1: t - 3600e3, p1: 100, t2: t - 7200e3, p2: 90 }] })), [sym, now]);
+        await page.reload();
+        await page.evaluate(() => window.openTab('coins'));
+        await page.waitForFunction(() => !document.querySelector('#coDraw [data-act="tralert"]').disabled);
+        await page.click('#coDraw [data-act="tralert"]');
+        assert.equal(await page.inputValue('#saType'), 'trend_cross');
+        assert.equal(await page.inputValue('#saSyms') + 'USDT', sym);
+        assert.deepEqual([await page.inputValue('#sa_p1'), await page.inputValue('#sa_p2')], ['90', '100'], 'раніша точка — перша');
+        const t1 = await page.evaluate(() => new Date(document.getElementById('sa_t1').value).getTime());
+        assert.ok(Math.abs(t1 - (now - 7200e3)) < 1000);
+    }, browser);
+
+    await run('blacklist: one list hides coins in the screener and densities and survives a reload', async page => {
+        await liveSetup(page);
+        await page.waitForSelector('#chGrid .ch-card');
+        const syms = () => page.$$eval('#chGrid .ch-card', els => els.map(e => e.dataset.sym || e.dataset.symbol));
+        const before = await syms();
+        assert.ok(before.length > 1, JSON.stringify(before));
+        await page.evaluate(s => { const i = document.querySelector('#view-charts [data-blacklist]'); i.value = s.replace('USDT', '').toLowerCase(); i.dispatchEvent(new Event('change')); }, before[0]);
+        assert.ok(!(await syms()).includes(before[0]));
+        assert.equal(await page.inputValue('#view-dens [data-blacklist]'), before[0].replace('USDT', ''));
+        await page.reload(); await page.waitForSelector('#chGrid .ch-card');
+        assert.ok(!(await syms()).includes(before[0]));
+    }, browser);
+
     await run('screener like Digash: phone sheets and bottom menu, desktop «Ще» menu, header toggle, updates and docs pages', async page => {
         await liveSetup(page);
         await page.waitForTimeout(300);
@@ -762,6 +795,82 @@ async function run(name, fn, browser) {
 
     // --- вкладка «Формації»: пробій на останній закритій свічці BTC ---
     const nowMin = () => Math.floor(Date.now() / 60000) * 60000;
+    // --- серверний збирач ринку (функція market): плотності й формації, зібрані, поки сторінку було закрито ---
+    async function marketSetup(page, o) {
+        await liveSetup(page);
+        const asked = [];
+        await page.route('**/ozffbhmfyoerdiosbfqq.supabase.co/rest/v1/**', route => {
+            const u = new URL(route.request().url());
+            asked.push(decodeURIComponent(u.pathname + u.search));
+            const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+            if (o.down) return route.fulfill({ status: 500, contentType: 'application/json', headers, body: '{"message":"сервер відпочиває"}' });
+            const key = (u.searchParams.get('key') || '').replace('eq.', '');
+            const body = u.pathname.endsWith('/formation_signals') ? o.list || [] : o[key] ? [{ data: o[key], updated_at: new Date().toISOString() }] : [];
+            return route.fulfill({ contentType: 'application/json', headers, body: JSON.stringify(body) });
+        });
+        return asked;
+    }
+    const noSideScroll = page => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+    const srvDens = at => ({ at, since: at - 864e5, coins: 40, cover: { BTCUSDT: [0.4, 0.5] }, walls: [
+        { symbol: 'BTCUSDT', side: 'bid', price: 59900, qty: 20, usd: 1198000, ratio: 40, distPct: 0.17, eatMin: 1.2, firstSeen: at - 5 * 36e5, seenAt: at },
+        { symbol: 'SOLUSDT', side: 'ask', price: 151, qty: 2000, usd: 302000, ratio: 12, distPct: 0.6, eatMin: 14, firstSeen: at - 9 * 6e4, seenAt: at }] });
+
+    await run('market server: densities collected while the page was closed show their real age, table and map, choice is remembered', async page => {
+        await marketSetup(page, { dens: srvDens(Date.now()) });
+        await goTab(page, 'dens');
+        await page.click('#dsSrc [data-src="server"]');
+        await page.waitForSelector('#dsBody tr[data-sym="SOLUSDT"]');
+        const btc = await page.$eval('#dsBody tr[data-sym="BTCUSDT"]', tr => tr.textContent.replace(/\s+/g, ' '));
+        assert.match(btc, /ПОКУПЦІ/); assert.match(btc, /5 год/); assert.match(btc, /±0\.40%/);
+        assert.equal(await page.textContent('#dsStatus'), 'Сервер');
+        assert.match(await page.textContent('#dsCount'), /2 плотностей · Bybit, сервер 24\/7/);
+        await page.click('#dsMode [data-mode="map"]');
+        assert.equal(await page.isVisible('#dsMap'), true);
+        await page.reload(); await page.waitForTimeout(1800);
+        assert.equal(await page.getAttribute('#dsSrc [data-src="server"]', 'aria-pressed'), 'true');
+        assert.match(await page.textContent('#dsCount'), /^2 плотностей/);
+        assert.ok(await noSideScroll(page), 'без горизонтальної прокрутки');
+        if (process.env.SHOT) { await page.click('#dsMode [data-mode="table"]'); await page.screenshot({ path: process.env.SHOT + '/ms-dens.png' }); }
+    }, browser);
+
+    await run('market server: stale snapshot and server failure are said plainly', async page => {
+        const o = { dens: srvDens(Date.now() - 20 * 6e4) };
+        await marketSetup(page, o);
+        await goTab(page, 'dens');
+        await page.click('#dsSrc [data-src="server"]');
+        await page.waitForSelector('#dsBody tr[data-sym]');
+        assert.equal(await page.textContent('#dsStatus'), 'Застаріло');
+        assert.match(await page.textContent('#dsDetail'), /не оновлював плотності 20 хв/);
+        o.down = true;
+        await page.click('#dsSrc [data-src="live"]');
+        await page.click('#dsSrc [data-src="server"]');
+        await page.waitForFunction(() => /сервер відпочиває/.test(document.getElementById('dsDetail').textContent), null, { timeout: 15000 });
+        assert.equal(await page.textContent('#dsStatus'), 'Помилка');
+    }, browser);
+
+    await run('market server: formation stats and signals come from the server, filters go to the query, local history stays', async page => {
+        const now = Date.now(), row = { style: 'all', type: 'bos', days: 7, n: 120, open: 3, unknown: 0, wins: 30, losses: 60, expired: 27, avg_r: 0.1, avg_net_r: -0.35 };
+        const asked = await marketSetup(page, { fstats: { at: now, since: now - 3 * 864e5, rows: [row, { ...row, style: 'mid', n: 44 }] },
+            list: [{ id: 'z', symbol: 'SOLUSDT', type: 'bos', side: 'short', style: 'mid', t: now - 6e5, entry: 150, stop: 151, take: 148, status: 'win', r: 2 }] });
+        const local = { id: 'l', symbol: 'BTCUSDT', type: 'pin', side: 'long', time: now, entry: 10, stop: 9, take: 12, status: 'open', r: null };
+        await page.evaluate(sig => localStorage.setItem('cs_form_v1', JSON.stringify({ signals: [sig] })), local);
+        await page.reload(); await goTab(page, 'form');
+        assert.equal((await page.$$('#fmBody tr[data-sym="BTCUSDT"]')).length, 1);
+        await page.click('#fmSrc [data-src="server"]');
+        await page.waitForSelector('#fmBody tr[data-sym="SOLUSDT"]');
+        assert.match(await page.textContent('#fmStats'), /Злам структури—120 \(3 відкр\.\) · 33% · \+0\.1R \(нетто -0\.[34]R\)/);
+        assert.match(await page.textContent('#fmServer'), /Сервер збирає формації з .*зберігає 31 день/);
+        assert.equal(await page.isVisible('#fmClear'), false); assert.equal(await page.isVisible('#fmStyles'), false);
+        await page.selectOption('#fmStyle', 'mid'); await page.selectOption('#fmType', 'bos');
+        await page.waitForTimeout(300);
+        assert.ok(asked.some(x => /formation_signals.*type=eq\.bos.*style=eq\.mid/.test(x)), asked.slice(-1)[0]);
+        assert.match(await page.textContent('#fmStats'), /Злам структури—44/);
+        assert.ok(await noSideScroll(page), 'без горизонтальної прокрутки');
+        if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '/ms-form.png' });
+        await page.selectOption('#fmType', 'all'); await page.selectOption('#fmStyle', 'all'); await page.click('#fmSrc [data-src="local"]');
+        assert.equal((await page.$$('#fmBody tr[data-sym="BTCUSDT"]')).length, 1); assert.equal(await page.isVisible('#fmClear'), true);
+    }, browser);
+
     const breakoutKlines = (now) => (symbol) => {
         if (symbol !== 'BTCUSDT') return null;
         return Array.from({ length: 130 }, (_, i) => {
@@ -899,8 +1008,9 @@ async function run(name, fn, browser) {
     const acceptDialogs = (page, store) => page.on('dialog', d => { store.push(d.message()); d.accept(); });
 
     // --- вкладка «Бот»: серверний бот Scope; запити до Supabase підроблено, біржі не викликаються ---
-    async function botRoutes(page, { row = null, trades = [], events = [], setups = [] } = {}) {
+    async function botRoutes(page, { row = null, trades = [], events = [], setups = [], facts = false } = {}) {
         const saved = [];
+        if (!facts) await page.route(`**/${SB_HOST}/rest/v1/market_facts**`, r => r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: '[]' }));
         await page.route(`**/${SB_HOST}/rest/v1/bot_setups**`, r => r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(setups) }));
         await page.route(`**/${SB_HOST}/rest/v1/bot_events**`, r => r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(events) }));
         await page.route(`**/${SB_HOST}/rest/v1/rpc/bot_resume`, r => {
@@ -917,6 +1027,59 @@ async function run(name, fn, browser) {
         });
         return saved;
     }
+
+    await run('bot stop: wait and close buttons, list before closing, one request, closing state', async page => {
+        const row = { enabled: true, settings: { exchange: 'bybit', symbols: ['BTCUSDT'], deposit: 1000, strat: { dca: { p: 'calm', live: true } } }, last_run_at: null, last_note: null };
+        const base = { status: 'open', exchange: 'bybit', notional: 50, lev: 3, entry: 100, created_at: new Date().toISOString(), close_req: null };
+        const trades = [{ ...base, id: 1, symbol: 'BTCUSDT', side: 'long', strategy: 'dca' }, { ...base, id: 2, symbol: 'APTUSDT', side: 'short', strategy: null }];
+        const calls = await tradeSetup(page, { fn: () => ({ status: 200, json: { positions: [{ symbol: 'BTCUSDT', amt: 1, pnl: -1.25 }, { symbol: 'APTUSDT', amt: -1, pnl: 2 }, { symbol: 'XRPUSDT', amt: 5, pnl: 99 }] } }) });
+        await botRoutes(page, { row, trades });
+        const sent = []; let fail = false;
+        await page.route(`**/${SB_HOST}/rest/v1/rpc/bot_stop`, r => {
+            if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 200, headers: CORS });
+            const b = JSON.parse(r.request().postData()); sent.push(b);
+            if (fail) return r.fulfill({ status: 400, contentType: 'application/json', headers: CORS, body: '{"message":"mfa required"}' });
+            if (b.p_strategy) row.settings.strat[b.p_strategy].live = false; else row.enabled = false;
+            if (b.p_close) for (const t of trades) if (!b.p_strategy || t.strategy === b.p_strategy) t.close_req = new Date().toISOString();
+            return r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: '1' });
+        });
+        const shot = async n => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${n}.png` }); };
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForFunction(() => /0,75/.test(document.getElementById('bsHead').textContent));
+        assert.match(await page.textContent('#bsHead'), /2 угоди, зараз \+0,75 USDT/);
+        assert.ok(calls.exchange.every(x => x.action === 'positions'));
+        await shot('stop-panel');
+        // картка стратегії: лише її угода; перше натискання нічого не надсилає
+        await page.click('[data-bs="dca"] [data-stop="close"]');
+        assert.equal(await page.locator('#bsList li').count(), 1); assert.match(await page.textContent('#bsList'), /BTC.*−1,25/s);
+        assert.match(await page.textContent('#bsDlg'), /докупили ту саму монету/);
+        assert.equal(sent.length, 0);
+        await page.click('#bsNo'); assert.equal(sent.length, 0);
+        // відмова сервера видна, стан не змінився
+        fail = true; await page.click('#bsBtns [data-stop="wait"]');
+        await page.waitForFunction(() => /2FA/.test(document.getElementById('bsMsg').textContent)); fail = false;
+        assert.equal(await page.textContent('#boState'), 'Увімкнено');
+        // закрити угоди стратегії: подвійне натискання — один запит
+        sent.length = 0;
+        await page.click('[data-bs="dca"] [data-stop="close"]'); await shot('stop-dialog');
+        await page.evaluate(() => { const b = document.getElementById('bsYes'); b.click(); b.click(); });
+        await page.waitForFunction(() => /Закривається: BTC/.test(document.getElementById('bsWait').textContent));
+        assert.deepEqual(sent, [{ p_close: true, p_strategy: 'dca' }]);
+        assert.equal(await page.isChecked('.st-card[data-id="dca"] [data-live]'), false);
+        assert.equal(await page.isDisabled('[data-bs="dca"] [data-stop="close"]'), true);
+        // увесь бот: зупинити й чекати, потім увімкнути знову
+        await page.click('#bsBtns [data-stop="wait"]');
+        await page.waitForSelector('#bsBtns [data-stop="on"]');
+        assert.deepEqual(sent[1], { p_close: false, p_strategy: null });
+        assert.equal(await page.textContent('#boState'), 'Вимкнено');
+        assert.equal(await page.isEnabled('#bsBtns [data-stop="close"]'), true); await shot('stop-off');
+        for (const width of [320, 1024]) {
+            await page.setViewportSize({ width, height: 800 });
+            await page.evaluate(() => { const v = innerWidth > 400 ? 'light' : 'dark'; if (v === 'light') Object.assign(document.documentElement.dataset, { theme: v, tone: v }); });
+            assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'ширина ' + width); await shot('stop-' + width);
+        }
+        await page.locator('.st-card[data-id="dca"]').scrollIntoViewIfNeeded(); await shot('stop-card');
+    }, browser);
 
     await run('bot tab: highlighted button in the top menu and in the phone bottom menu', async page => {
         await tradeSetup(page, { session: null });
@@ -1043,6 +1206,44 @@ async function run(name, fn, browser) {
         // без горизонтального прокручування на телефоні
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
         await page.click('#stGrid [data-fam="bos"] [data-bos]');
+    }, browser);
+
+    await run('bot tab: history report — windows, fresh period and a coin table; a failed coin is named, a run can be stopped', async page => {
+        await tradeSetup(page, { session: null });
+        const asked = [];
+        let hold = false;
+        await page.route('**/api.bybit.com/v5/market/kline**', async route => {
+            const q = new URL(route.request().url()).searchParams, s = q.get('symbol');
+            asked.push(s);
+            if (hold) await new Promise(r => setTimeout(r, 400));
+            if (s === 'BADUSDT') return route.fulfill({ status: 500, body: '' }).catch(() => {});
+            const list = [];
+            for (let t = +q.get('end') + 1 - 60000; t >= +q.get('start'); t -= 60000) { const k = t / 60000, c = 100 + 3 * Math.sin(k / 40) + (k % 97 === 0 ? 2 : 0);
+                list.push([String(t), String(c), String(c + 0.3), String(c - 0.3), String(c), '10', String(k % 97 === 0 ? 9000 : 1000)]); }
+            return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ retCode: 0, result: { list } }) }).catch(() => {});
+        });
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForTimeout(300);
+        assert.equal(await page.locator('#srPick option').count(), 7);
+        await page.click('#stGrid [data-id="dca"] [data-report]');
+        assert.equal(await page.inputValue('#srPick'), 'dca');
+        assert.equal(await page.inputValue('#srSyms'), 'BTC, ETH, SOL');
+        await page.selectOption('#srDays', '7'); await page.fill('#srSyms', 'btc, bad'); await page.click('#srGo');
+        await page.waitForSelector('#srOut .sr-res', { timeout: 15000 });
+        assert.match(await page.textContent('#srMsg'), /Не враховано: BAD \(Bybit відповів 500\)/);
+        assert.equal(asked.filter(x => x === 'BTCUSDT').length, 12);        // 8 діб по 1000 хвилин
+        assert.equal(await page.locator('#srOut tbody tr').count(), 1);
+        assert.equal(await page.locator('#srOut .sr-bars li').count(), 7);
+        assert.match(await page.textContent('#srOut .sr-count'), /\d+ з \d+ вікон у плюсі/);
+        await page.selectOption('#srDays', '30'); await page.fill('#srSyms', 'btc'); await page.click('#srGo');
+        await page.waitForSelector('#srOut [data-unit="week"]', { timeout: 15000 });
+        await page.click('#srOut [data-unit="week"]');
+        assert.equal(await page.locator('#srOut .sr-bars li').count(), 4);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+        hold = true; await page.click('#srGo'); await page.click('#srStop');
+        await page.waitForFunction(() => document.getElementById('srMsg').textContent === 'Зупинено.');
+        assert.equal(await page.isEnabled('#srGo'), true); assert.equal(await page.locator('#srOut .sr-res').count(), 0);
+        if (process.env.SHOT) { hold = false; await page.selectOption('#srDays', '30'); await page.fill('#srSyms', 'btc, eth'); await page.click('#srGo'); await page.waitForSelector('#srOut .sr-res'); await page.locator('.sr').screenshot({ path: process.env.SHOT + '/sr-m.png' }); }
     }, browser);
 
     await run('bot tab: shows settings and journal, enabling asks for confirmation and saves once via bot_save', async page => {
@@ -1330,7 +1531,7 @@ async function run(name, fn, browser) {
         assert.equal(await page.locator('#stGrid [data-id="dca"] [data-w="mode"]').count(), 0);
         assert.equal(await page.isVisible('#stGrid [data-id="dca"] [data-fadd]'), true);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'без горизонтального прокручування');
-        if (process.env.SHOT) await page.locator(lvl.trim()).screenshot({ path: process.env.SHOT });
+        if (process.env.SHOT) await page.locator(lvl.trim()).screenshot({ path: process.env.SHOT + '/sr-m.png' });
     }, browser);
 
     await run('bot tab: constructor — any strategy, own numbers over a ready profile, limits, history check, saved with the strategy, 360 px', async page => {
@@ -1449,6 +1650,57 @@ async function run(name, fn, browser) {
         assert.match(await page.textContent('#bwBody'), /Найчастіше: не було вільного місця.*Угод одночасно/s);
         assert.equal(await page.locator('#bwBody .bw-bars li').count(), 2); assert.equal(await page.locator('#bwBody .bw-row b b, #bwBody small b').count(), 0);
         await shot('miss');
+        for (const w of [320, 360, 768, 1440]) { await page.setViewportSize({ width: w, height: 800 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, String(w)); }
+    }, browser);
+
+    await run('bot tab: crowd and big traders per coin, CFTC funds table, setup rows show the crowd, 320 px', async page => {
+        await tradeSetup(page);
+        const at = m => new Date(Date.now() - m * 60e3).toISOString(), now = Date.now(), pts = f => Array.from({ length: 49 }, (_, i) => ({ timestamp: now - i * 300e3, ...f(i) }));
+        const J = body => ({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(body) });
+        await page.route('**/v5/market/account-ratio**', r => r.fulfill(J({ retCode: 0, result: { list: pts(i => ({ buyRatio: i === 48 ? '0.62' : '0.655' })) } })));
+        await page.route('**/futures/data/topLongShortPositionRatio**', r => (r.request().url().includes('AGLD') ? r.abort() : r.fulfill(J(pts(() => ({ longAccount: '0.41' }))))));
+        await page.route(`**/${SB_HOST}/rest/v1/market_facts**`, r => r.fulfill(J([{ data: { next: 0, list: ['BTC', 'ETH'].map(coin => ({ coin, date: '2026-12-21', g: [{ k: 'am', l: 3952, s: 2066, d: -1051 }, { k: 'lf', l: 4237, s: 9510, d: null }, { k: 'dl', l: 5182, s: 1392, d: 845 }, { k: 'sm', l: 1013, s: 1111, d: 137 }] })) } }])));
+        await botRoutes(page, {
+            row: { enabled: true, settings: { exchange: 'bybit', symbols: ['BTCUSDT'], deposit: 1000 }, last_run_at: at(0), last_note: null,
+                watch: { at: at(0), why: null, items: [{ id: 'lvlBounce', sym: 'ETHUSDT', k: 'nolevel' }, { id: 'impCont', sym: 'AGLDUSDT', k: 'short' }, { id: 'impFade', sym: 'ETHUSDT', k: 'nolevel' }] } },
+            setups: [{ id: 1, strategy: 'lvlBounce', symbol: 'ETHUSDT', side: 'short', price: 3410, level: 3420, outcome: 'entered', reason: null, note: null, created_at: at(5), crowd: 65.5, top: 41 }], facts: true,
+        });
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForSelector('#cwCoins .bw-row');
+        const rows = await page.locator('#cwCoins .bw-row').allTextContents();
+        assert.equal(rows.length, 2); assert.match(rows[0], /ETH.*у різні боки.*Натовп.*65,5 %.*\+3,5 за 4 год.*Великі.*41 %/s); assert.match(rows[1], /AGLD.*Натовп.*65,5 %.*Великі.*немає даних/s); assert.doesNotMatch(rows[1], /різні боки/);
+        assert.equal(await page.locator('.cw-funds').count(), 2); assert.match((await page.textContent('.cw-funds')).replace(/\s/g, ' '), /BTC, звіт за 21\.12\.2026.*Керуючі активами3 952.*−1 051.*Хедж-фонди/);
+        await page.click('#bwT_all'); assert.match(await page.textContent('#bwBody'), /натовп 65,5 % у Long · великі 41 %/);
+        if (process.env.SHOTS) for (const [w, th] of [[360, 'light'], [1024, 'dark']]) {
+            await page.setViewportSize({ width: w, height: 900 }); await page.evaluate(t => { document.documentElement.dataset.theme = t; }, th); await page.waitForTimeout(400);
+            await page.locator('#cwRoot').screenshot({ path: `${process.env.SHOTS}/cw-${w}.png` });
+        }
+        for (const w of [320, 360, 768, 1440]) { await page.setViewportSize({ width: w, height: 800 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, String(w)); }
+    }, browser);
+
+    await run('bot tab: options block shows expected move, expiries and put/call, warns about a big expiry, survives no answer, 320 px', async page => {
+        await tradeSetup(page); await botRoutes(page, { row: { enabled: true, settings: { exchange: 'bybit', symbols: ['BTCUSDT'], deposit: 1000 }, last_run_at: new Date().toISOString(), last_note: null } });
+        const M = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'], day = n => { const d = new Date(Date.now() + n * 864e5); return `${d.getUTCDate()}${M[d.getUTCMonth()]}${String(d.getUTCFullYear()).slice(2)}`; };
+        const J = body => ({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(body) }), row = (n, oi) => ({ instrument_name: n, open_interest: oi, estimated_delivery_price: 50000 });
+        let n = 0, down = true;
+        await page.route('**/www.deribit.com/**', r => {
+            const u = r.request().url(), eth = u.includes('currency=ETH'); n++;
+            if (down) return r.abort();
+            if (u.includes('volatility')) return r.fulfill(J({ result: { data: [[Date.now() - 864e5, 0, 0, 0, 64], [Date.now(), 0, 0, 0, 63]] } }));
+            return r.fulfill(J({ result: eth ? [row(`ETH-${day(1)}-1500-C`, 1e5), row(`ETH-${day(90)}-1500-P`, 9e5)] : [row(`BTC-${day(1)}-60000-C`, 2e5), row(`BTC-${day(20)}-60000-P`, 1e5), row(`BTC-${day(90)}-60000-C`, 2e5)] }));
+        });
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForSelector('#opRoot:not([hidden])'); await page.locator('#opRoot').scrollIntoViewIfNeeded();
+        await page.waitForFunction(() => /Deribit не відповів/.test(document.getElementById('opBody').textContent));
+        down = false; await page.clock.install({ time: Date.now() + 3 * 60e3 }); await page.evaluate(() => window.optPanel.sync());
+        await page.waitForSelector('.op-table'); const t = (await page.textContent('#opBody')).replace(/\s+/g, ' ');
+        assert.match(t, /BTC: .* згорає 40 % усіх опціонів/); assert.doesNotMatch(t, /ETH: .* згорає/); assert.match(t, /Типовий рух за добу±3,3 %±3,3 %/); assert.match(t, /DVOL\)63−1,0 за добу/);
+        assert.match(t, /40 % усіх, \$10,0 млрд/); assert.match(t, /Путів на 1 кол0,259,00/);
+        const was = n; await page.evaluate(() => window.optPanel.sync()); assert.equal(n, was, 'не частіше ніж раз на 10 хв');
+        if (process.env.SHOTS) for (const [w, th] of [[360, 'light'], [1024, 'dark']]) {
+            await page.setViewportSize({ width: w, height: 900 }); await page.evaluate(x => { document.documentElement.dataset.theme = x; }, th);
+            await page.locator('#opRoot').screenshot({ path: `${process.env.SHOTS}/op-${w}.png` });
+        }
         for (const w of [320, 360, 768, 1440]) { await page.setViewportSize({ width: w, height: 800 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, String(w)); }
     }, browser);
 
@@ -1624,7 +1876,7 @@ async function run(name, fn, browser) {
         await page.waitForTimeout(300);
         assert.equal(await page.isVisible('#saMain'), false);
         assert.match(await page.textContent('#saGate'), /Увійдіть в акаунт Scope/);
-        assert.equal(await page.locator('#saType option').count(), 9);
+        assert.equal(await page.locator('#saType option').count(), 10);
     }, browser);
 
     await run('server alerts: add, edit and delete a rule via RPC; Telegram token goes once and leaves the page', async page => {
@@ -1657,6 +1909,20 @@ async function run(name, fn, browser) {
         // перетин ціни потребує одну монету
         await page.selectOption('#saType', 'price_cross'); await page.fill('#sa_price', '100'); await page.fill('#saSyms', 'BTC, ETH'); await page.click('#saSave');
         assert.match(await page.textContent('#saMsg'), /одну монету/);
+        // трендова лінія: поля лише для неї; час і ціна двох точок доходять у правило, відредагована форма показує той самий час
+        await page.selectOption('#saType', 'trend_cross');
+        assert.equal(await page.isVisible('#sa_t1'), true); assert.equal(await page.isVisible('#sa_price'), false);
+        await page.fill('#saSyms', 'BTC'); await page.fill('#sa_t1', '2026-12-16T10:00:05'); await page.fill('#sa_p1', '100'); await page.click('#saSave');
+        assert.match(await page.textContent('#saMsg'), /двох різних точок/);
+        await page.fill('#sa_t2', '2026-12-16T11:00:05'); await page.fill('#sa_p2', '101'); await page.click('#saSave');
+        await page.waitForFunction(() => /трендову лінію/.test(document.getElementById('saRules').textContent));
+        const tr = db.rpc.filter(c => c.name === 'alert_save').pop().body;
+        assert.equal(tr.p_type, 'trend_cross'); assert.equal(tr.p_params.t2 - tr.p_params.t1, 3600e3); assert.deepEqual([tr.p_params.p1, tr.p_params.p2], [100, 101]);
+        await page.locator('#saRules [data-sa="edit"]').last().click();
+        assert.deepEqual([await page.inputValue('#sa_t1'), await page.inputValue('#sa_p2')], ['2026-12-16T10:00:05', '101']);
+        page.once('dialog', d => d.accept());
+        await page.locator('#saRules [data-sa="del"]').last().click();
+        await page.waitForFunction(() => !/трендову/.test(document.getElementById('saRules').textContent));
         // Telegram: токен поле очищується після відправки
         await page.fill('#saTgTok', '123456789:' + 'A'.repeat(35)); await page.fill('#saTgChat', '42'); await page.click('#saTgSave');
         await page.waitForFunction(() => /Підключено: чат 42/.test(document.getElementById('saTgState').textContent));
@@ -1668,6 +1934,34 @@ async function run(name, fn, browser) {
         await page.waitForFunction(() => /ще немає/.test(document.getElementById('saRules').textContent));
         assert.match(await page.textContent('#saMsg'), /Алерт видалено/);
         assert.equal(calls.exchange.length, 0);
+    }, browser);
+
+    await run('voice: alerts are spoken from any tab after the switch is on, old ones are not, the choice survives a reload', async page => {
+        await page.addInitScript(() => {
+            window.__said = [];
+            window.SpeechSynthesisUtterance = function (t) { this.text = t; };
+            Object.defineProperty(window, 'speechSynthesis', { value: { getVoices: () => [{ lang: 'en-US' }], speak: u => { if (u.volume) window.__said.push(u.lang + '|' + u.text); }, cancel() {} } });
+            const real = window.setInterval; window.setInterval = (f, ms, ...a) => real(f, ms === 30000 ? 300 : ms, ...a);
+        });
+        const ev = (id, text) => ({ id, rule_name: 'Рух', symbol: 'ETHUSDT', text, created_at: '2026-12-25T07:00:00Z' });
+        await tradeSetup(page);
+        const db = await alertRoutes(page, { events: [ev(5, 'старе')] });
+        await page.evaluate(() => window.openTab('alerts', document.getElementById('nav-alerts')));
+        await page.waitForFunction(() => /старе/.test(document.getElementById('saEvents').textContent));
+        assert.match(await page.textContent('#saVoiceNote'), /Вимкнено/);
+        await page.check('#saVoice');
+        assert.match(await page.textContent('#saVoiceNote'), /Українського голосу на пристрої немає/);
+        if (process.env.SHOT) { await page.locator('#saVoice').scrollIntoViewIfNeeded(); await page.screenshot({ path: process.env.SHOT + '/voice.png' }); }
+        await page.evaluate(() => window.openTab('charts', document.getElementById('nav-charts')));
+        db.events = [ev(6, 'Фандинг 0.2000% (поріг ±0.1%)'), ...db.events];
+        await page.waitForFunction(() => window.__said.length >= 2);
+        await page.waitForTimeout(700);
+        assert.deepEqual(await page.evaluate(() => window.__said), ['uk-UA|Озвучування увімкнено', 'uk-UA|ETH: Фандинг 0.2%, поріг плюс мінус 0.1%']);
+        await page.reload();
+        await page.waitForTimeout(900);                                      // перше читання після перезавантаження — без голосу
+        assert.equal(await page.isChecked('#saVoice'), true); assert.deepEqual(await page.evaluate(() => window.__said), []);
+        db.events = [ev(7, 'зміна 3%'), ...db.events];
+        await page.waitForFunction(() => window.__said.length === 1);
     }, browser);
 
     await run('listings: counts, a 30-day chart and new coins since the last visit; a click opens the coin', async page => {

@@ -66,7 +66,7 @@
     async function load() {
         const c = sb();
         try { state.auth = window.scopeAuth ? await window.scopeAuth.status() : null; } catch (e) { state.auth = null; }
-        if (!c || !state.auth || !state.auth.aal2) { if (window.botResults) window.botResults.hide(); if (window.botWatch) window.botWatch.hide(); render(); return; }
+        if (!c || !state.auth || !state.auth.aal2) { if (window.botResults) window.botResults.hide(); if (window.botWatch) window.botWatch.hide(); if (window.botStop) window.botStop.hide(); render(); return; }
         if (window.botResults) window.botResults.load(c);          // угоди й підсумки — окремо: збій там не заважає налаштуванням
         if (window.botWatch) window.botWatch.load(c);
         try {
@@ -87,6 +87,7 @@
             if (ev.error) throw new Error(ev.error.message);
             state.events = ev.data || [];
             state.msg = '';
+            if (window.botStop) window.botStop.load(c, state.row);
         } catch (e) { state.msg = 'Не вдалося прочитати бота: ' + (e.message || e); }
         render();
     }
@@ -108,6 +109,7 @@
             const r = await c.rpc('bot_save', { p_enabled: enabled, p_settings: settings });
             if (r.error) throw new Error(rpcMsg(r.error));
             state.row = { ...(state.row || {}), enabled, settings };
+            if (window.botStop) window.botStop.load(c, state.row);
             state.msg = enabled ? 'Збережено. Бот увімкнено.' : 'Збережено. Бот вимкнено: нових угод не буде, відкриті супроводжуються до стопа або тейку.';
         } catch (e) { state.msg = 'Не збережено: ' + (e.message || e); $('boOn').checked = wasOn; }
         finally { state.busy = false; $('boSave').disabled = false; render(); }
@@ -171,6 +173,25 @@
         await load();
         state.msg = msg; render();
     }
+
+    // «Увімкнути знову» (bot-stop.js): налаштування — як збережено на сервері, незбережена форма не враховується
+    async function turnOn() {
+        const c = sb();
+        if (!c || state.busy || !state.row) return;
+        const where = state.row.settings && state.row.settings.exchange === 'binance' ? 'Binance Futures Testnet' : 'Bybit Demo';
+        if (!confirm(`Увімкнути бота? Він знову сам відкриватиме угоди на ${where} за збереженими налаштуваннями.`)) return;
+        state.busy = true;
+        let msg = 'Бота увімкнено.', bad = false;
+        try {
+            const r = await c.rpc('bot_save', { p_enabled: true, p_settings: state.row.settings || {} });
+            if (r.error) throw new Error(rpcMsg(r.error));
+        } catch (e) { msg = 'Не ввімкнено: ' + (e.message || e); bad = true; }
+        finally { state.busy = false; }
+        await load();
+        if (window.botStop) window.botStop.say(msg, bad);
+    }
+    window.botTurnOn = turnOn;
+    window.botRpcMsg = rpcMsg;
 
     function bind() {
         $('boSave').addEventListener('click', save);

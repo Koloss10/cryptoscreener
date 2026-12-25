@@ -21,6 +21,18 @@
         trades: { label: 'Угоди 1г', key: 'trades1h', dir: 'desc' },
         corrLo: { label: 'Найменша кореляція з BTC', key: 'corrBtc', dir: 'asc' },
         corrHi: { label: 'Найбільша кореляція з BTC', key: 'corrBtc', dir: 'desc' },
+        trades5: { label: 'Угоди 5хв', key: 'trades5', dir: 'desc' },
+        gain4h: { label: 'Ріст 4г', key: 'chg240', dir: 'desc' },
+        loss4h: { label: 'Падіння 4г', key: 'chg240', dir: 'asc' },
+        nearLevel: { label: 'Найближче до рівня', key: 'levelDist', dir: 'asc' },
+        nearWall: { label: 'Найближче до плотності', key: 'wallDist', dir: 'asc' },
+        natr1: { label: 'NATR 1m', key: 'natr1', dir: 'desc' },
+        rsiHi: { label: 'RSI 5m: перекупленість', key: 'rsi5', dir: 'desc' },
+        rsiLo: { label: 'RSI 5m: перепроданість', key: 'rsi5', dir: 'asc' },
+        nearHigh: { label: 'Біля максимуму 24г', key: 'pos24', dir: 'desc' },
+        nearLow: { label: 'Біля мінімуму 24г', key: 'pos24', dir: 'asc' },
+        strong: { label: 'Сильніші за BTC (1г)', key: 'vsBtc', dir: 'desc' },
+        weak: { label: 'Слабші за BTC (1г)', key: 'vsBtc', dir: 'asc' },
         alpha: { label: 'За алфавітом', key: 'symbol', dir: 'asc' }
     };
     const MAX_SORTS = 3;
@@ -29,19 +41,25 @@
 
     // Метрики для фільтрів «від–до». unit — скільки «сирих» одиниць в одиниці поля (обсяг у млн $, фандинг у %).
     const FILTERS = {
+        chg1: { label: 'Зміна 1хв, %', unit: 1 }, chg30: { label: 'Зміна 30хв, %', unit: 1 }, chg240: { label: 'Зміна 4г, %', unit: 1 },
+        trades5: { label: 'Угоди 5хв, тис.', unit: 1e3 }, trades15: { label: 'Угоди 15хв, тис.', unit: 1e3 },
+        levelDist: { label: 'До рівня, %', unit: 1 }, wallDist: { label: 'До плотності, %', unit: 1 },
         chg5: { label: 'Зміна 5хв, %', unit: 1 }, chg15: { label: 'Зміна 15хв, %', unit: 1 },
         chg60: { label: 'Зміна 1г, %', unit: 1 }, chg24: { label: 'Зміна 24г, %', unit: 1 },
         vol5: { label: 'Обсяг 5хв, млн $', unit: 1e6 }, vol15: { label: 'Обсяг 15хв, млн $', unit: 1e6 },
         vol1h: { label: 'Обсяг 1г, млн $', unit: 1e6 }, vol24: { label: 'Обсяг 24г, млн $', unit: 1e6 },
         trades1h: { label: 'Угоди 1г, тис.', unit: 1e3 }, natr5: { label: 'NATR 5m, %', unit: 1 },
         spike: { label: 'Сплеск обсягу, ×', unit: 1 }, corrBtc: { label: 'Кореляція з BTC (−100…100)', unit: 1 },
+        natr1: { label: 'NATR 1m, %', unit: 1 }, rsi5: { label: 'RSI 5m (0…100)', unit: 1 },
+        pos24: { label: 'У діапазоні 24г, % (0 — мінімум, 100 — максимум)', unit: 1 }, vsBtc: { label: 'Різниця з BTC за 1г, %', unit: 1 },
         funding: { label: 'Фандинг, %', unit: 0.01 }
     };
     const MAX_FILTERS = 8;
     // Підсвітка карток, де свіжа формація (вкладка «Формації»): типи — як у formations.js
     const FORMATIONS = { none: 'Без підсвітки', any: 'Будь-яка формація', breakout: 'Пробій рівня', retest: 'Ретест рівня', surge: 'Сплеск обсягу', bounce: 'Відскок від плотності',
         fakeout: 'Хибний пробій', range: 'Вихід із проторговки', impulse: 'Імпульс', bos: 'Злам структури', double: 'Подвійна вершина / дно',
-        engulf: 'Поглинання біля рівня', pin: 'Пін-бар біля рівня', squeeze: 'Піджаття до рівня', ema: 'Відкат до EMA 20' };
+        engulf: 'Поглинання біля рівня', pin: 'Пін-бар біля рівня', squeeze: 'Піджаття до рівня', ema: 'Відкат до EMA 20',
+        trend: 'Похила лінія', knife: 'Падаючий ніж', smc: 'Smart Money' };
     const EMAS = [20, 50, 200];
     // Готові розміри сітки: колонок × рядків
     const GRIDS = [[2, 2], [3, 3], [4, 3], [4, 4], [5, 4], [6, 4]];

@@ -735,10 +735,11 @@
         const grid = $('chGrid');
         const s = space();
         grid.style.setProperty('--ch-cols', s.cols);
+        const allowed = window.scopeBlacklist ? rows.filter(r => !window.scopeBlacklist.has(r.symbol)) : rows;
         // порядок: свіжий або «заморожений» до наступного пересортування (налаштування простору)
         const now = Date.now(), oc = orderCache[st.active];
         const due = s.resort === 0 || !oc || (s.resort > 0 && now - oc.at >= s.resort * 1000);
-        const ranked = C.keepOrder(C.rankRows(rows, s, st.favs), due ? null : oc.syms);
+        const ranked = C.keepOrder(C.rankRows(allowed, s, st.favs), due ? null : oc.syms);
         if (due) orderCache[st.active] = { at: now, syms: ranked.map(r => r.symbol) };
         // 🔔 — лише монети з ваших серверних алертів (список монет правил; правило «усі монети» нічого не відсікає)
         let pool = ranked, note = '';
@@ -943,6 +944,7 @@
 
         bindChartGestures($('chGrid'));
         window.addEventListener('scope:rows', e => { rows = Array.isArray(e.detail) ? e.detail : []; for (const r of rows) rowBy.set(r.symbol, r); render(); });
+        window.addEventListener('scope:blacklist', render);
         let rt = null;
         window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (visible()) $('chGrid').querySelectorAll('.ch-card').forEach(drawIfSeen); }, 150); });
     }

@@ -6,12 +6,23 @@
     // Колонки списку: ключ рядка (Metrics.buildRow + row-extras.js), підпис, як показувати
     const COLS = [
         { key: 'price', label: 'Ціна', fmt: 'price' },
+        { key: 'chg1', label: '1хв', fmt: 'pct' },
         { key: 'chg5', label: '5хв', fmt: 'pct' },
+        { key: 'chg15', label: '15хв', fmt: 'pct' },
+        { key: 'chg30', label: '30хв', fmt: 'pct' },
         { key: 'chg60', label: '1г', fmt: 'pct' },
+        { key: 'chg240', label: '4г', fmt: 'pct' },
         { key: 'chg24', label: '24г', fmt: 'pct' },
         { key: 'vol1h', label: 'Обсяг 1г', fmt: 'usd' },
         { key: 'natr5', label: 'NATR', fmt: 'natr' },
+        { key: 'natr1', label: 'NATR 1m', fmt: 'natr' },
+        { key: 'rsi5', label: 'RSI 5m', fmt: 'int' },
+        { key: 'pos24', label: 'У діапазоні 24г', fmt: 'corr' },
+        { key: 'vsBtc', label: 'До BTC 1г', fmt: 'pct' },
         { key: 'spike', label: 'Сплеск', fmt: 'x' },
+        { key: 'levelDist', label: 'До рівня', fmt: 'dist' },
+        { key: 'wallDist', label: 'До плотн.', fmt: 'dist' },
+        { key: 'trades5', label: 'Угоди 5хв', fmt: 'count' },
         { key: 'trades1h', label: 'Угоди 1г', fmt: 'count' },
         { key: 'corrBtc', label: 'Кор BTC', fmt: 'corr' },
         { key: 'funding', label: 'Фандинг', fmt: 'fund' }

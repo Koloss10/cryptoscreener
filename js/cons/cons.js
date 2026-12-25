@@ -104,7 +104,7 @@ ${s.w === 'chart' || s.w === 'grid' ? sel('cn-tf', tfs, s.tf) : ''}${s.w === 'ch
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
         const css = getComputedStyle(document.documentElement);
         const upC = css.getPropertyValue('--up').trim() || '#34D399', dnC = css.getPropertyValue('--dn').trim() || '#FB7185', muC = css.getPropertyValue('--mu').trim() || '#8A93A6';
-        const walls = window.densFeed ? window.densFeed.getAll() : [];
+        const walls = (window.densFeed ? window.densFeed.getAll() : []).filter(w => !(window.scopeBlacklist && window.scopeBlacklist.has(w.symbol)));
         const L = window.DensMap.layout(walls, w, h, 3);
         mapItems.set(i, L.items);
         ctx.strokeStyle = muC; ctx.fillStyle = muC; ctx.font = '10px Inter, sans-serif'; ctx.textAlign = 'center'; ctx.globalAlpha = 0.5;
