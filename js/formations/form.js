@@ -71,6 +71,7 @@
         state.signals = next;
         save();
         if (added.length && state.sound && window.beep) window.beep(added.some(s => s.side === 'long') ? 740 : 520);
+        if (added.length && state.sound && window.scopeVoice) window.scopeVoice.say(window.VoiceCore.formationPhrases(added, window.ChartsCore.FORMATIONS));
         render();
     }
 

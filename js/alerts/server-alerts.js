@@ -7,7 +7,8 @@
     const R = window.AlertRules;
     const $ = id => document.getElementById(id);
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-    const state = { auth: null, rules: [], events: [], tg: null, edit: null, busy: false, msg: '', lastEvent: 0, timer: null };
+    const state = { auth: null, rules: [], events: [], tg: null, edit: null, busy: false, msg: '', lastEvent: null, timer: null };
+    const voiceOn = () => !!(window.scopeVoice && window.scopeVoice.enabled());
     const sb = () => window.scopeAuth && window.scopeAuth.client && window.scopeAuth.client();
     const PERIOD = { '5m': '5 хв', '15m': '15 хв', '1h': '1 год', '24h': '24 год' };
     const DIR = { up: ' вгору', down: ' вниз', any: '' };
@@ -115,13 +116,16 @@
         renderRules(); renderEvents();
     }
 
-    async function loadEvents(c, beep) {
+    // Нові спрацювання — ті, що з'явилися після першого читання: писк, а з увімкненим озвучуванням — голос
+    async function loadEvents(c) {
         const e = await c.from('alert_events').select('id,rule_name,symbol,text,created_at').order('id', { ascending: false }).limit(30);
         if (e.error) throw new Error(e.error.message);
         state.events = e.data || [];
-        const top = state.events.length ? state.events[0].id : 0;
-        if (beep && top > state.lastEvent && state.lastEvent && window.beep) window.beep(680);
-        state.lastEvent = Math.max(state.lastEvent, top);
+        const seen = state.lastEvent, fresh = seen === null ? [] : state.events.filter(x => x.id > seen);
+        state.lastEvent = state.events.reduce((m, x) => Math.max(m, x.id), seen || 0);
+        if (!fresh.length) return;
+        if (window.beep) window.beep(680);
+        if (voiceOn()) window.scopeVoice.say(window.VoiceCore.alertPhrases([...fresh].reverse()));
     }
 
     async function load() {
@@ -135,20 +139,20 @@
             const t = await c.from('alert_telegram').select('chat_id,token_hint,test_requested_at,last_ok_at,last_error').limit(1);
             if (t.error) throw new Error(t.error.message);
             state.tg = (t.data && t.data[0]) || null;
-            await loadEvents(c, false);
+            await loadEvents(c);
         } catch (e) { state.msg = /does not exist|schema cache/i.test(String(e.message)) ? 'Серверні алерти ще не встановлені на сервері Scope.' : 'Не вдалося прочитати алерти: ' + (e.message || e); }
         render();
-        poll();
     }
 
-    // Поки вкладка відкрита — нові спрацювання раз на 30 с зі звуком
+    // Поки вкладка відкрита — нові спрацювання раз на 30 с зі звуком; з озвучуванням — з будь-якої вкладки сайту, навіть згорнутого
     function poll() {
         clearInterval(state.timer);
         state.timer = setInterval(async () => {
             const v = $('view-alerts');
-            if (document.hidden || !v || v.classList.contains('hidden')) return;
-            const c = sb(); if (!c || !state.auth || !state.auth.signedIn) return;
-            try { await loadEvents(c, true); renderEvents(); } catch (e) { /* наступна спроба через 30 с */ }
+            if (!voiceOn() && (document.hidden || !v || v.classList.contains('hidden'))) return;
+            const c = sb(); if (!c) return;
+            if (!state.auth || !state.auth.signedIn) { if (voiceOn()) await load(); return; }
+            try { await loadEvents(c); renderEvents(); } catch (e) { /* наступна спроба через 30 с */ }
         }, 30000);
     }
 
@@ -198,6 +202,12 @@
         $('saSave').addEventListener('click', save);
         $('saCancel').addEventListener('click', () => { state.edit = null; state.msg = ''; fillForm(null); render(); });
         $('saReload').addEventListener('click', load);
+        const voiceNote = () => { $('saVoiceNote').textContent = window.scopeVoice.status(); };
+        $('saVoice').checked = voiceOn();
+        $('saVoice').addEventListener('change', () => { window.scopeVoice.set($('saVoice').checked); $('saVoice').checked = voiceOn(); voiceNote(); });
+        voiceNote();
+        poll();
+        if (voiceOn()) load();
         $('saRules').addEventListener('click', onRuleAction);
         $('saTgSave').addEventListener('click', tgSave);
         $('saTgTest').addEventListener('click', async () => { if (await call('alert_tg_test', {}, 'Тестове повідомлення надійде протягом хвилини.')) await load(); });

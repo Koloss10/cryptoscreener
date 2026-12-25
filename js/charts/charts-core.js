@@ -26,6 +26,13 @@
         loss4h: { label: 'Падіння 4г', key: 'chg240', dir: 'asc' },
         nearLevel: { label: 'Найближче до рівня', key: 'levelDist', dir: 'asc' },
         nearWall: { label: 'Найближче до плотності', key: 'wallDist', dir: 'asc' },
+        natr1: { label: 'NATR 1m', key: 'natr1', dir: 'desc' },
+        rsiHi: { label: 'RSI 5m: перекупленість', key: 'rsi5', dir: 'desc' },
+        rsiLo: { label: 'RSI 5m: перепроданість', key: 'rsi5', dir: 'asc' },
+        nearHigh: { label: 'Біля максимуму 24г', key: 'pos24', dir: 'desc' },
+        nearLow: { label: 'Біля мінімуму 24г', key: 'pos24', dir: 'asc' },
+        strong: { label: 'Сильніші за BTC (1г)', key: 'vsBtc', dir: 'desc' },
+        weak: { label: 'Слабші за BTC (1г)', key: 'vsBtc', dir: 'asc' },
         alpha: { label: 'За алфавітом', key: 'symbol', dir: 'asc' }
     };
     const MAX_SORTS = 3;
@@ -43,6 +50,8 @@
         vol1h: { label: 'Обсяг 1г, млн $', unit: 1e6 }, vol24: { label: 'Обсяг 24г, млн $', unit: 1e6 },
         trades1h: { label: 'Угоди 1г, тис.', unit: 1e3 }, natr5: { label: 'NATR 5m, %', unit: 1 },
         spike: { label: 'Сплеск обсягу, ×', unit: 1 }, corrBtc: { label: 'Кореляція з BTC (−100…100)', unit: 1 },
+        natr1: { label: 'NATR 1m, %', unit: 1 }, rsi5: { label: 'RSI 5m (0…100)', unit: 1 },
+        pos24: { label: 'У діапазоні 24г, % (0 — мінімум, 100 — максимум)', unit: 1 }, vsBtc: { label: 'Різниця з BTC за 1г, %', unit: 1 },
         funding: { label: 'Фандинг, %', unit: 0.01 }
     };
     const MAX_FILTERS = 8;

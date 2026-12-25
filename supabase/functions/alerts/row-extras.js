@@ -39,6 +39,12 @@
         return ds.length ? Math.min(...ds) : null;
     }
 
+    // Де ціна в діапазоні доби: 0 % — біля мінімуму, 100 % — біля максимуму
+    function rangePosition(price, low, high) {
+        if (!(price > 0) || !(low > 0) || !(high > low)) return null;
+        return Math.max(0, Math.min(100, (price - low) / (high - low) * 100));
+    }
+
     // Кореляція Пірсона логарифмічних доходностей двох рядів свічок, вирівняних за часом, × 100 (від −100 до +100).
     // Менше ніж minPoints спільних доходностей або нульовий розкид — null.
     function correlation(a, b, minPoints = 12) {
@@ -65,6 +71,7 @@
     // extra.levels(свічки 5m) → [{ price }] і extra.walls(монета) → [{ price }] — лише на сторінці; на сервері їх немає (null).
     function extendRows(rows, getCandles, getTicker, aggregate, extra = {}) {
         const btc = getCandles('BTCUSDT');
+        const btc60 = pctChange(btc, 60);
         const btc5 = btc && btc.length && aggregate ? aggregate(btc, 5) : null;
         return (rows || []).map(r => {
             const cs = getCandles(r.symbol) || [];
@@ -74,6 +81,7 @@
             let corrBtc = null;
             if (r.symbol === 'BTCUSDT') corrBtc = btc5 ? 100 : null;
             else if (btc5 && aggregate) corrBtc = correlation(cs5, btc5);
+            const chg60 = pctChange(cs, 60), rsi = extra.rsi ? extra.rsi(cs5) : null;
             return {
                 ...r,
                 vol5: quoteVolume(cs, 5),
@@ -88,6 +96,10 @@
                 wallDist: extra.walls ? nearestPct(last, extra.walls(r.symbol).map(w => w.price)) : null,
                 high24: num(t.highPrice),
                 low24: num(t.lowPrice),
+                natr1: extra.natr ? extra.natr(cs) : null,
+                rsi5: num(rsi),
+                pos24: rangePosition(last, num(t.lowPrice), num(t.highPrice)),
+                vsBtc: chg60 === null || btc60 === null ? null : chg60 - btc60,
                 corrBtc
             };
         });
@@ -96,12 +108,14 @@
     // Джерела рівнів і плотностей для сторінки (root — window). Рівні — ті самі, що на графіку 5m, від двох дотиків.
     function pageExtra(root) {
         return {
+            natr: root.Metrics ? cs => root.Metrics.natr(cs, 14) : null,
+            rsi: root.IndicatorsCore ? cs5 => root.IndicatorsCore.rsi(cs5, 14).pop() : null,
             levels: root.LevelsCore ? cs5 => root.LevelsCore.findLevels(cs5, { tf: '5m', minTouches: 2 }) : null,
             walls: sym => (root.densFeed && root.densFeed.priceLevels ? root.densFeed.priceLevels(sym) : [])
         };
     }
 
-    const api = { quoteVolume, tradeCount, pctChange, nearestPct, pageExtra, correlation, extendRows };
+    const api = { quoteVolume, tradeCount, pctChange, nearestPct, rangePosition, pageExtra, correlation, extendRows };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.RowExtras = api;
 })(typeof window !== 'undefined' ? window : globalThis);
