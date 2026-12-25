@@ -98,7 +98,7 @@
         const facts = [...T.facts(x.id, S.profile(x.id, cfgOf(x.id))), ...(ex ? [T.exitsTxt(ex)] : []), ...(scanOf(x.id) ? [X.summary(scanOf(x.id))] : [])].map(f => `<li>${esc(f)}</li>`).join('');
         const act = (x.needs === 'book'
             ? '<p class="st-note">На історії не перевірити: історії стакану в Scope немає. Бот дивиться стакан Bybit раз на хвилину — це спрощена версія стратегії.</p>'
-            : `<button type="button" class="lv-btn" data-test>Перевірити на історії</button>`) + (S.SAVE_IDS.includes(x.id)
+            : `<button type="button" class="lv-btn" data-test>Перевірити на історії</button><button type="button" class="lv-btn" data-report>Звіт за тижні й місяці</button>`) + (S.SAVE_IDS.includes(x.id)
                 ? (isMarket(x.id) ? '' : coinsHtml(x)) + scanHtml(x.id) + (hasExits(x.id) ? exitsHtml(x) : '') + `<label class="st-live"><input type="checkbox" data-live${isLive(x.id) ? ' checked' : ''}> Торгувати на Bybit Demo</label>`
                 : '')
             + (S.SAVE_IDS.includes(x.id) ? '<button type="button" class="lv-btn" data-own>Налаштувати в конструкторі</button>' : '') + (msgs[x.id] ? `<p class="st-note" role="status">${esc(msgs[x.id])}</p>` : '');
@@ -330,6 +330,7 @@ ${l.length ? `<ul class="st-chips">${chips}</ul>` : ''}<span class="st-add"><inp
             if (!b || !el) return;
             if (b.dataset.bos !== undefined) { if (window.botOwnOpen) window.botOwnOpen('bos'); return; }
             const id = el.dataset.id;
+            if (b.dataset.report !== undefined) { if (window.botReportOpen) window.botReportOpen(id); return; }
             if (b.dataset.own !== undefined && window.botOwnOpen) { window.botOwnOpen(id); return; }
             if (b.dataset.prof) { chooseProfile(id, b.dataset.prof); return; }
             if (b.dataset.test !== undefined) test(id);
@@ -399,6 +400,8 @@ ${l.length ? `<ul class="st-chips">${chips}</ul>` : ''}<span class="st-add"><inp
     window.botStratOwn = {
         get: id => ({ ...cfgOf(id), live: isLive(id), exits: !!exitsOf(id) }),
         check, resHtml,
+        // для звіту (bot-report.js): те, з чим стратегія торгувала б зараз
+        report: id => ({ cfg: cfgOf(id), exits: exitsOf(id), syms: isMarket(id) ? [] : coinsOf(id), title: T.PROFILE_TXT[ownOf(id) ? 'own' : profOf(id)].title }),
         async set(id, c) {
             const what = c.own ? 'Свій варіант' : `Профіль «${T.PROFILE_TXT[c.p].title}»`;
             if (!isLive(id)) {

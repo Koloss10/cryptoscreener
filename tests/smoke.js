@@ -1099,6 +1099,44 @@ async function run(name, fn, browser) {
         await page.click('#stGrid [data-fam="bos"] [data-bos]');
     }, browser);
 
+    await run('bot tab: history report — windows, fresh period and a coin table; a failed coin is named, a run can be stopped', async page => {
+        await tradeSetup(page, { session: null });
+        const asked = [];
+        let hold = false;
+        await page.route('**/api.bybit.com/v5/market/kline**', async route => {
+            const q = new URL(route.request().url()).searchParams, s = q.get('symbol');
+            asked.push(s);
+            if (hold) await new Promise(r => setTimeout(r, 400));
+            if (s === 'BADUSDT') return route.fulfill({ status: 500, body: '' }).catch(() => {});
+            const list = [];
+            for (let t = +q.get('end') + 1 - 60000; t >= +q.get('start'); t -= 60000) { const k = t / 60000, c = 100 + 3 * Math.sin(k / 40) + (k % 97 === 0 ? 2 : 0);
+                list.push([String(t), String(c), String(c + 0.3), String(c - 0.3), String(c), '10', String(k % 97 === 0 ? 9000 : 1000)]); }
+            return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ retCode: 0, result: { list } }) }).catch(() => {});
+        });
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForTimeout(300);
+        assert.equal(await page.locator('#srPick option').count(), 7);
+        await page.click('#stGrid [data-id="dca"] [data-report]');
+        assert.equal(await page.inputValue('#srPick'), 'dca');
+        assert.equal(await page.inputValue('#srSyms'), 'BTC, ETH, SOL');
+        await page.selectOption('#srDays', '7'); await page.fill('#srSyms', 'btc, bad'); await page.click('#srGo');
+        await page.waitForSelector('#srOut .sr-res', { timeout: 15000 });
+        assert.match(await page.textContent('#srMsg'), /Не враховано: BAD \(Bybit відповів 500\)/);
+        assert.equal(asked.filter(x => x === 'BTCUSDT').length, 12);        // 8 діб по 1000 хвилин
+        assert.equal(await page.locator('#srOut tbody tr').count(), 1);
+        assert.equal(await page.locator('#srOut .sr-bars li').count(), 7);
+        assert.match(await page.textContent('#srOut .sr-count'), /\d+ з \d+ вікон у плюсі/);
+        await page.selectOption('#srDays', '30'); await page.fill('#srSyms', 'btc'); await page.click('#srGo');
+        await page.waitForSelector('#srOut [data-unit="week"]', { timeout: 15000 });
+        await page.click('#srOut [data-unit="week"]');
+        assert.equal(await page.locator('#srOut .sr-bars li').count(), 4);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+        hold = true; await page.click('#srGo'); await page.click('#srStop');
+        await page.waitForFunction(() => document.getElementById('srMsg').textContent === 'Зупинено.');
+        assert.equal(await page.isEnabled('#srGo'), true); assert.equal(await page.locator('#srOut .sr-res').count(), 0);
+        if (process.env.SHOT) { hold = false; await page.selectOption('#srDays', '30'); await page.fill('#srSyms', 'btc, eth'); await page.click('#srGo'); await page.waitForSelector('#srOut .sr-res'); await page.locator('.sr').screenshot({ path: process.env.SHOT + '/sr-m.png' }); }
+    }, browser);
+
     await run('bot tab: shows settings and journal, enabling asks for confirmation and saves once via bot_save', async page => {
         const calls = await tradeSetup(page);
         const saved = await botRoutes(page, {
@@ -1384,7 +1422,7 @@ async function run(name, fn, browser) {
         assert.equal(await page.locator('#stGrid [data-id="dca"] [data-w="mode"]').count(), 0);
         assert.equal(await page.isVisible('#stGrid [data-id="dca"] [data-fadd]'), true);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'без горизонтального прокручування');
-        if (process.env.SHOT) await page.locator(lvl.trim()).screenshot({ path: process.env.SHOT });
+        if (process.env.SHOT) await page.locator(lvl.trim()).screenshot({ path: process.env.SHOT + '/sr-m.png' });
     }, browser);
 
     await run('bot tab: constructor — any strategy, own numbers over a ready profile, limits, history check, saved with the strategy, 360 px', async page => {
