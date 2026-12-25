@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { runMarket, wallsStep, previousWalls, dueStyles, formStep, closedOnly, GAP_MS, WALL_KEEP_MS } from '../supabase/functions/market/runner.mjs';
+import { runMarket, wallsStep, previousWalls, dueStyles, formStep, closedOnly, GAP_MS, WALL_KEEP_MS, START_DELAY_MS, REQUEST_GAP_MS } from '../supabase/functions/market/runner.mjs';
 
 const require = createRequire(import.meta.url);
-const D = require('../js/density/density.js'), F = require('../js/formations/formations.js');
+const D = require('../js/density/density.js'), B = require('../js/trade/bos-config.js'), F = require('../js/formations/formations.js');
 const ROOT = path.join(path.dirname(new URL(import.meta.url).pathname), '..');
 const MIN = 60000, T0 = Math.floor(1_800_000_000_000 / (15 * MIN)) * 15 * MIN;
 
@@ -26,9 +26,9 @@ function klines(now, tf, breakout) {
 
 function world({ now = T0, breakout = true, bad = [] } = {}) {
     const db = { facts: {}, signals: new Map(), stats: 0, urls: [] };
-    const w = { now, db, breakout, wall: true, bad };
+    const w = { now, db, breakout, wall: true, bad, waited: 0, sleeps: [], coins: ['BTCUSDT', 'ETHUSDT', 'USDCPERP', 'NVDAUSDT', 'XAUUSDT', 'SPCXUSDT'] };
     w.deps = {
-        Density: D, Formations: F, now: () => w.now,
+        Density: D, Formations: F, TRADFI: B.TRADFI, now: () => w.now + w.waited, sleep: async ms => { w.sleeps.push(ms); if (w.realClock) w.waited += ms; },
         getFact: async k => db.facts[k] ?? null, setFact: async (k, v) => { db.facts[k] = structuredClone(v); },
         openSignals: async (style, since) => [...db.signals.values()].filter(s => s.style === style && (s.status === 'open' || s.t >= since)).sort((a, b) => b.t - a.t),
         addSignals: async rows => { for (const r of rows) if (!db.signals.has(r.id)) db.signals.set(r.id, r); },
@@ -37,8 +37,9 @@ function world({ now = T0, breakout = true, bad = [] } = {}) {
         fetchJson: async url => {
             db.urls.push(url);
             const u = new URL(url), s = u.searchParams.get('symbol');
+            if (w.limitAfter !== undefined && db.urls.length > w.limitAfter) return { retCode: 10006, retMsg: 'Too many visits. Exceeded the API Rate Limit.' };
             if (s && w.bad.includes(s)) throw new Error('HTTP 500');
-            if (u.pathname.endsWith('/tickers')) return { retCode: 0, result: { list: ['BTCUSDT', 'ETHUSDT', 'USDCPERP'].map((symbol, i) => ({ symbol, lastPrice: '100', turnover24h: String(1440000 / (i + 1)), price24hPcnt: '0' })) } };
+            if (u.pathname.endsWith('/tickers')) return { retCode: 0, result: { list: w.coins.map((symbol, i) => ({ symbol, lastPrice: '100', turnover24h: String(1440000 / (i + 1)), price24hPcnt: '0' })) } };
             if (u.pathname.endsWith('/orderbook')) return { retCode: 0, result: book(w.wall) };
             return { retCode: 0, result: { list: klines(w.now, +u.searchParams.get('interval'), w.breakout && s === 'BTCUSDT') } };
         }
@@ -141,9 +142,29 @@ test('свічки не відповіли — стиль повториться
     assert.deepEqual((await runMarket(w.deps)).styles, ['scalp']); assert.equal(w.db.stats, 1);
 });
 
+test('торговий бот іде першим: пауза на старті й не частіше 10 запитів на секунду', async () => {
+    const w = world(); w.realClock = true;
+    const times = [], fetchJson = w.deps.fetchJson;
+    await runMarket({ ...w.deps, fetchJson: async u => { times.push(w.deps.now()); return fetchJson(u); } });
+    assert.equal(w.sleeps[0], START_DELAY_MS);
+    assert.ok(times[0] >= T0 + START_DELAY_MS); assert.ok(times.length >= 9);
+    assert.ok(times[times.length - 1] - times[0] >= (times.length - 1) * REQUEST_GAP_MS, 'запити розтягнуті в часі');
+});
+
+test('Bybit каже «забагато запитів» — решту запуску пропущено, старі плотності лишаються, стилі повторяться', async () => {
+    const w = world();
+    await runMarket(w.deps);
+    const before = w.db.urls.length;
+    w.now += 5 * MIN - 3 * MIN; w.limitAfter = before + 1;                  // список монет ще відповів, далі — ліміт
+    const slots = structuredClone(w.db.facts.fslots), r = await runMarket(w.deps);
+    assert.equal(r.limited, true);
+    assert.ok(w.db.urls.length - before <= 4, 'після відмови нових запитів немає: ' + (w.db.urls.length - before));
+    assert.equal(w.db.facts.dens.walls.length, 2); assert.equal(w.db.facts.fslots.scalp, slots.scalp);
+});
+
 test('функція market: копії модулів, доступ лише за секретом, браузер нічого не пише, розклад окремо', () => {
     const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
-    for (const [a, b] of [['js/density/density.js', 'density.js'], ['js/formations/formations.js', 'formations.js'], ['supabase/functions/alerts/market.mjs', 'market.mjs']]) assert.equal(read(a), read('supabase/functions/market/' + b), b);
+    for (const [a, b] of [['js/density/density.js', 'density.js'], ['js/formations/formations.js', 'formations.js'], ['js/trade/bos-config.js', 'bos-config.js'], ['supabase/functions/alerts/market.mjs', 'market.mjs']]) assert.equal(read(a), read('supabase/functions/market/' + b), b);
     const idx = read('supabase/functions/market/index.ts'), sql = read('supabase/migrations/20261225080000_market.sql');
     assert.match(idx, /market_cron_ok/); assert.doesNotMatch(idx + read('supabase/functions/market/runner.mjs'), /api-demo|testnet|\/v5\/order\/|\/order\/create/i);
     for (const t of ['market_public', 'formation_signals']) {

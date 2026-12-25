@@ -2,11 +2,12 @@
 // Викликається розкладом pg_cron раз на хвилину (міграція *_market_schedule.sql) із секретом у заголовку x-market-secret;
 // секрет лежить у Vault і перевіряється RPC market_cron_ok. verify_jwt = false (розклад не має JWT користувача).
 // Логіка — у runner.mjs (тестується без Deno); тут лише зʼєднання.
-// Розгортати ВСІ файли теки разом: index.ts, runner.mjs, market.mjs, density.js, formations.js.
+// Розгортати ВСІ файли теки разом: index.ts, runner.mjs, market.mjs, density.js, formations.js, bos-config.js (список TRADFI).
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { runMarket } from "./runner.mjs";
 import "./density.js";
 import "./formations.js";
+import "./bos-config.js";
 
 const G = globalThis as any;
 const noSession = { persistSession: false, autoRefreshToken: false };
@@ -28,7 +29,8 @@ Deno.serve(async (req: Request) => {
   };
   try {
     const report = await runMarket({
-      Density: G.Density, Formations: G.Formations, fetchJson, now: () => Date.now(),
+      Density: G.Density, Formations: G.Formations, TRADFI: G.BosConfig.TRADFI, fetchJson, now: () => Date.now(),
+      sleep: (ms: number) => new Promise(r => setTimeout(r, ms)),
       getFact: async (key: string) => ((must(await db.from("market_public").select("data").eq("key", key).maybeSingle()) as { data: unknown } | null)?.data ?? null),
       setFact: async (key: string, data: unknown) => { must(await db.from("market_public").upsert({ key, data, updated_at: new Date().toISOString() })); },
       openSignals: async (style: string, since: number) => must(await db.from("formation_signals").select("*").eq("style", style)
