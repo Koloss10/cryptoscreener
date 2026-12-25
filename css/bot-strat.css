@@ -95,3 +95,32 @@
 .st-xr input.st-bl::placeholder { text-transform: none; }
 .st-ses { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; cursor: pointer; }
 .st-xr .st-ses input { width: 18px; min-height: 18px; accent-color: var(--up); }
+
+/* Звіт на історії (js/trade/bot-report.js) */
+.sr { margin: 0 0 22px; }
+.sr-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin: 8px 0; }
+.sr-form label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 12rem; min-width: 0; font-size: 12px; color: var(--mu); }
+.sr-form :is(input, select) { min-height: 40px; min-width: 0; width: 100%; background: var(--pan2); border: 1px solid var(--ln); border-radius: 12px; color: var(--tx); padding: 0 12px; font: 500 14px 'JetBrains Mono', monospace; }
+.sr-form :is(input, select):focus-visible { outline: 2px solid var(--ac); outline-offset: 1px; }
+.sr-res { --fam: var(--ac); display: flex; flex-direction: column; gap: 12px; margin-top: 12px; padding: 14px; border: 1px solid var(--ln); border-radius: 16px; background: var(--pan2); }
+.sr-res h4 { margin: 0; font: 600 17px/1.25 'Space Grotesk', Inter, sans-serif; }
+.sr-verdict { margin: 0; padding-left: 10px; border-left: 3px solid var(--mu); font-size: 14px; line-height: 1.45; }
+.sr-verdict[data-k="both"] { border-color: var(--up); }
+.sr-verdict[data-k="minus"], .sr-verdict[data-k="faded"] { border-color: var(--dn); }
+.sr-verdict[data-k="late"] { border-color: var(--warn); }
+.sr-count { margin: 8px 0 0; font-size: 14px; }
+.sr-count b { font: 600 22px 'JetBrains Mono', monospace; }
+/* стовпчики від середньої лінії: плюс угору, мінус униз */
+.sr-bars { display: flex; gap: 2px; height: 120px; margin: 8px 0 2px; padding: 0; list-style: none; background: linear-gradient(var(--ln), var(--ln)) center / 100% 1px no-repeat; }
+.sr-bars li { position: relative; flex: 1 1 0; min-width: 1px; }
+.sr-bars i { position: absolute; inset-inline: 0; height: calc(var(--h) / 2); border-radius: 3px; }
+.sr-bars .up i { bottom: 50%; background: var(--up); }
+.sr-bars .dn i { top: 50%; background: var(--dn); }
+.sr-axis { display: flex; justify-content: space-between; }
+.sr-scroll { overflow-x: auto; }
+.sr-tbl { width: 100%; border-collapse: collapse; font: 500 12px 'JetBrains Mono', monospace; }
+.sr-tbl :is(th, td) { padding: 7px 6px; border-top: 1px solid var(--ln); text-align: right; white-space: nowrap; }
+.sr-tbl :is(th, td):first-child { text-align: left; }
+.sr-tbl thead th { border-top: 0; color: var(--mu); font-weight: 500; }
+.sr-tbl .up { color: var(--up); }
+.sr-tbl .dn { color: var(--dn); }

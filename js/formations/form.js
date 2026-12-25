@@ -1,5 +1,6 @@
 // Вкладка «Формації»: запускає детектор (formations.js) на живих свічках у трьох стилях (1m, 5m, 15m), веде історію
-// сигналів у браузері й показує статистику відпрацювання за 24 год, 7 і 30 днів та весь час.
+// сигналів у браузері й показує статистику відпрацювання за 24 год, 7 і 30 днів та весь час. «Сервер 24/7» — ті самі формації,
+// які цілодобово рахує функція market (market-server.js); локальна історія від цього не змінюється.
 (function () {
     'use strict';
 
@@ -7,8 +8,10 @@
     const SCAN_MS = 5000;
     const DAY = 24 * 60 * 60000;
     const TYPE_NAMES = window.Formations.NAMES;
+    const isExp = type => window.Formations.EXPERIMENTAL.includes(type);
+    const EXP_TAG = ' <span class="lv-mu" title="На історії вересня–грудня 2026 після комісій переважно в мінусі">· експериментальна</span>';
     const STYLES = window.Formations.STYLES;
-    const state = { signals: [], type: 'all', style: 'all', styles: Object.keys(STYLES), onlyOpen: false, sound: false };
+    const state = { signals: [], type: 'all', style: 'all', styles: Object.keys(STYLES), onlyOpen: false, sound: false, src: 'local', server: null, serverErr: '' };
 
     const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const visible = id => { const el = document.getElementById(id); return !!el && !el.classList.contains('hidden'); };
@@ -25,12 +28,13 @@
             if (saved && typeof saved.sound === 'boolean') state.sound = saved.sound;
             if (saved && typeof saved.onlyOpen === 'boolean') state.onlyOpen = saved.onlyOpen;
             if (saved && (saved.type === 'all' || TYPE_NAMES[saved.type])) state.type = saved.type;
+            if (saved && saved.src === 'server') state.src = 'server';
             if (saved && (saved.style === 'all' || STYLES[saved.style])) state.style = saved.style;
             if (saved && Array.isArray(saved.styles)) state.styles = saved.styles.filter(x => STYLES[x]);
         } catch (e) { /* сховище недоступне або пошкоджене — починаємо з порожньої історії */ }
     }
     function save() {
-        try { localStorage.setItem(STORE_KEY, JSON.stringify({ signals: state.signals, sound: state.sound, onlyOpen: state.onlyOpen, type: state.type, style: state.style, styles: state.styles })); }
+        try { localStorage.setItem(STORE_KEY, JSON.stringify({ signals: state.signals, sound: state.sound, onlyOpen: state.onlyOpen, type: state.type, style: state.style, styles: state.styles, src: state.src })); }
         catch (e) { /* приватний режим або переповнення: історія не збережеться, це не критично */ }
     }
 
@@ -67,6 +71,7 @@
         state.signals = next;
         save();
         if (added.length && state.sound && window.beep) window.beep(added.some(s => s.side === 'long') ? 740 : 520);
+        if (added.length && state.sound && window.scopeVoice) window.scopeVoice.say(window.VoiceCore.formationPhrases(added, window.ChartsCore.FORMATIONS));
         render();
     }
 
@@ -92,22 +97,50 @@
         return `<td>${t.n}${open}<span class="lv-mu"> · </span>${wr}${r}${net}</td>`;
     }
 
+    // ---- серверний збирач ----
+    const onServer = () => state.src === 'server';
+    const serverSignals = () => window.MarketCore.signals(state.server && state.server.list, TYPE_NAMES);
+    const serverStale = now => !!(state.server && state.server.stats) && now - state.server.stats.at > 3 * window.MarketCore.STALE_MS;    // статистика — раз на 5 хв
+    function serverNote(now) {
+        if (state.serverErr) return `Сервер: ${state.serverErr}. Спробуємо знову за хвилину.`;
+        if (!state.server) return 'Завантаження…';
+        const s = state.server.stats;
+        if (!s || !s.since) return 'Сервер щойно почав збирати формації: статистика з’явиться за кілька хвилин.';
+        const old = serverStale(now) ? ` Дані застаріли: останнє оновлення ${window.MarketCore.ageText(now - s.at)} тому.` : '';
+        return `Сервер збирає формації з ${fmtTime(s.since)}, 40 монет Bybit, зберігає 31 день. Поки історії менше, ніж 7 чи 30 днів, ці стовпці показують те, що вже є.${old}`;
+    }
+    let loadServer = () => {};
+    async function fetchServer() {
+        try {
+            const [st, list] = await Promise.all([window.marketServer.fact('fstats'), window.marketServer.signals(state)]);
+            return () => { state.server = { stats: st && st.data, list }; state.serverErr = ''; render(); };
+        } catch (e) { return () => { state.serverErr = e.message; render(); }; }
+    }
+    const filtersChanged = () => { save(); render(); if (onServer()) loadServer(); };
+
     function render() {
         if (!visible('view-form')) return;
-        const now = Date.now();
-        const inStyle = state.signals.filter(s => state.style === 'all' || styleOf(s) === state.style);
+        const now = Date.now(), server = onServer();
+        const inStyle = (server ? serverSignals() : state.signals).filter(s => state.style === 'all' || styleOf(s) === state.style);
         const per = ms => window.Formations.stats(inStyle, ms, now);
-        const day = per(DAY), week = per(7 * DAY), month = per(30 * DAY), all = per(Infinity);
+        const sv = server ? window.MarketCore.stats(state.server && state.server.stats, state.style) : null;
+        const [day, week, month, all] = server ? [sv[1], sv[7], sv[30], {}] : [per(DAY), per(7 * DAY), per(30 * DAY), per(Infinity)];
         document.getElementById('fmStats').innerHTML = Object.entries(TYPE_NAMES).map(([k, name]) =>
-            `<tr><td>${name}</td>${statCell(day[k])}${statCell(week[k])}${statCell(month[k])}${statCell(all[k])}</tr>`).join('');
+            `<tr><td>${name}${isExp(k) ? EXP_TAG : ''}</td>${statCell(day[k])}${statCell(week[k])}${statCell(month[k])}${statCell(all[k])}</tr>`).join('');
 
         const list = inStyle.filter(s => (state.type === 'all' || s.type === state.type) && (!state.onlyOpen || s.status === 'open')).slice().reverse();
         document.getElementById('fmBody').innerHTML = list.length
             ? list.map(s => `<tr data-sym="${esc(s.symbol)}" tabindex="0"><td>${esc(fmtTime(s.time))}</td><td>${esc(s.symbol.replace(/USDT$/, ''))}<span class="lv-mu"> /USDT</span></td>`
-                + `<td>${esc(TYPE_NAMES[s.type])}<span class="lv-mu"> · ${esc(STYLES[styleOf(s)].tf + 'm')}</span></td><td class="${s.side === 'long' ? 'lv-up' : 'lv-dn'}">${s.side === 'long' ? 'LONG ▲' : 'SHORT ▼'}</td>`
+                + `<td>${esc(TYPE_NAMES[s.type])}${isExp(s.type) ? EXP_TAG : ''}<span class="lv-mu"> · ${esc(STYLES[styleOf(s)].tf + 'm')}</span></td><td class="${s.side === 'long' ? 'lv-up' : 'lv-dn'}">${s.side === 'long' ? 'LONG ▲' : 'SHORT ▼'}</td>`
                 + `<td>$${esc(window.fmt(s.entry))}</td><td class="lv-dn">$${esc(window.fmt(s.stop))}</td><td class="lv-up">$${esc(window.fmt(s.take))}</td><td>${statusCell(s)}</td><td><button type="button" class="lv-btn" data-trade="${esc(s.symbol)}" data-side="${s.side}" title="Відкрити торгову панель з цією парою (ордер не надсилається)">🛒</button></td></tr>`).join('')
-            : `<tr><td colspan="9" class="lv-empty">${state.signals.length ? 'Немає сигналів за цими фільтрами.' : 'Поки що формацій не знайдено. Детектор працює, поки відкрита сторінка: перший сигнал зʼявиться, коли закриється відповідна свічка.'}</td></tr>`;
-        document.getElementById('fmCount').textContent = `${list.length} з ${state.signals.length} сигналів`;
+            : `<tr><td colspan="9" class="lv-empty">${inStyle.length ? 'Немає сигналів за цими фільтрами.' : server ? 'Сервер ще не має сигналів за цими фільтрами.' : 'Поки що формацій не знайдено. Детектор працює, поки відкрита сторінка: перший сигнал зʼявиться, коли закриється відповідна свічка.'}</td></tr>`;
+        document.getElementById('fmCount').textContent = server ? `${list.length} останніх сигналів · Bybit, сервер 24/7` : `${list.length} з ${state.signals.length} сигналів`;
+        document.querySelectorAll('#fmSrc [data-src]').forEach(b => { const on = b.dataset.src === state.src; b.classList.toggle('ch-on', on); b.setAttribute('aria-pressed', String(on)); });
+        document.querySelectorAll('#view-form [data-local]').forEach(el => { el.hidden = server; });
+        const note = document.getElementById('fmServer');
+        note.hidden = !server;
+        note.textContent = server ? serverNote(now) : '';
+        note.classList.toggle('lv-warn', !!state.serverErr || serverStale(now));
     }
 
     function bind() {
@@ -115,10 +148,10 @@
         type.value = state.type; open.checked = state.onlyOpen; sound.checked = state.sound;
         type.innerHTML = '<option value="all">Усі</option>' + Object.entries(TYPE_NAMES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
         type.value = state.type;
-        type.addEventListener('change', () => { state.type = type.value; save(); render(); });
+        type.addEventListener('change', () => { state.type = type.value; filtersChanged(); });
         const style = document.getElementById('fmStyle');
         style.value = state.style;
-        style.addEventListener('change', () => { state.style = style.value; save(); render(); });
+        style.addEventListener('change', () => { state.style = style.value; filtersChanged(); });
         document.querySelectorAll('#fmStyles input[data-style]').forEach(cb => {
             cb.checked = state.styles.includes(cb.dataset.style);
             cb.addEventListener('change', () => {
@@ -126,7 +159,11 @@
                 save();
             });
         });
-        open.addEventListener('change', () => { state.onlyOpen = open.checked; save(); render(); });
+        open.addEventListener('change', () => { state.onlyOpen = open.checked; filtersChanged(); });
+        document.getElementById('fmSrc').addEventListener('click', e => {
+            const b = e.target.closest('[data-src]');
+            if (b) { state.src = b.dataset.src; filtersChanged(); }
+        });
         sound.addEventListener('change', () => { state.sound = sound.checked; save(); if (state.sound && window.beep) window.beep(660); });
         const body = document.getElementById('fmBody');
         body.addEventListener('click', e => {
@@ -144,6 +181,7 @@
 
     function start() {
         load();
+        loadServer = window.marketServer.watch(() => onServer() && visible('view-form'), fetchServer);
         bind();
         window.formationsScan = scan;        // використовується тестами
         window.formationSignals = () => state.signals.slice();   // підсвітка карток у «Графіках» (лише читання)

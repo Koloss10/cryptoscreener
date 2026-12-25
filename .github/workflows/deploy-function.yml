@@ -2,7 +2,7 @@ name: Deploy Supabase function
 
 # Викладання серверної функції Scope кнопкою: Actions → «Deploy Supabase function» → Run workflow.
 # Офіційний CLI бере ВСІ файли теки функції з репозиторію — пропустити чи підмінити файл неможливо (як сталося з v5 бота).
-# Перед викладанням — модульні тести. Лише bot і alerts (обидві verify_jwt = false: доступ — секрет розкладу з Vault);
+# Перед викладанням — модульні тести. Лише bot, alerts і market (усі verify_jwt = false: доступ — секрет розкладу з Vault);
 # exchange сюди не додано: у її теці лежить package.json, який розгортати не можна (див. CLAUDE.md).
 # Потрібен секрет репозиторію SUPABASE_ACCESS_TOKEN (вносить власник: Settings → Secrets and variables → Actions).
 # Після викладання — перевірка запуску розкладу (bot_settings.last_note, net._http_response).
@@ -14,7 +14,7 @@ on:
         description: "Функція"
         required: true
         type: choice
-        options: [bot, alerts]
+        options: [bot, alerts, market]
 
 permissions:
   contents: read
@@ -45,7 +45,7 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
           case "$FN" in
-            bot|alerts) ;;
+            bot|alerts|market) ;;
             *) echo "Невідома функція $FN"; exit 1 ;;
           esac
           test -n "$SUPABASE_ACCESS_TOKEN" || { echo "Немає секрету SUPABASE_ACCESS_TOKEN: додайте його в Settings → Secrets and variables → Actions"; exit 1; }

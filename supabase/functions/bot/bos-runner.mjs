@@ -20,11 +20,12 @@
 import { BOS_MAX_USD, BOS_HOLD_MIN, liveIssues, pickUniverse, toColumns, tradeCtx, seriesPausedUntil, entryFor,
     takeLegs, legLink, exitLink, manage, roundTick, REASON_UA } from './bos-live.mjs';
 import { bybitWindow, bybitTickers } from './market.mjs';
-import { newLink } from './core.mjs';
-import { manageDca, dcaEntrySize, dcaNewPlan, dcaBudgetOf } from './dca-live.mjs';
+import { newLink, closeFully, isStopped } from './core.mjs';
+import { manageDca, dropOrders, dcaEntrySize, dcaNewPlan, dcaBudgetOf } from './dca-live.mjs';
 import * as DN from './den-live.mjs';
 import { resultOf, settle, needQty } from './settle.mjs';
 import { createWatch } from './watch.mjs';
+import { crowdReader } from './crowd.mjs';
 
 const MIN = 60e3;
 const DUP = 110072;   // Bybit: ордер з таким orderLinkId уже є
@@ -79,7 +80,8 @@ export async function runBos(u, deps, ctx) {
         if (allLive.length) notes.push('Стратегії каталогу не торгують: вони працюють лише на Bybit Demo.');
         return;
     }
-    const watch = createWatch({ uid, deps, nowMs, bookIds: (deps.SC && deps.SC.BOOK_IDS) || [] });
+    const crowdOf = crowdReader({ C: deps.C, fetchJson: deps.fetchJson, nowMs });
+    const watch = createWatch({ uid, deps, nowMs, bookIds: (deps.SC && deps.SC.BOOK_IDS) || [], crowdOf: deps.C ? crowdOf : null });
     let hold = null;                // { code, text } — нових входів цього запуску вже не буде
     const holdOn = (code, text) => { hold = { code, text }; };
     let sent = null;                // чим закінчився останній enter(): null — увійшов, { code, text } — ні
@@ -112,7 +114,7 @@ export async function runBos(u, deps, ctx) {
         if (dcaLive) await explained(deps.SC.DCA_ID, async () => { if (!hold) await tryDca(); });
     }
     // Щонайбільше один вхід за запуск: далі лише облік сигналів
-    function afterEntry() { holdOn(activeCount() + 1 >= s.maxOpen ? 'slots' : 'one', 'Щойно відкрито угоду: наступний вхід — не раніше ніж за хвилину.'); }
+    function afterEntry() { if (!hold) holdOn(activeCount() + 1 >= s.maxOpen ? 'slots' : 'one', 'Щойно відкрито угоду: наступний вхід — не раніше ніж за хвилину.'); }
     // Стратегія без рівнів для показу: пояснення — те, що вона сама написала в статус
     async function explained(id, fn) {
         const n = notes.length;
@@ -131,6 +133,7 @@ export async function runBos(u, deps, ctx) {
     async function manageOne(t) {
         const pos = posBy.get(t.symbol);
         const plan = t.plan || {};
+        if (t.close_req) return closeAsked(t, plan, pos);
         if (plan.kind === 'dca') return dcaOne(t, pos);
         if (!pos) return finish(t, 'exchange', 'позиції на біржі вже немає (стоп або тейки біржі)');
         if (plan.strat === 'denBounce' && plan.wall && deps.D && await wallLeft(t, plan)) {
@@ -148,6 +151,18 @@ export async function runBos(u, deps, ctx) {
         }
         const next = await protect(t, res.plan);
         await deps.updateTrade(t.id, { plan: next });
+    }
+
+    // «Закрити зараз» (bot_stop). В усереднення спершу знімаємо страхувальні, щоб вони не відкрили позицію знову.
+    // Не все знято чи закрито — угода лишається відкритою, повторимо наступного запуску.
+    async function closeAsked(t, plan, pos) {
+        const dca = plan.kind === 'dca';
+        if (dca && await dropOrders(t, plan, { ex, log })) return;
+        if (pos) {
+            const { left } = await closeFully(ex, deps, t.symbol);
+            if (left) { log.push(`${t.symbol}: закрито не все (лишилось ${left}), повторю`); return; }
+        }
+        await finish(dca ? { ...t, plan: { ...plan, legs: [] } } : t, 'manual', 'закрито на ваше прохання');
     }
 
     // «Відскок від плотності»: чи зникла заявка, від якої входили (стакан не прочитано — перевіримо наступного запуску)
@@ -178,6 +193,10 @@ export async function runBos(u, deps, ctx) {
         const out = deps.X.pickCoins(x.scan, list, [...(await tickers()).values()]);
         if (!out.length) notes.push(`«${name}»: жодна монета не проходить фільтри.`);
         return out;
+    }
+    // Фільтри за натовпом і великими: запит лише тоді, коли такий фільтр задано; немає даних — вхід не дозволено
+    async function crowdMiss(scan, sym, dir) {
+        return deps.X.needs(scan, 'crowd') ? deps.X.failed(scan, 'crowd', deps.C ? deps.C.sideMetrics(await crowdOf(sym), dir) : {}) : null;
     }
     function nameOf(id) { return deps.SC.LIST.find(q => q.id === id).name; }
 
@@ -327,7 +346,7 @@ export async function runBos(u, deps, ctx) {
             if (!L.sig) continue;
             const price = +(tick.get(sym) || {}).lastPrice, fact = { dir: L.sig.dir, sig: lastT, price, level: L.sig.level };
             const skip = (code, text) => { if (!block && !hold) notes.push(`${sym}: сигнал «${name}» пропущено — ${text}`); watch.setup(id, sym, fact, { code, text }); };
-            const miss = x.scan ? deps.X.failed(x.scan, 'candle', deps.X.candleMetrics(c, L.sig.dir)) : null;
+            const miss = x.scan ? deps.X.failed(x.scan, 'candle', deps.X.candleMetrics(c, L.sig.dir)) || await crowdMiss(x.scan, sym, L.sig.dir) : null;
             if (miss) { skip('filter', miss); continue; }
             const exits = x.exits || null;
             let F = null;                                                        // свої виходи: тіки — крок ціни біржі
@@ -398,7 +417,9 @@ export async function runBos(u, deps, ctx) {
             const z = dcaEntrySize(SC, dcaLive, s, F, price, used);
             if (z.skip) { small.push(`${sym}: ${z.skip}`); continue; }
             const plan = dcaNewPlan(SC, dcaLive, nowMin, z.first);
-            if (dcaLive.scan && (dcaLive.scan.flt || []).some(f => deps.X.METRICS[f.m].src === 'candle')) {
+            const far = dcaLive.scan ? await crowdMiss(dcaLive.scan, sym, plan.dir) : null;
+            if (far) { small.push(`${sym}: ${far}`); continue; }
+            if (dcaLive.scan && deps.X.needs(dcaLive.scan, 'candle')) {
                 let c;
                 try { c = await win(sym); } catch (e) { notes.push(`${sym}: свічки не отримано (${short(e)})`); continue; }
                 const miss = deps.X.failed(dcaLive.scan, 'candle', deps.X.candleMetrics(c, plan.dir));
@@ -423,8 +444,16 @@ export async function runBos(u, deps, ctx) {
             return false;
         }
         const side = plan.dir > 0 ? 'long' : 'short', link = newLink(deps.rand);
-        const id = await deps.insertTrade({ user_id: uid, exchange: 'bybit', symbol: sym, side, notional, lev, sl: plan.stop, tp: plan.target,
-            entry: price, link, status: 'opening', strategy, plan });
+        let id;
+        try {
+            id = await deps.insertTrade({ user_id: uid, exchange: 'bybit', symbol: sym, side, notional, lev, sl: plan.stop, tp: plan.target,
+                entry: price, link, status: 'opening', strategy, plan });
+        } catch (e) {
+            if (!isStopped(e)) throw e;
+            sent = { code: 'off', text: `«${label}» щойно зупинено, входу немає` };
+            holdOn('off', sent.text + '.'); notes.push(hold.text);
+            return true;
+        }
         let f;
         try { f = await deps.marketNotional(ex, sym, side === 'long' ? 'BUY' : 'SELL', notional, lev, link); }
         catch (e) {

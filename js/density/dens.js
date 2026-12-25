@@ -1,12 +1,12 @@
 // Вкладка «Плотності» (таблиця або карта «кола») і шар плотностей на графіку. Дані — density-feed.js (книги ордерів
-// Binance Futures; коли скрінер на запасному джерелі — Bybit). Розкладка карти — densmap-core.js.
+// Binance Futures; коли скрінер на запасному джерелі — Bybit) або серверний збирач 24/7 (market-server.js, Bybit). Розкладка карти — densmap-core.js.
 (function () {
     'use strict';
 
     const STORE_KEY = 'cs_dens_v1';
     const UNIVERSE = 30;                       // скільки найліквідніших монет опитуємо
     const STATUS_TEXT = { idle: 'Очікування', live: 'Наживо', limited: 'Ліміт Binance: пауза', error: 'Помилка' };
-    const state = { sortKey: 'usd', sortDir: 'desc', minUsd: 200000, maxDist: 2, mode: 'table', status: 'idle', detail: '' };
+    const state = { sortKey: 'usd', sortDir: 'desc', minUsd: 200000, maxDist: 2, mode: 'table', src: 'live', status: 'idle', detail: '', server: null, serverErr: '' };
     let mapItems = [];
     const COLUMNS = [
         { key: 'symbol', label: 'Монета' },
@@ -16,9 +16,11 @@
         { key: 'ratio', label: 'До норми', fmt: v => '×' + v.toFixed(0) },
         { key: 'distPct', label: 'Відстань', fmt: v => v.toFixed(2) + '%' },
         { key: 'eatMin', label: 'Розїдання', fmt: v => (v < 1 ? '<1' : v < 100 ? v.toFixed(0) : '99+') + ' хв' },
-        { key: 'ageMs', label: 'Стоїть', fmt: v => (v < 60000 ? Math.round(v / 1000) + ' с' : Math.round(v / 60000) + ' хв') },
+        { key: 'ageMs', label: 'Стоїть', fmt: v => window.MarketCore.ageText(v) },
         { key: 'depth', label: 'Глибина книги' }
     ];
+    const blocked = sym => !!(window.scopeBlacklist && window.scopeBlacklist.has(sym));
+    const openCoinSym = () => (visible('view-coins') && window.coinsSymbol ? window.coinsSymbol() : null);
     const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const visible = id => { const el = document.getElementById(id); return !!el && !el.classList.contains('hidden'); };
 
@@ -31,11 +33,12 @@
                 if (Number.isFinite(s.minUsd) && s.minUsd >= 0) state.minUsd = s.minUsd;
                 if (Number.isFinite(s.maxDist) && s.maxDist > 0) state.maxDist = s.maxDist;
                 if (s.mode === 'map' || s.mode === 'table') state.mode = s.mode;
+                if (s.src === 'live' || s.src === 'server') state.src = s.src;
             }
         } catch (e) { /* сховище недоступне — лишаються значення за замовчуванням */ }
     }
     function save() {
-        try { localStorage.setItem(STORE_KEY, JSON.stringify({ sortKey: state.sortKey, sortDir: state.sortDir, minUsd: state.minUsd, maxDist: state.maxDist, mode: state.mode })); }
+        try { localStorage.setItem(STORE_KEY, JSON.stringify({ sortKey: state.sortKey, sortDir: state.sortDir, minUsd: state.minUsd, maxDist: state.maxDist, mode: state.mode, src: state.src })); }
         catch (e) { /* приватний режим: налаштування не збережуться */ }
     }
 
@@ -44,8 +47,27 @@
         return w[key];
     }
 
+    const onServer = () => state.src === 'server';
+    const allWalls = () => (onServer() ? window.MarketCore.walls(state.server && state.server.data, Date.now()) : window.densFeed.getAll());
+
+    // Статус вибраного джерела: { chip, text, detail }
+    function sourceStatus() {
+        if (!onServer()) {
+            const src = window.liveFeed && window.liveFeed.source && window.liveFeed.source() === 'bybit' ? 'Bybit' : 'Binance Futures';
+            return { src, chip: state.status === 'idle' ? 'connecting' : state.status === 'limited' ? 'reconnecting' : state.status, text: STATUS_TEXT[state.status] || state.status,
+                detail: state.detail && state.status !== 'live' ? `${src}: ${state.detail}. Спробуємо знову автоматично.` : '' };
+        }
+        const src = 'Bybit, сервер 24/7', s = state.server;
+        if (state.serverErr) return { src, chip: 'error', text: 'Помилка', detail: `Сервер: ${state.serverErr}. Спробуємо знову за хвилину.` };
+        if (!s) return { src, chip: 'connecting', text: 'Завантаження', detail: '' };
+        if (!s.data) return { src, chip: 'connecting', text: 'Очікування', detail: 'Сервер ще не зібрав плотності.' };
+        const stale = window.MarketCore.isStale(s.data.at, Date.now());
+        return { src, chip: stale ? 'reconnecting' : 'live', text: stale ? 'Застаріло' : 'Сервер',
+            detail: stale ? `Сервер не оновлював плотності ${window.MarketCore.ageText(Date.now() - s.data.at)}: заявок уже може не бути.` : '' };
+    }
+
     function rows() {
-        const list = window.densFeed.getAll().filter(w => w.usd >= state.minUsd && w.distPct <= state.maxDist);
+        const list = allWalls().filter(w => !blocked(w.symbol) && w.usd >= state.minUsd && w.distPct <= state.maxDist);
         const sign = state.sortDir === 'asc' ? 1 : -1;
         return list.sort((a, b) => {
             const av = sortValue(a, state.sortKey), bv = sortValue(b, state.sortKey);
@@ -69,18 +91,18 @@
         document.getElementById('dsHead').innerHTML = '<tr>' + COLUMNS.map(c =>
             `<th data-k="${c.key}" ${c.key === state.sortKey ? `aria-sort="${state.sortDir === 'asc' ? 'ascending' : 'descending'}"` : ''}>${c.label}${c.key === state.sortKey ? (state.sortDir === 'asc' ? ' ▲' : ' ▼') : ''}</th>`).join('') + '</tr>';
         const body = document.getElementById('dsBody');
-        const hasAny = window.densFeed.getAll().length > 0;
+        const hasAny = allWalls().length > 0, st = sourceStatus();
         body.innerHTML = list.length
             ? list.map(w => `<tr data-sym="${esc(w.symbol)}" tabindex="0">${COLUMNS.map(c => cell(c, w)).join('')}</tr>`).join('')
-            : `<tr><td colspan="${COLUMNS.length}" class="lv-empty">${hasAny ? 'Жодна плотність не пройшла фільтри.' : (state.status === 'live' ? 'Збираємо книги ордерів: монети опитуються по черзі (≈ 1 за 2.5 с)…' : 'Очікуємо дані…')}</td></tr>`;
+            : `<tr><td colspan="${COLUMNS.length}" class="lv-empty">${hasAny ? 'Жодна плотність не пройшла фільтри.' : (!onServer() && state.status === 'live' ? 'Збираємо книги ордерів: монети опитуються по черзі (≈ 1 за 2.5 с)…' : 'Очікуємо дані…')}</td></tr>`;
         const chip = document.getElementById('dsStatus');
-        chip.textContent = STATUS_TEXT[state.status] || state.status;
-        chip.dataset.s = state.status === 'idle' ? 'connecting' : state.status === 'limited' ? 'reconnecting' : state.status;
+        chip.textContent = st.text;
+        chip.dataset.s = st.chip;
         const detail = document.getElementById('dsDetail');
-        detail.hidden = !(state.detail && state.status !== 'live');
-        const src = window.liveFeed && window.liveFeed.source && window.liveFeed.source() === 'bybit' ? 'Bybit' : 'Binance Futures';
-        detail.textContent = detail.hidden ? '' : `${src}: ${state.detail}. Спробуємо знову автоматично.`;
-        document.getElementById('dsCount').textContent = `${list.length} плотностей · ${src}`;
+        detail.hidden = !st.detail;
+        detail.textContent = st.detail;
+        document.getElementById('dsCount').textContent = `${list.length} плотностей · ${st.src}`;
+        document.querySelectorAll('#dsSrc [data-src]').forEach(b => { const on = b.dataset.src === state.src; b.classList.toggle('ch-on', on); b.setAttribute('aria-pressed', String(on)); });
         document.querySelectorAll('#dsMode [data-mode]').forEach(b => { const on = b.dataset.mode === state.mode; b.classList.toggle('ch-on', on); b.setAttribute('aria-pressed', String(on)); });
         document.getElementById('dsTableWrap').hidden = state.mode !== 'table';
         document.getElementById('dsMapWrap').hidden = state.mode !== 'map';
@@ -132,6 +154,11 @@
             const b = e.target.closest('[data-mode]'); if (!b) return;
             state.mode = b.dataset.mode; save(); render();
         });
+        document.getElementById('dsSrc').addEventListener('click', e => {
+            const b = e.target.closest('[data-src]'); if (!b) return;
+            state.src = b.dataset.src; save(); render();
+            if (onServer()) loadServer();
+        });
         document.getElementById('dsMap').addEventListener('click', e => {
             const r = e.currentTarget.getBoundingClientRect();
             const it = window.DensMap.hit(mapItems, e.clientX - r.left, e.clientY - r.top);
@@ -144,8 +171,13 @@
         dist.addEventListener('input', () => { state.maxDist = Math.max(0.01, parseFloat(dist.value) || 5); save(); render(); });
     }
 
+    let loadServer = () => {};
     function start() {
         load();
+        loadServer = window.marketServer.watch(() => onServer() && visible('view-dens'), async () => {
+            try { const f = await window.marketServer.fact('dens'); return () => { state.server = f || { data: null }; state.serverErr = ''; render(); }; }
+            catch (e) { return () => { state.serverErr = e.message; render(); }; }
+        });
         bind();
         window.densFeed = window.DensityFeed.createDensityFeed({
             Density: window.Density,
@@ -153,9 +185,10 @@
             now: () => Date.now(),
             // ті самі найліквідніші крипто-монети, що в скрінері; метрики обсягу — для «розїдання»
             getSymbols: () => (window.liveFeed ? window.liveFeed.getRows() : [])
-                .filter(r => r.vol24 !== null).sort((a, b) => b.vol24 - a.vol24).slice(0, UNIVERSE)
+                // монету з чорного списку не опитуємо, хіба що її графік зараз відкрито в «Монетах»
+                .filter(r => r.vol24 !== null && (!blocked(r.symbol) || r.symbol === openCoinSym())).sort((a, b) => b.vol24 - a.vol24).slice(0, UNIVERSE)
                 .map(r => ({ symbol: r.symbol, vol1h: r.vol1h, vol24: r.vol24 })),
-            getPriority: () => (visible('view-coins') && window.coinsSymbol ? window.coinsSymbol() : null),
+            getPriority: openCoinSym,
             // плотності потрібні й на графіках сітки та «Монет»
             isActive: () => !document.hidden && ['view-dens', 'view-form', 'view-charts', 'view-coins', 'view-cons'].some(visible),
             getSource: () => (window.liveFeed && window.liveFeed.source ? window.liveFeed.source() : 'binance'),
@@ -166,6 +199,7 @@
             onStatus: (s, detail) => { state.status = s; state.detail = detail || ''; render(); },
             opts: { minUsd: 100000, minRatio: 8, maxDistPct: 5, perSide: 3 }
         });
+        window.addEventListener('scope:blacklist', render);
         window.renderDens = render;
         window.densFeed.start();
         render();

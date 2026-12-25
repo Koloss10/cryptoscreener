@@ -176,7 +176,7 @@
                 .filter(s => candles.has(s))
                 .map(s => Metrics.buildRow(s, candles.get(s), tickers.get(s), funding.has(s) ? funding.get(s) : null));
             const Extras = o.RowExtras || root.RowExtras;     // додаткові метрики (row-extras.js): угоди, кореляція з BTC тощо
-            const rows = Extras ? Extras.extendRows(base, s => candles.get(s), s => tickers.get(s), Metrics.aggregate) : base;
+            const rows = Extras ? Extras.extendRows(base, s => candles.get(s), s => tickers.get(s), Metrics.aggregate, Extras.pageExtra(root)) : base;
             rowsCache = { version, rows };
             return rows.slice();
         }
