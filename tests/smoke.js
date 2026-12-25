@@ -762,6 +762,82 @@ async function run(name, fn, browser) {
 
     // --- вкладка «Формації»: пробій на останній закритій свічці BTC ---
     const nowMin = () => Math.floor(Date.now() / 60000) * 60000;
+    // --- серверний збирач ринку (функція market): плотності й формації, зібрані, поки сторінку було закрито ---
+    async function marketSetup(page, o) {
+        await liveSetup(page);
+        const asked = [];
+        await page.route('**/ozffbhmfyoerdiosbfqq.supabase.co/rest/v1/**', route => {
+            const u = new URL(route.request().url());
+            asked.push(decodeURIComponent(u.pathname + u.search));
+            const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+            if (o.down) return route.fulfill({ status: 500, contentType: 'application/json', headers, body: '{"message":"сервер відпочиває"}' });
+            const key = (u.searchParams.get('key') || '').replace('eq.', '');
+            const body = u.pathname.endsWith('/formation_signals') ? o.list || [] : o[key] ? [{ data: o[key], updated_at: new Date().toISOString() }] : [];
+            return route.fulfill({ contentType: 'application/json', headers, body: JSON.stringify(body) });
+        });
+        return asked;
+    }
+    const noSideScroll = page => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+    const srvDens = at => ({ at, since: at - 864e5, coins: 40, cover: { BTCUSDT: [0.4, 0.5] }, walls: [
+        { symbol: 'BTCUSDT', side: 'bid', price: 59900, qty: 20, usd: 1198000, ratio: 40, distPct: 0.17, eatMin: 1.2, firstSeen: at - 5 * 36e5, seenAt: at },
+        { symbol: 'SOLUSDT', side: 'ask', price: 151, qty: 2000, usd: 302000, ratio: 12, distPct: 0.6, eatMin: 14, firstSeen: at - 9 * 6e4, seenAt: at }] });
+
+    await run('market server: densities collected while the page was closed show their real age, table and map, choice is remembered', async page => {
+        await marketSetup(page, { dens: srvDens(Date.now()) });
+        await goTab(page, 'dens');
+        await page.click('#dsSrc [data-src="server"]');
+        await page.waitForSelector('#dsBody tr[data-sym="SOLUSDT"]');
+        const btc = await page.$eval('#dsBody tr[data-sym="BTCUSDT"]', tr => tr.textContent.replace(/\s+/g, ' '));
+        assert.match(btc, /ПОКУПЦІ/); assert.match(btc, /5 год/); assert.match(btc, /±0\.40%/);
+        assert.equal(await page.textContent('#dsStatus'), 'Сервер');
+        assert.match(await page.textContent('#dsCount'), /2 плотностей · Bybit, сервер 24\/7/);
+        await page.click('#dsMode [data-mode="map"]');
+        assert.equal(await page.isVisible('#dsMap'), true);
+        await page.reload(); await page.waitForTimeout(1800);
+        assert.equal(await page.getAttribute('#dsSrc [data-src="server"]', 'aria-pressed'), 'true');
+        assert.match(await page.textContent('#dsCount'), /^2 плотностей/);
+        assert.ok(await noSideScroll(page), 'без горизонтальної прокрутки');
+        if (process.env.SHOT) { await page.click('#dsMode [data-mode="table"]'); await page.screenshot({ path: process.env.SHOT + '/ms-dens.png' }); }
+    }, browser);
+
+    await run('market server: stale snapshot and server failure are said plainly', async page => {
+        const o = { dens: srvDens(Date.now() - 20 * 6e4) };
+        await marketSetup(page, o);
+        await goTab(page, 'dens');
+        await page.click('#dsSrc [data-src="server"]');
+        await page.waitForSelector('#dsBody tr[data-sym]');
+        assert.equal(await page.textContent('#dsStatus'), 'Застаріло');
+        assert.match(await page.textContent('#dsDetail'), /не оновлював плотності 20 хв/);
+        o.down = true;
+        await page.click('#dsSrc [data-src="live"]');
+        await page.click('#dsSrc [data-src="server"]');
+        await page.waitForFunction(() => /сервер відпочиває/.test(document.getElementById('dsDetail').textContent), null, { timeout: 15000 });
+        assert.equal(await page.textContent('#dsStatus'), 'Помилка');
+    }, browser);
+
+    await run('market server: formation stats and signals come from the server, filters go to the query, local history stays', async page => {
+        const now = Date.now(), row = { style: 'all', type: 'bos', days: 7, n: 120, open: 3, unknown: 0, wins: 30, losses: 60, expired: 27, avg_r: 0.1, avg_net_r: -0.35 };
+        const asked = await marketSetup(page, { fstats: { at: now, since: now - 3 * 864e5, rows: [row, { ...row, style: 'mid', n: 44 }] },
+            list: [{ id: 'z', symbol: 'SOLUSDT', type: 'bos', side: 'short', style: 'mid', t: now - 6e5, entry: 150, stop: 151, take: 148, status: 'win', r: 2 }] });
+        const local = { id: 'l', symbol: 'BTCUSDT', type: 'pin', side: 'long', time: now, entry: 10, stop: 9, take: 12, status: 'open', r: null };
+        await page.evaluate(sig => localStorage.setItem('cs_form_v1', JSON.stringify({ signals: [sig] })), local);
+        await page.reload(); await goTab(page, 'form');
+        assert.equal((await page.$$('#fmBody tr[data-sym="BTCUSDT"]')).length, 1);
+        await page.click('#fmSrc [data-src="server"]');
+        await page.waitForSelector('#fmBody tr[data-sym="SOLUSDT"]');
+        assert.match(await page.textContent('#fmStats'), /Злам структури—120 \(3 відкр\.\) · 33% · \+0\.1R \(нетто -0\.[34]R\)/);
+        assert.match(await page.textContent('#fmServer'), /Сервер збирає формації з .*зберігає 31 день/);
+        assert.equal(await page.isVisible('#fmClear'), false); assert.equal(await page.isVisible('#fmStyles'), false);
+        await page.selectOption('#fmStyle', 'mid'); await page.selectOption('#fmType', 'bos');
+        await page.waitForTimeout(300);
+        assert.ok(asked.some(x => /formation_signals.*type=eq\.bos.*style=eq\.mid/.test(x)), asked.slice(-1)[0]);
+        assert.match(await page.textContent('#fmStats'), /Злам структури—44/);
+        assert.ok(await noSideScroll(page), 'без горизонтальної прокрутки');
+        if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '/ms-form.png' });
+        await page.selectOption('#fmType', 'all'); await page.selectOption('#fmStyle', 'all'); await page.click('#fmSrc [data-src="local"]');
+        assert.equal((await page.$$('#fmBody tr[data-sym="BTCUSDT"]')).length, 1); assert.equal(await page.isVisible('#fmClear'), true);
+    }, browser);
+
     const breakoutKlines = (now) => (symbol) => {
         if (symbol !== 'BTCUSDT') return null;
         return Array.from({ length: 130 }, (_, i) => {

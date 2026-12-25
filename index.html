@@ -219,6 +219,7 @@
             <label>Розмір від, тис. $<input id="dsMinUsd" type="number" min="0" step="50" inputmode="decimal"></label>
             <label>Відстань до ціни до, %<input id="dsMaxDist" type="number" min="0.05" step="0.1" inputmode="decimal"></label>
             <label title="Один список для «Скринера» й «Плотностей»">Чорний список<input type="text" data-blacklist placeholder="PEPE, DOGE" autocomplete="off" spellcheck="false"></label>
+            <span class="ch-group" id="dsSrc" role="group" aria-label="Джерело"><button type="button" class="ch-chip" data-src="live">Наживо</button><button type="button" class="ch-chip" data-src="server" title="Рахує сервер цілодобово, навіть коли сторінку закрито">Сервер 24/7</button></span>
             <span class="ch-group" id="dsMode" role="group" aria-label="Вигляд"><button type="button" class="ch-chip" data-mode="table">Таблиця</button><button type="button" class="ch-chip" data-mode="map">Карта</button></span>
         </div>
         <div id="dsMapWrap" class="ds-map" hidden>
@@ -229,7 +230,7 @@
         <div class="lv-wrap" id="dsTableWrap">
             <table class="lv-table"><thead id="dsHead"></thead><tbody id="dsBody"></tbody></table>
         </div>
-        <p class="lv-note">Крупні лімітні заявки в книзі: рівень, що в ≥ 8 разів більший за медіанний рівень свого боку. Книга береться по 1000 рівнів, тому видно лише в межах колонки «Глибина книги» (для BTC це лише десяті частки відсотка, для дрібних монет — кілька %). Монети опитуються по черзі, тож кожна оновлюється раз на ≈ 75 с; монета з відкритого графіка — частіше. «Розїдання» — за скільки хвилин плотність зʼїсть поточний обсяг торгів. Заявки можуть зникнути до того, як ціна їх торкнеться. Це аналітика, а не рекомендація.</p>
+        <p class="lv-note">Крупні лімітні заявки в книзі: рівень, що в ≥ 8 разів більший за медіанний рівень свого боку. Книга береться по 1000 рівнів, тому видно лише в межах колонки «Глибина книги» (для BTC це лише десяті частки відсотка, для дрібних монет — кілька %). Монети опитуються по черзі, тож кожна оновлюється раз на ≈ 75 с; монета з відкритого графіка — частіше. «Сервер 24/7» — 40 найбільших монет Bybit раз на хвилину, навіть коли сторінку закрито: там видно, скільки годин заявка стоїть насправді. «Розїдання» — за скільки хвилин плотність зʼїсть поточний обсяг торгів. Заявки можуть зникнути до того, як ціна їх торкнеться. Це аналітика, а не рекомендація.</p>
     </section>
 
     <section id="view-listings" class="tab-view hidden panel p-3.5">
@@ -381,16 +382,18 @@
             </table>
         </div>
         <p class="lv-note" style="margin:-4px 2px 12px">У клітинці: кількість сигналів · відсоток перемог (тейк до стопу) · середній результат в R · у дужках «нетто» — після кругової комісії 0.1%. Стоп = −1R, тейк = +2R: щоб бути в плюсі, потрібно понад 33% перемог. Подивіться на «нетто» — типовий стоп на 1-хвилинках дорівнює лише 0.1–0.3% ціни, тож комісія зʼїдає значну частину R.</p>
+        <p id="fmServer" class="lv-note" role="status" style="margin:-4px 2px 12px" hidden></p>
         <div class="lv-filters">
+            <span class="ch-group" id="fmSrc" role="group" aria-label="Джерело"><button type="button" class="ch-chip" data-src="local">Цей браузер</button><button type="button" class="ch-chip" data-src="server" title="Рахує сервер цілодобово, навіть коли сторінку закрито">Сервер 24/7</button></span>
             <label>Формація<select id="fmType"><option value="all">Усі</option></select></label>
             <label>Показати стиль<select id="fmStyle"><option value="all">Усі</option><option value="scalp">Скальпінг (1m)</option><option value="mid">Середньострок (5m)</option><option value="long">Довгострок (15m)</option></select></label>
-            <div id="fmStyles" class="fm-styles"><span class="lv-mu">Шукати:</span>
+            <div id="fmStyles" class="fm-styles" data-local><span class="lv-mu">Шукати:</span>
                 <label class="lv-check"><input type="checkbox" data-style="scalp"> 1m</label>
                 <label class="lv-check"><input type="checkbox" data-style="mid"> 5m</label>
                 <label class="lv-check"><input type="checkbox" data-style="long"> 15m</label></div>
             <label class="lv-check"><input id="fmOpen" type="checkbox"> Лише відкриті</label>
-            <label class="lv-check"><input id="fmSound" type="checkbox"> 🔔 Звук при новій формації</label>
-            <label><span>&nbsp;</span><button id="fmClear" type="button" class="lv-btn">Очистити історію</button></label>
+            <label class="lv-check" data-local><input id="fmSound" type="checkbox"> 🔔 Звук при новій формації</label>
+            <label data-local><span>&nbsp;</span><button id="fmClear" type="button" class="lv-btn">Очистити історію</button></label>
         </div>
         <div class="lv-wrap">
             <table class="lv-table">
@@ -398,7 +401,7 @@
                 <tbody id="fmBody"></tbody>
             </table>
         </div>
-        <p class="lv-note">Детектор шукає 16 формацій на закритих свічках 40 монет зі «Скринера» у трьох стилях: скальпінг (1m), середньострок (5m) і довгострок (15m, лише з ~8 годин історії), поки ця сторінка відкрита; історія й статистика зберігаються лише в цьому браузері (до 500 сигналів). Результат — за наступними свічками, до 60 свічок відповідного таймфрейму: якщо стоп і тейк у межах однієї свічки, рахується стоп; комісії й проковзування не враховані; «невідомо» — коли свічок для перевірки вже немає. «Відскок від плотності» працює лише коли відкрито «Плотності», «Формації» або «Термінал» (інакше стіни не оновлюються й ігноруються). На 90 днях історії (вересень–грудень 2026) жодна формація після комісій не дала стійкого плюса, тож це підказка, куди дивитися, а не сигнал до входу. «Експериментальна» — нова формація з такою самою перевіркою. Правила й пороги — мої власні, не Digash; вони не доведені як прибуткові. Це аналітика й навчальна статистика, а не рекомендація.</p>
+        <p class="lv-note">Детектор шукає 16 формацій на закритих свічках 40 монет зі «Скринера» у трьох стилях: скальпінг (1m), середньострок (5m) і довгострок (15m, лише з ~8 годин історії), поки ця сторінка відкрита; історія й статистика зберігаються лише в цьому браузері (до 500 сигналів). «Сервер 24/7» — той самий детектор на 40 монетах Bybit, який працює цілодобово, коли сторінку закрито. Результат — за наступними свічками, до 60 свічок відповідного таймфрейму: якщо стоп і тейк у межах однієї свічки, рахується стоп; комісії й проковзування не враховані; «невідомо» — коли свічок для перевірки вже немає. «Відскок від плотності» працює лише коли відкрито «Плотності», «Формації» або «Термінал» (інакше стіни не оновлюються й ігноруються). На 90 днях історії (вересень–грудень 2026) жодна формація після комісій не дала стійкого плюса, тож це підказка, куди дивитися, а не сигнал до входу. «Експериментальна» — нова формація з такою самою перевіркою. Правила й пороги — мої власні, не Digash; вони не доведені як прибуткові. Це аналітика й навчальна статистика, а не рекомендація.</p>
     </section>
 
 
@@ -739,6 +742,8 @@
     <script src="js/shell/metrics.js" defer></script>
     <script src="js/shell/row-extras.js" defer></script>
     <script src="js/shell/blacklist.js" defer></script>
+    <script src="js/shell/market-core.js" defer></script>
+    <script src="js/shell/market-server.js" defer></script>
     <script src="js/coins/coins-core.js" defer></script>
     <script src="js/charts/levels-core.js" defer></script>
     <script src="js/density/densmap-core.js" defer></script>
