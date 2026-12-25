@@ -866,8 +866,9 @@ async function run(name, fn, browser) {
     const acceptDialogs = (page, store) => page.on('dialog', d => { store.push(d.message()); d.accept(); });
 
     // --- вкладка «Бот»: серверний бот Scope; запити до Supabase підроблено, біржі не викликаються ---
-    async function botRoutes(page, { row = null, trades = [], events = [], setups = [] } = {}) {
+    async function botRoutes(page, { row = null, trades = [], events = [], setups = [], facts = false } = {}) {
         const saved = [];
+        if (!facts) await page.route(`**/${SB_HOST}/rest/v1/market_facts**`, r => r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: '[]' }));
         await page.route(`**/${SB_HOST}/rest/v1/bot_setups**`, r => r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(setups) }));
         await page.route(`**/${SB_HOST}/rest/v1/bot_events**`, r => r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(events) }));
         await page.route(`**/${SB_HOST}/rest/v1/rpc/bot_resume`, r => {
@@ -1416,6 +1417,31 @@ async function run(name, fn, browser) {
         assert.match(await page.textContent('#bwBody'), /Найчастіше: не було вільного місця.*Угод одночасно/s);
         assert.equal(await page.locator('#bwBody .bw-bars li').count(), 2); assert.equal(await page.locator('#bwBody .bw-row b b, #bwBody small b').count(), 0);
         await shot('miss');
+        for (const w of [320, 360, 768, 1440]) { await page.setViewportSize({ width: w, height: 800 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, String(w)); }
+    }, browser);
+
+    await run('bot tab: crowd and big traders per coin, CFTC funds table, setup rows show the crowd, 320 px', async page => {
+        await tradeSetup(page);
+        const at = m => new Date(Date.now() - m * 60e3).toISOString(), now = Date.now(), pts = f => Array.from({ length: 49 }, (_, i) => ({ timestamp: now - i * 300e3, ...f(i) }));
+        const J = body => ({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(body) });
+        await page.route('**/v5/market/account-ratio**', r => r.fulfill(J({ retCode: 0, result: { list: pts(i => ({ buyRatio: i === 48 ? '0.62' : '0.655' })) } })));
+        await page.route('**/futures/data/topLongShortPositionRatio**', r => (r.request().url().includes('AGLD') ? r.abort() : r.fulfill(J(pts(() => ({ longAccount: '0.41' }))))));
+        await page.route(`**/${SB_HOST}/rest/v1/market_facts**`, r => r.fulfill(J([{ data: { next: 0, list: ['BTC', 'ETH'].map(coin => ({ coin, date: '2026-12-21', g: [{ k: 'am', l: 3952, s: 2066, d: -1051 }, { k: 'lf', l: 4237, s: 9510, d: null }, { k: 'dl', l: 5182, s: 1392, d: 845 }, { k: 'sm', l: 1013, s: 1111, d: 137 }] })) } }])));
+        await botRoutes(page, {
+            row: { enabled: true, settings: { exchange: 'bybit', symbols: ['BTCUSDT'], deposit: 1000 }, last_run_at: at(0), last_note: null,
+                watch: { at: at(0), why: null, items: [{ id: 'lvlBounce', sym: 'ETHUSDT', k: 'nolevel' }, { id: 'impCont', sym: 'AGLDUSDT', k: 'short' }, { id: 'impFade', sym: 'ETHUSDT', k: 'nolevel' }] } },
+            setups: [{ id: 1, strategy: 'lvlBounce', symbol: 'ETHUSDT', side: 'short', price: 3410, level: 3420, outcome: 'entered', reason: null, note: null, created_at: at(5), crowd: 65.5, top: 41 }], facts: true,
+        });
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForSelector('#cwCoins .bw-row');
+        const rows = await page.locator('#cwCoins .bw-row').allTextContents();
+        assert.equal(rows.length, 2); assert.match(rows[0], /ETH.*у різні боки.*Натовп.*65,5 %.*\+3,5 за 4 год.*Великі.*41 %/s); assert.match(rows[1], /AGLD.*Натовп.*65,5 %.*Великі.*немає даних/s); assert.doesNotMatch(rows[1], /різні боки/);
+        assert.equal(await page.locator('.cw-funds').count(), 2); assert.match((await page.textContent('.cw-funds')).replace(/\s/g, ' '), /BTC, звіт за 21\.12\.2026.*Керуючі активами3 952.*−1 051.*Хедж-фонди/);
+        await page.click('#bwT_all'); assert.match(await page.textContent('#bwBody'), /натовп 65,5 % у Long · великі 41 %/);
+        if (process.env.SHOTS) for (const [w, th] of [[360, 'light'], [1024, 'dark']]) {
+            await page.setViewportSize({ width: w, height: 900 }); await page.evaluate(t => { document.documentElement.dataset.theme = t; }, th); await page.waitForTimeout(400);
+            await page.locator('#cwRoot').screenshot({ path: `${process.env.SHOTS}/cw-${w}.png` });
+        }
         for (const w of [320, 360, 768, 1440]) { await page.setViewportSize({ width: w, height: 800 }); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, String(w)); }
     }, browser);
 

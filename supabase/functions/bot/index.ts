@@ -2,17 +2,19 @@
 // Викликається розкладом pg_cron раз на хвилину (міграція *_bot_schedule.sql) із секретом у заголовку x-bot-secret;
 // секрет лежить у Vault і перевіряється RPC bot_cron_ok. verify_jwt = false (розклад не має JWT користувача).
 // Уся логіка — у runner.mjs / core.mjs / market.mjs (тестуються без Deno); тут лише зʼєднання.
-// Розгортати ВСІ файли теки разом (20): index.ts, runner.mjs, core.mjs, guards.mjs (запобіжники), market.mjs, exchanges.ts, sign.js, assist-core.js, metrics.js,
-// bos-runner.mjs, bos-live.mjs, dca-live.mjs (усереднення), den-live.mjs (плотності), settle.mjs (результати з біржі), watch.mjs (що сторожить, сигнали й пропуски), bos-core.js, bos-config.js (стратегія «Злам структури»),
-// scan-core.js («Де шукати»: фільтри, ринок, розклад), strat-core.js (каталог стратегій; копії з js/trade/, strat-core.js імпортується після bos-core.js), density.js (копія з js/density/).
+// Розгортати ВСІ файли теки разом (22): index.ts, runner.mjs, core.mjs, guards.mjs (запобіжники), market.mjs, exchanges.ts, sign.js, assist-core.js, metrics.js,
+// bos-runner.mjs, bos-live.mjs, dca-live.mjs (усереднення), den-live.mjs (плотності), settle.mjs (результати з біржі), watch.mjs (що сторожить, сигнали й пропуски), crowd.mjs (натовп і великі, звіт CFTC), bos-core.js, bos-config.js (стратегія «Злам структури»),
+// crowd-core.js (копія з js/trade/), scan-core.js («Де шукати»: фільтри, ринок, розклад), strat-core.js (каталог стратегій; копії з js/trade/, strat-core.js імпортується після bos-core.js), density.js (копія з js/density/).
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { binance, bybit, BYBIT, closePosition, marketNotional } from "./exchanges.ts";
 import { runAll } from "./runner.mjs";
 import { closedRange } from "./settle.mjs";
+import { refreshFunds } from "./crowd.mjs";
 import "./assist-core.js";
 import "./metrics.js";
 import "./bos-core.js";
 import "./bos-config.js";
+import "./crowd-core.js";
 import "./scan-core.js";
 import "./strat-core.js";
 import "./density.js";
@@ -24,6 +26,7 @@ const BC = (globalThis as any).BosConfig;
 const SC = (globalThis as any).StratCore;
 const D = (globalThis as any).Density;
 const X = (globalThis as any).ScanCore;
+const C = (globalThis as any).CrowdCore;
 const noSession = { persistSession: false, autoRefreshToken: false };
 const env = (name: string): string => { const v = Deno.env.get(name); if (!v) throw new Error(`missing env ${name}`); return v; };
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -42,7 +45,7 @@ Deno.serve(async (req: Request) => {
     return await r.json();
   };
   const result = await runAll({
-    A, Metrics, B, BC, SC, D, X, fetchJson, now: () => Date.now(),
+    A, Metrics, B, BC, SC, D, X, C, fetchJson, now: () => Date.now(),
     rand: (n: number) => crypto.getRandomValues(new Uint8Array(n)),
     listUsers: async () => must(await db.rpc("bot_due_users")) ?? [],
     openTrades: async (uid: string) => must(await db.from("bot_trades").select("*").eq("user_id", uid).in("status", ["opening", "open"]).order("id")) ?? [],
@@ -110,6 +113,12 @@ Deno.serve(async (req: Request) => {
     },
     saveWatch: async (uid: string, watch: unknown) => { must(await db.from("bot_settings").update({ watch }).eq("user_id", uid)); },
     saveWalls: async (uid: string, walls: unknown) => { must(await db.from("bot_settings").update({ walls }).eq("user_id", uid)); },
+  });
+  // Звіт CFTC для сторінки (міграція 20261225010000_crowd.sql) — після торгівлі; власні збої ловить сам
+  await refreshFunds({
+    C, fetchJson, nowMs: Date.now(),
+    loadFacts: async (key: string) => (must(await db.from("market_facts").select("data").eq("key", key).limit(1)) as { data: unknown }[])[0]?.data ?? null,
+    saveFacts: async (key: string, data: unknown) => { must(await db.from("market_facts").upsert({ key, data, updated_at: new Date().toISOString() })); },
   });
   return json(200, { ok: true, users: result.length });
 });

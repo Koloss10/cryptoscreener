@@ -2,7 +2,8 @@
 // settings.strat[id].scan (лише те, що відрізняється від звичайного): { on: true, mode?: 'market', flt?: [{ m, from, to }], bl?, tf?: false,
 // days?: 'wd' | 'we', ses?: ['sAs', 'sEu', 'sUs'], h?: [з, до] }. Немає scan — стратегія працює, як раніше.
 // Правило: показник не пораховано (немає даних) → фільтр не пройдено, входу немає.
-// Показники src: 'tick' — з тікерів біржі (до завантаження свічок), 'candle' — за хвилинними свічками (перевіряються на сигналі).
+// Показники src: 'tick' — з тікерів біржі (до завантаження свічок), 'candle' — за хвилинними свічками (перевіряються на сигналі),
+// 'crowd' — натовп і великі гравці (crowd-core.js, теж на сигналі).
 // Без DOM і мережі; побайтна копія — у supabase/functions/bot/. Тести: tests/scan-core.test.js.
 (function (root) {
     'use strict';
@@ -26,6 +27,9 @@
         chg1h: { label: 'Зміна ціни за 1 год', unit: '%', mul: 1, min: -100, max: 10000, src: 'candle' },
         dir4h: { label: 'Тренд 4 год у бік угоди', unit: '%', mul: 1, min: -100, max: 10000, src: 'candle' },
         alts24: { label: 'Рух альтів за 24 год', unit: '%', mul: 1, min: -100, max: 10000, src: 'tick' },
+        crowd: { label: 'Натовп у бік угоди', unit: '% акаунтів', mul: 1, min: 0, max: 100, src: 'crowd' },
+        crowd4h: { label: 'Приплив натовпу в бік угоди за 4 год', unit: 'п. п.', mul: 1, min: -100, max: 100, src: 'crowd' },
+        top: { label: 'Великі в бік угоди', unit: '% позицій', mul: 1, min: 0, max: 100, src: 'crowd' },
     });
     const DAYS = Object.freeze({ all: 'щодня', wd: 'будні', we: 'вихідні' });
     const SESSIONS = Object.freeze({ sAs: 'Азія 00–09', sEu: 'Європа 07–16', sUs: 'США 13–22' });
@@ -133,6 +137,8 @@
         return null;
     }
 
+    const needs = (scan, src) => ((scan && scan.flt) || []).some(f => METRICS[f.m].src === src);
+
     // Монети запуску. listSyms — свій список стратегії (або пари бота); на всьому ринку — до MARKET_MAX з найбільшим розмахом за добу
     function pickCoins(scan, listSyms, tickers) {
         if (!scan) return listSyms;
@@ -155,7 +161,7 @@
             scan.tf === false ? 'разом з акціями й сировиною' : '', scan.days ? DAYS[scan.days] : '', hrs.length ? hrs.join(', ') + ' UTC' : ''].filter(Boolean).join('; ');
     }
 
-    const api = { METRICS, DAYS, SESSIONS, MARKET_MAX, MAX_FILTERS, MAX_BL, normScan, schedOpen, altsMove, tickMetrics, candleMetrics, failed, pickCoins, summary };
+    const api = { METRICS, DAYS, SESSIONS, MARKET_MAX, MAX_FILTERS, MAX_BL, normScan, schedOpen, altsMove, tickMetrics, candleMetrics, failed, needs, pickCoins, summary };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.ScanCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

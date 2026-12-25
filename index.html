@@ -24,6 +24,7 @@
     <link rel="stylesheet" href="css/bot-results.css">
     <link rel="stylesheet" href="css/bot-own.css">
     <link rel="stylesheet" href="css/bot-watch.css">
+    <link rel="stylesheet" href="css/crowd.css">
 </head>
 <body class="min-h-screen p-2 sm:p-3 pb-16">
     <!-- ВЕРХНЯ ШАПКА -->
@@ -514,7 +515,15 @@
             </div>
             <p id="bwErr" class="lv-note lv-warn" role="alert" hidden></p>
             <div id="bwBody" role="tabpanel" aria-labelledby="bwT_now"></div>
-            <p class="lv-note">Оновлюється раз на хвилину. Сигнали зберігаються 7 днів.</p>
+            <p class="lv-note">Оновлюється раз на хвилину. Показано сигнали за 7 днів.</p>
+        </section>
+        <section id="cwRoot" class="bw" aria-labelledby="cwTitle" hidden>
+            <h3 id="cwTitle" class="bo-h">Натовп і великі</h3>
+            <p class="lv-note">Скільки з них зараз у Long. Риска посередині — 50 %. Натовп — усі акаунти Bybit, великі — позиції 20 % найбільших рахунків Binance. Це довідка, а не сигнал: бот зважає на неї, лише якщо ви додасте такий фільтр у «Де шукати».</p>
+            <ul id="cwCoins" class="bw-list"></ul>
+            <h4 class="cw-h">Фонди (CFTC)</h4>
+            <p class="lv-note">Хто тримає ф'ючерси BTC та ETH на біржі CME, у контрактах. Звіт виходить приблизно раз на тиждень і показує минулі дні. «Зміна» — Long мінус Short проти минулого звіту. Short хедж-фондів часто лише страхує куплені монети.</p>
+            <div id="cwFunds"></div>
         </section>
         <section class="st" aria-labelledby="stTitle">
             <h3 id="stTitle" class="bo-h">Стратегії</h3>
@@ -730,6 +739,8 @@
     <script src="js/trade/bot-results-core.js" defer></script>
     <script src="js/trade/bot-results.js" defer></script>
     <script src="js/trade/bot-watch-core.js" defer></script>
+    <script src="js/trade/crowd-core.js" defer></script>
+    <script src="js/trade/crowd.js" defer></script>
     <script src="js/trade/bot-watch.js" defer></script>
     <script src="js/trade/bot.js" defer></script>
 </body>

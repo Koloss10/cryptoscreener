@@ -164,7 +164,7 @@ ${market ? `<span class="st-xl">Не торгуємо</span><span class="st-xr">
 <span class="st-xl">Сесії</span><span class="st-xr">${Object.entries(X.SESSIONS).map(([k, t]) => `<label class="st-ses"><input type="checkbox" data-ses="${k}"${f.ses.includes(k) ? ' checked' : ''}> ${esc(t)}</label>`).join('')}</span>
 <span class="st-xl">Свої години</span><span class="st-xr"><i>з</i><input type="number" inputmode="numeric" min="0" max="23" step="1" data-w="h1" value="${esc(f.h1)}" aria-label="Година початку, UTC"><i>до</i><input type="number" inputmode="numeric" min="1" max="24" step="1" data-w="h2" value="${esc(f.h2)}" aria-label="Година кінця, UTC"><i>UTC</i></span>
 </div>
-<p class="st-note">Час — UTC (у Києві взимку +2 год, улітку +3). Без сесій і годин — цілодобово. Фільтри й розклад стосуються лише нових угод: відкриті бот веде далі. Якщо даних для фільтра немає, бот не входить. Перевірка на історії цих налаштувань не враховує.</p>
+<p class="st-note">Час — UTC (у Києві взимку +2 год, улітку +3). Без сесій і годин — цілодобово. Фільтри й розклад стосуються лише нових угод: відкриті бот веде далі. Натовп і великі — частка тих, хто стоїть у той самий бік, що й угода: «до 70» не пустить туди, де вже всі. Якщо даних для фільтра немає, бот не входить. Перевірка на історії цих налаштувань не враховує.</p>
 <p class="st-note st-werr" role="alert" data-werr hidden></p>
 <button type="button" class="lv-btn" data-wsave>Зберегти пошук</button></details>`;
     }
