@@ -33,6 +33,8 @@
             short: () => ({ text: 'Ще немає доби свічок', near: null }),
             rise: () => ({ text: `Рух за добу ${nf(x.now)} %, потрібно від ${nf(x.need)} %`, near: pct(x.now, x.need) }),
             move: () => ({ text: `Рух за ${x.win} хв — ${nf(x.now)} NATR, потрібно від ${nf(x.need)}`, near: pct(x.now, x.need) }),
+            movePct: () => ({ text: `Рух за ${x.win} хв — ${nf(x.now)} %, потрібно від ${nf(x.need)} %`, near: pct(x.now, x.need) }),
+            range: () => ({ text: `Розмах доби ${nf(x.now)} %, потрібно від ${nf(x.need)} %`, near: pct(x.now, x.need) }),
             text: () => ({ text: x.t || '', near: null }),
         };
         const o = Object.hasOwn(T, x.k) ? T[x.k]() : { text: 'Шукає вхід', near: null };

@@ -18,7 +18,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 // Боковик під рівнем 102 і пробій на свічці 401 (як у tests/strat-core.test.js): «Пробій рівня», профіль «Агресивний»
 const saw = (n, p, a) => Array.from({ length: n }, (_, i) => { const x = p + (i % 2 ? a : -a) * 0.3; return [x, x + a, x - a, x, 1000]; });
-const ROWS = [...saw(200, 100, 0.2), [100, 102, 99.8, 100.2, 1000], ...saw(200, 100.5, 0.2), [100.6, 102.7, 100.5, 102.6, 5000], ...saw(300, 102.8, 0.2)];
+let ROWS = [...saw(200, 100, 0.2), [100, 102, 99.8, 100.2, 1000], ...saw(200, 100.5, 0.2), [100.6, 102.7, 100.5, 102.6, 5000], ...saw(300, 102.8, 0.2)];
 const SIG = 401;
 const M0 = 29500000;
 const nowAt = k => (M0 + k + 1) * 60e3 + 30e3;
@@ -73,21 +73,22 @@ test('вхід «Пробою рівня»: запис до ордера, сум
     assert.equal(o.symbol, 'ZZZUSDT'); assert.equal(o.side, 'BUY'); assert.equal(o.notional, 100); assert.equal(o.lev, 3);
     assert.equal(t.strategy, 'lvlBreak'); assert.equal(t.status, 'open');
     assert.equal(t.plan.strat, 'lvlBreak'); assert.equal(t.plan.prof, 'agro'); assert.equal(t.plan.sig, M0 + SIG);
-    assert.ok(t.plan.stop < 102 && t.plan.stop > 101, 'стоп під рівнем');
-    assert.equal(t.plan.opt.timerMin, 120);
+    assert.ok(Math.abs(t.plan.stop - (t.plan.entry - 1.5 * t.plan.u)) < 1e-9, 'стоп 1,5 NATR від входу');
+    assert.ok(Math.abs(t.plan.target - (t.plan.entry + 4 * t.plan.u)) < 1e-9, 'тейк 4 NATR від входу');
+    assert.equal(t.plan.opt.timerMin, 'Inf'); assert.equal(t.plan.opt.fakeNatr, 0.2); assert.equal(t.plan.opt.trailNatr, 1.5);
     assert.equal(w.calls.stops.length, 1); assert.equal(w.calls.stops[0].sl, Math.round(t.plan.stop * 100) / 100);
     assert.match(w.db.status, /«Пробій рівня» — вхід LONG на 100 USDT/);
     assert.ok(w.db.events.some(e => e.kind === 'trade' && e.symbol === 'ZZZUSDT'));
 });
 
 test('профіль «Свій»: бот входить і веде угоду за числами власника', async () => {
-    const w = world({ strat: { lvlBreak: { p: 'agro', live: true, own: { rr: 3, tmr: 45 } } } }), b = world();
+    const w = world({ strat: { lvlBreak: { p: 'agro', live: true, own: { tp: 6, tmr: 45 } } } }), b = world();
     await runAll(w.deps); await runAll(b.deps);
-    const t = w.db.trades[0].plan, t0 = b.db.trades[0].plan;
+    const t = w.db.trades[0].plan, t0 = b.db.trades[0].plan, pr = SC.profile('lvlBreak', 'agro');
     assert.equal(t.prof, 'own'); assert.equal(t.opt.timerMin, 45); assert.equal(t.stop, t0.stop);
-    assert.ok(Math.abs((t.target - t.entry) / (t.entry - t.stop) - 3) < 1e-6);
-    // фільтр обсягу, якого цей сплеск не проходить, — входу немає
-    const no = world({ strat: { lvlBreak: { p: 'agro', live: true, own: { volX: 20 } } } });
+    assert.ok(Math.abs((t.target - t.entry) / (t0.target - t0.entry) - 6 / pr.tp) < 1e-6, 'тейк 6 NATR від входу замість ' + pr.tp);
+    // пробій, якого цей сплеск не проходить, — входу немає
+    const no = world({ strat: { lvlBreak: { p: 'agro', live: true, own: { brk: 3 } } } });
     await runAll(no.deps);
     assert.equal(no.calls.orders.length, 0);
 });
@@ -109,8 +110,8 @@ test('одна спроба на свічку, пауза після угоди,
     w.deps.marketNotional = async (e, symbol, side, notional, lev, link) => { w.calls.orders.push({ link }); const er = new Error('rejected'); er.expose = true; throw er; };
     await runAll(w.deps); await runAll(w.deps);
     assert.equal(w.calls.orders.length, 1);
-    // угода цієї стратегії на монеті закрилась 5 хв тому — пауза профілю 15 хв
-    const recent = { strategy: 'lvlBreak', symbol: 'ZZZUSDT', status: 'closed', closed_at: new Date(nowAt(SIG) - 5 * 60e3).toISOString(), plan: { sig: 1 } };
+    // угода цієї стратегії на монеті закрилась хвилину тому — пауза профілю 1,5 хв
+    const recent = { strategy: 'lvlBreak', symbol: 'ZZZUSDT', status: 'closed', closed_at: new Date(nowAt(SIG) - 60e3).toISOString(), plan: { sig: 1 } };
     const w2 = world({ trades: [recent] });
     await runAll(w2.deps);
     assert.equal(w2.calls.orders.length, 0);
@@ -122,7 +123,9 @@ test('одна спроба на свічку, пауза після угоди,
     assert.match(w3.db.status, /відкрито 1 з 1/);
 });
 
-test('супровід: помічник не чіпає угоду стратегії; через 2 год модель закриває її за таймером профілю', async () => {
+test('супровід: помічник не чіпає угоду стратегії; модель закриває її, коли ціна пройшла стоп профілю', async () => {
+    const keep = ROWS;
+    ROWS = [...keep.slice(0, SIG + 100), ...saw(200, 101.5, 0.2)];   // через 100 хв ціна нижче стопу
     const w = world();
     await runAll(w.deps);
     const t = w.db.trades[0];
@@ -133,16 +136,17 @@ test('супровід: помічник не чіпає угоду страте
     assert.equal(w.calls.closes.length, 0);
     w.setAt(SIG + 125);
     await runAll(w.deps);
-    assert.equal(t.status, 'closed', w.db.status); assert.equal(t.reason, 'timer');
+    ROWS = keep;
+    assert.equal(t.status, 'closed', w.db.status); assert.equal(t.reason, 'stop');
     assert.equal(w.calls.closes.length, 1); assert.equal(w.calls.closes[0].link, t.link + 'x');
     assert.equal(t.pnl, 0.3);
     assert.equal(w.calls.orders.length, 1);             // після виходу — пауза, нового входу на тих самих свічках немає
 });
 
 test('ціна відкотилась після сигналу: наступний запуск не «виконує» тейки за закриттям свічки сигналу', async () => {
-    // сигнал закрився на 102,6, а входимо за 102,05: тейк від нижчої ціни входу нижчий за це закриття.
-    // Свічка входу — наступна після сигналу; поки вона не закрилась, модель угоди нічого не вирішує.
-    const w = world({ last: '102.05' });
+    // сигнал закрився на 102,6, а входимо за 102,3 (вище стопу від ціни сигналу) з тейком 0,5 NATR: тейк від нижчої ціни входу
+    // нижчий за це закриття. Свічка входу — наступна після сигналу; поки вона не закрилась, модель угоди нічого не вирішує.
+    const w = world({ last: '102.3', strat: { lvlBreak: { p: 'agro', live: true, own: { tp: 0.5 } } } });
     await runAll(w.deps);
     assert.equal(w.calls.orders.length, 1, w.db.status);
     const t = w.db.trades[0];
@@ -282,7 +286,7 @@ test('«Де шукати»: поза розкладом нових входів
     assert.match(off.db.status, /поза розкладом/);
     assert.equal(await ordersOf(scanned({ days: day % 6 ? 'we' : 'wd' })), 0);
     // угоду відкрито в дозволений час, далі розклад «закрився»: таймер профілю все одно її закриває
-    const w = scanned({ h: [h, h + 1] });
+    const w = world({ strat: { lvlBreak: { p: 'agro', live: true, own: { tmr: 120 }, scan: { on: true, h: [h, h + 1] } } } });
     await runAll(w.deps);
     w.setAt(SIG + 125);
     await runAll(w.deps);

@@ -44,7 +44,7 @@ test('профіль: невідомий → «Помірний», невідо�
     assert.equal(S.normProfile(5), 'mid');
 });
 
-test('пробій рівня: закриття над опором → Long за відкриттям наступної свічки, стоп під рівнем', () => {
+test('пробій рівня: закриття над опором → Long за відкриттям наступної свічки, стоп і тейк у NATR від входу', () => {
     // пік 102 (рівень), потім боковик під ним, потім закриття 102,6
     const rows = [...saw(200, 100, 0.2), [100, 102, 99.8, 100.2], ...saw(200, 100.5, 0.2), [100.6, 102.7, 100.5, 102.6, 5000], ...saw(60, 102.8, 0.2)];
     const tr = S.run('lvlBreak', cols(rows), 'agro');
@@ -53,16 +53,26 @@ test('пробій рівня: закриття над опором → Long з�
     assert.equal(t.dir, 1);
     assert.equal(t.t, 402);
     assert.ok(Math.abs(t.entry - rows[402][0]) < 1e-9, 'вхід за відкриттям');
-    assert.ok(t.stop < 102 && t.stop > 101, 'стоп під рівнем');
+    const u = t.natr / 100 * t.entry, pr = S.profile('lvlBreak', 'agro');
+    assert.ok(Math.abs(t.stop - (t.entry - pr.slE * u)) < 1e-9, 'стоп від входу');
+    assert.ok(Math.abs(t.target - (t.entry + pr.tp * u)) < 1e-9, 'тейк від входу');
+});
+
+test('пробій рівня: свічка проти пробою — входу немає', () => {
+    const rows = [...saw(200, 100, 0.2), [100, 102, 99.8, 100.2], ...saw(200, 100.5, 0.2), [102.9, 102.95, 100.5, 102.6, 5000], ...saw(60, 102.8, 0.2)];
+    assert.ok(!S.run('lvlBreak', cols(rows), 'agro').some(t => t.t === 402));
 });
 
 test('відскок від рівня: дотик до опору й закриття нижче → Short', () => {
-    const rows = [...saw(200, 100, 0.2), [100, 102, 99.8, 100.2], ...saw(200, 100.5, 0.2), [100.6, 101.95, 100.5, 100.9], ...saw(60, 100.5, 0.2)];
+    const rows = [...saw(200, 100, 0.2), [100, 102, 99.8, 100.2], ...saw(200, 100.5, 0.2), [101.5, 101.95, 100.5, 100.9], ...saw(60, 100.5, 0.2)];
     const tr = S.run('lvlBounce', cols(rows), 'agro');
     assert.ok(tr.length >= 1);
     assert.equal(tr[0].dir, -1);
     assert.equal(tr[0].t, 402);
-    assert.ok(tr[0].stop > 101.95, 'стоп над тінню');
+    assert.ok(tr[0].stop > 102, 'стоп над рівнем');
+    // прокол рівня глибше допуску — відскоку немає
+    const deep = rows.slice(); deep[401] = [101.5, 102.6, 100.5, 100.9];
+    assert.ok(!S.run('lvlBounce', cols(deep), 'agro').some(t => t.t === 402));
 });
 
 test('пробій похилої: знижувальні вершини, потім закриття над лінією → Long', () => {
@@ -77,20 +87,31 @@ test('пробій похилої: знижувальні вершини, пот
     assert.equal(tr[0].t, 151);
 });
 
-test('затухання імпульсу: різкий ріст на великому обсязі → Short проти руху', () => {
-    const rows = [...saw(200, 100, 0.2), ...line(3, 100.5, 103, 0.2, 9000), ...saw(60, 102.5, 0.2)];
-    const tr = S.run('impFade', cols(rows), 'agro');
+test('затухання імпульсу: монета за добу +60 %, за 2 год ще +10 %, сплеск обсягу → Short проти руху', () => {
+    const rows = [...saw(300, 100, 0.3), ...line(1200, 100, 160, 0.3), ...line(60, 160, 175, 0.3), [175, 176.5, 174.8, 176.3, 20000], ...saw(120, 176, 0.3)];
+    const tr = S.run('impFade', cols(rows), 'mid');
     assert.ok(tr.length >= 1);
     assert.equal(tr[0].dir, -1);
-    assert.equal(tr[0].t, 203);
+    assert.equal(tr[0].t, 1561);
+    const pr = S.profile('impFade', 'mid');
+    assert.ok(Math.abs(tr[0].stop / tr[0].entry - 1 - pr.slPct / 100) < 1e-9, 'стоп 15 % від входу');
+    // без сплеску обсягу — входу немає
+    const quiet = rows.slice(); quiet[1560] = [175, 176.5, 174.8, 176.3, 1000];
+    assert.equal(S.run('impFade', cols(quiet), 'mid').filter(t => t.t === 1561).length, 0);
 });
 
-test('продовження імпульсу: +25 % від мінімуму доби з прискоренням → Long', () => {
-    const rows = [...saw(1500, 100, 0.3), ...line(300, 100, 118, 0.3), ...line(10, 118.5, 126, 0.3, 6000), ...saw(100, 126, 0.3)];
-    const tr = S.run('impCont', cols(rows), 'agro');
+test('продовження імпульсу: +80 % від мінімуму доби і ще росте → Long, два тейки по чверті позиції', () => {
+    const rows = [...saw(1500, 100, 0.3), ...line(300, 100, 185, 0.3), ...line(60, 185, 195, 0.3), ...saw(100, 195, 0.3)];
+    const tr = S.run('impCont', cols(rows), 'mid');
     assert.ok(tr.length >= 1);
     assert.equal(tr[0].dir, 1);
-    assert.ok(tr[0].t >= 1800 && tr[0].t <= 1811);
+    assert.ok(tr[0].t >= 1770 && tr[0].t <= 1800, `вхід @${tr[0].t}`);
+    const pr = S.profile('impCont', 'mid'), p = S.plan(0, { dir: 1, stopPct: pr.slPct, tpPct: pr.tpPct }, 100, 1, pr);
+    assert.deepEqual(p.takes.map(x => +x.toFixed(6)), [105, 110]);
+    assert.deepEqual(S.mgOpt(pr).gridPct, 50);
+    // лише лонг: падіння на 80 % від максимуму доби не дає шорту
+    const down = [...saw(1500, 200, 0.3), ...line(300, 200, 40, 0.3), ...line(60, 40, 38, 0.3), ...saw(100, 38, 0.3)];
+    assert.equal(S.run('impCont', cols(down), 'mid').length, 0);
 });
 
 test('DCA: падіння добирає страхувальні ордери, повернення закриває угоду в плюс', () => {
@@ -104,16 +125,19 @@ test('DCA: падіння добирає страхувальні ордери, 
     assert.ok(t.entry < 100 && t.entry > 95, 'середня ціна між входом і дном');
 });
 
-test('DCA: стоп від першого входу закриває угоду в мінус', () => {
+test('DCA: без стопу (як у конструкторі) угода при падінні тримається до кінця історії', () => {
     const rows = line(200, 100, 70, 0.1);
+    assert.equal(S.profile('dca', 'calm').sl, 0);
     const t = S.run('dca', cols(rows), 'calm')[0];
-    assert.equal(t.reason, 'sl');
+    assert.equal(t.reason, 'end');
+    assert.equal(t.stop, null);
+    assert.equal(t.fills, 5, 'добрано всі страхувальні');
     assert.ok(t.ret < 0);
 });
 
 test('жодна стратегія не зазирає вперед: угоди на обрізаній історії збігаються з повною', () => {
     for (const x of S.LIST.filter(x => S.canRun(x.id))) {
-        const c = x.id === 'impCont' ? walk(6000, 7, 0.0003) : walk(6000);
+        const c = x.id.startsWith('imp') ? walk(6000, 7, 0.0005) : walk(6000);
         for (const p of ['calm', 'mid', 'agro']) {
             const full = S.run(x.id, c, p);
             const m = 4000, part = S.run(x.id, slice(c, m), p).filter(t => t.tx < m - 1);
@@ -126,7 +150,7 @@ test('жодна стратегія не зазирає вперед: угоди
 
 test('наживо: кожен сигнал повної історії той самий на історії, обрізаній до його свічки', () => {
     for (const x of S.LIST.filter(x => S.canRun(x.id) && x.id !== 'dca')) {
-        const c = x.id === 'impCont' ? walk(3000, 7, 0.0005) : walk(3000);
+        const c = x.id.startsWith('imp') ? walk(3000, 7, 0.0005) : walk(3000);
         for (const p of ['calm', 'mid', 'agro']) {
             const { out } = S.scan(x.id, c, p);
             const at = out.map((s, k) => (s ? k : -1)).filter(k => k >= 0);
@@ -170,7 +194,7 @@ test('тексти каталогу: усі стратегії описано, �
     }
     const all = JSON.stringify(T) + require('fs').readFileSync(require.resolve('../js/trade/strat-core.js'), 'utf8');
     assert.ok(!/diops/i.test(all));
-    assert.deepEqual(T.facts('dca', S.profile('dca', 'mid')).slice(0, 1), ['6 страхувальних, перший крок 1,5 %']);
+    assert.deepEqual(T.facts('dca', S.profile('dca', 'mid')).slice(0, 1), ['8 страхувальних, перший крок 1 %']);
 });
 
 test('торгівля каталогом: лише відомі стратегії зі свічками, live строго true, профіль за замовчуванням «Помірний»', () => {
@@ -203,7 +227,7 @@ test('вікно сервера (2000 свічок) дає ті самі сиг�
     const cut = (c, a, b) => { const o = {}; for (const k of Object.keys(c)) o[k] = c[k].slice(a, b); return o; };
     let n = 0;
     for (const id of S.LIVE_IDS) {
-        const c = id === 'impCont' ? walk(4000, 7, 0.0003) : walk(4000);
+        const c = id.startsWith('imp') ? walk(4000, 7, 0.0005) : walk(4000);
         for (const p of S.PROFS) {
             const { out } = S.scan(id, c, p);
             for (let k = 2100; k < 4000; k++) {
@@ -217,6 +241,25 @@ test('вікно сервера (2000 свічок) дає ті самі сиг�
         }
     }
     assert.ok(n > 50, `перевірено сигналів: ${n}`);
+});
+
+test('ведення угоди: частковий тейк 50 %, беззбиток, трейлінг 1,5 NATR від ходу 1 NATR, вихід на хибному пробої', () => {
+    const o = S.mgOpt(S.profile('lvlBreak', 'mid'));
+    assert.equal(o.grid, 1); assert.equal(o.gridPct, 50); assert.equal(o.beAfter, 1); assert.equal(o.beOff, 0);
+    assert.equal(o.trailNatr, 1.5); assert.equal(o.trailFrom, 1); assert.equal(o.fakeNatr, 0.2); assert.equal(o.fakeMin, Infinity);
+    const a = S.mgOpt(S.profile('lvlBounce', 'agro'));
+    assert.equal(a.gridPct, 100); assert.equal(a.beAfter, 0); assert.equal(a.fakeNatr, Infinity);
+    // «Затухання»: стоп далі за загальну стелю 5 % — стеля профілю
+    const pr = S.profile('impFade', 'mid'), p = S.plan(0, { dir: -1, stopPct: pr.slPct, tpPct: pr.tpPct }, 100, 1, pr);
+    assert.ok(Math.abs(p.stop - 115) < 1e-9 && Math.abs(p.target - 96) < 1e-9);
+    assert.equal(p.u, 1, 'одиниця ведення — 1 % ціни');
+});
+
+test('DCA: перший страхувальний ордер — як перший, далі кожен у 1,5 раза більший', () => {
+    const lad = S.dcaLadder(S.profile('dca', 'mid'));
+    assert.equal(lad.length, 8);
+    assert.deepEqual(lad.slice(0, 3).map(x => +x.v.toFixed(6)), [1, 1.5, 2.25]);
+    assert.deepEqual(lad.slice(0, 3).map(x => +x.dev.toFixed(6)), [1, 2.4, 4.36]);
 });
 
 test('свої виходи: нормалізація — лише on === true, одиниці %, NATR, тіки, у стопах; межі; невідоме — за замовчуванням', () => {

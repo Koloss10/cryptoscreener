@@ -1151,7 +1151,7 @@ async function run(name, fn, browser) {
         // профіль: вибір видно одразу й пам'ятається після перезавантаження
         await page.click('#stGrid [data-id="lvlBreak"] [data-prof="agro"]');
         assert.equal(await page.getAttribute('#stGrid [data-id="lvlBreak"] [data-prof="agro"]', 'aria-checked'), 'true');
-        assert.match(await page.textContent('#stGrid [data-id="lvlBreak"] .st-facts'), /пробій ≥ 0,2 NATR/);
+        assert.match(await page.textContent('#stGrid [data-id="lvlBreak"] .st-facts'), /тейк 4 NATR/);
         await page.reload(); await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot'))); await page.waitForTimeout(300);
         assert.equal(await page.getAttribute('#stGrid [data-id="lvlBreak"] [data-prof="agro"]', 'aria-checked'), 'true');
         // перевірка на історії: 5 сторінок свічок, три профілі
@@ -1331,11 +1331,11 @@ async function run(name, fn, browser) {
         await page.uncheck('#stGrid [data-id="impFade"] [data-live]');
         await page.waitForFunction(() => /більше не входить/.test(document.querySelector('#stGrid [data-id="impFade"]').textContent));
         assert.equal(saved[2].p_settings.strat.impFade.live, false);
-        // усереднення: окреме попередження (вхід без сигналу, стоп профілю), зберігається як інші
+        // усереднення: окреме попередження (вхід без сигналу, без стопу), зберігається як інші
         await page.click('#stGrid [data-id="dca"] [data-prof="calm"]');
         await page.check('#stGrid [data-id="dca"] [data-live]');
         await page.waitForFunction(() => /Бот торгує цією стратегією/.test(document.querySelector('#stGrid [data-id="dca"]').textContent));
-        assert.match(dialogs.at(-1), /Сигналу тут немає: бот одразу купить.*не більше 1000 \$ і не більше депозиту.*у найгіршому випадку .* до 81 \$.*Стоп на біржі на 12 % нижче/);
+        assert.match(dialogs.at(-1), /Сигналу тут немає: бот одразу купить.*не більше 1000 \$ і не більше депозиту.*Стопа немає.*збиток може сягнути всієї суми угоди\..*найгірший збиток для всіх разом — до 1000 \$/);
         assert.deepEqual(saved.at(-1).p_settings.strat.dca, { p: 'calm', live: true });
         await page.click('#boSave');
         await page.waitForFunction(n => document.getElementById('boMsg').textContent.includes('Збережено'), 3);
@@ -1412,9 +1412,9 @@ async function run(name, fn, browser) {
         assert.equal(await page.isVisible('#stGrid [data-id="lvlBreak"] [data-x="tpV"]'), false, 'згорнуто');
         // стратегія не торгує: виходи лише в браузері, перевірка на історії вже бере їх
         await page.click('#stGrid [data-id="lvlBreak"] .st-exits summary');
-        assert.equal(await page.inputValue('#stGrid [data-id="lvlBreak"] [data-x="tpV"]'), '2', 'заповнено з профілю');
+        assert.equal(await page.inputValue('#stGrid [data-id="lvlBreak"] [data-x="tpV"]'), '3', 'заповнено з профілю');
         await page.check('#stGrid [data-id="lvlBreak"] [data-x="on"]');
-        assert.equal(await page.isVisible('#stGrid [data-id="lvlBreak"] [data-x="slV"]'), false, 'стоп за структурою — без відстані');
+        assert.equal(await page.inputValue('#stGrid [data-id="lvlBreak"] [data-x="slV"]'), '1', 'стоп 1 NATR від входу — з профілю');
         await page.selectOption('#stGrid [data-id="lvlBreak"] [data-x="slU"]', 'tick');
         assert.equal(await page.isVisible('#stGrid [data-id="lvlBreak"] [data-x="slV"]'), true);
         await page.fill('#stGrid [data-id="lvlBreak"] [data-x="slV"]', '30');
@@ -1512,7 +1512,7 @@ async function run(name, fn, browser) {
             return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ retCode: 0, retMsg: 'OK', result: { list } }) });
         });
         const saved = await botRoutes(page, {
-            row: { enabled: true, settings: { exchange: 'bybit', symbols: ['ETHUSDT'], deposit: 1000, strat: { impFade: { p: 'calm', live: true, own: { ret: 0.4 } } } }, last_run_at: null, last_note: null },
+            row: { enabled: true, settings: { exchange: 'bybit', symbols: ['ETHUSDT'], deposit: 1000, strat: { impFade: { p: 'calm', live: true, own: { mv: 8 } } } }, last_run_at: null, last_note: null },
         });
         const dialogs = [];
         page.on('dialog', d => { dialogs.push(d.message()); d.accept(); });
@@ -1530,18 +1530,18 @@ async function run(name, fn, browser) {
         // збережене на сервері: «Затухання» торгує зі своїм числом
         assert.equal(await page.getAttribute('#stGrid [data-id="impFade"] [data-prof="own"]', 'aria-checked'), 'true');
         await page.click('#stGrid [data-id="impFade"] [data-own]');
-        assert.equal(await page.inputValue('#oc_ret'), '0.4');
+        assert.equal(await page.inputValue('#oc_mv'), '8');
         // «Свій» без чисел відкриває конструктор цієї стратегії
         await page.click(card + ' [data-prof="own"]');
         assert.equal(await page.inputValue('#ocPick'), 'lvlBreak'); assert.equal(await page.isVisible('#bcForm'), false);
-        await page.fill('#oc_rr', '99'); await page.click('#ocSave');
+        await page.fill('#oc_tp', '99'); await page.click('#ocSave');
         assert.match(await page.textContent('#ocState'), /впишіть число від 0,3 до 10/);
-        await page.fill('#oc_rr', '3'); await page.fill('#oc_touch', '4');
+        await page.fill('#oc_tp', '5'); await page.fill('#oc_touch', '4');
         assert.equal(await page.locator('#ocForm .oc-row.on').count(), 2);
         await page.click('#ocForm [data-undo="touch"]');
         assert.equal(await page.locator('#ocForm .oc-row.on').count(), 1);
         await page.click('#ocForm [data-base="calm"]');
-        assert.equal(await page.inputValue('#oc_rr'), '3');
+        assert.equal(await page.inputValue('#oc_tp'), '5');
         // історія: готові профілі й «Свій»
         await page.click('#ocTest');
         await page.waitForSelector('#ocRes .st-res', { timeout: 8000 });
@@ -1556,10 +1556,10 @@ async function run(name, fn, browser) {
             await page.locator('section.bc').screenshot({ path: `${process.env.SHOTS}/own-${w}-${th}.png` }); await page.locator(card).screenshot({ path: `${process.env.SHOTS}/own-card-${w}-${th}.png` });
         }
         assert.equal(await page.getAttribute(card + ' [data-prof="own"]', 'aria-checked'), 'true');
-        assert.match(await page.textContent(card + ' .st-facts'), /3/);
+        assert.match(await page.textContent(card + ' .st-facts'), /тейк 5 NATR/);
         // file:// інколи віддає новій сторінці порожнє localStorage (через http такого немає) — підставляємо щойно збережене
         const kept = await page.evaluate(() => ({ stOwn: localStorage.stOwn, stProf: localStorage.stProf }));
-        assert.deepEqual(JSON.parse(kept.stOwn).lvlBreak, { on: true, p: 'calm', v: { rr: 3 } });
+        assert.deepEqual(JSON.parse(kept.stOwn).lvlBreak, { on: true, p: 'calm', v: { tp: 5 } });
         await page.addInitScript(k => { for (const [q, v] of Object.entries(k)) if (!localStorage.getItem(q)) localStorage.setItem(q, v); }, kept);
         await page.reload(); await open();
         assert.equal(await page.getAttribute(card + ' [data-prof="own"]', 'aria-checked'), 'true');
@@ -1567,21 +1567,21 @@ async function run(name, fn, browser) {
         await page.check(card + ' [data-live]');
         await page.waitForFunction(() => /Бот торгує цією стратегією/.test(document.querySelector('#stGrid [data-id="lvlBreak"]').textContent));
         assert.match(dialogs.at(-1), /«Пробій рівня» \(профіль «Свій»\)/);
-        assert.deepEqual(saved.at(-1).p_settings.strat, { impFade: { p: 'calm', live: true, own: { ret: 0.4 } }, lvlBreak: { p: 'calm', live: true, own: { rr: 3 } } });
+        assert.deepEqual(saved.at(-1).p_settings.strat, { impFade: { p: 'calm', live: true, own: { mv: 8 } }, lvlBreak: { p: 'calm', live: true, own: { tp: 5 } } });
         // торгує — конструктор зберігає на сервер; готовий профіль на картці прибирає own
         await page.click(card + ' [data-own]'); await page.fill('#oc_tmr', '60'); await page.click('#ocSave');
         await page.waitForFunction(() => /бот бере його/.test(document.getElementById('ocMsg').textContent));
-        assert.deepEqual(saved.at(-1).p_settings.strat.lvlBreak, { p: 'calm', live: true, own: { rr: 3, tmr: 60 } });
+        assert.deepEqual(saved.at(-1).p_settings.strat.lvlBreak, { p: 'calm', live: true, own: { tp: 5, tmr: 60 } });
         await page.click(card + ' [data-prof="agro"]');
         await page.waitForFunction(() => /Профіль збережено/.test(document.querySelector('#stGrid [data-id="lvlBreak"]').textContent));
         assert.deepEqual(saved.at(-1).p_settings.strat.lvlBreak, { p: 'agro', live: true });
         // відмова сервера: на картці лишається те, з чим бот торгує, введене в конструкторі не губиться
-        await page.click('#stGrid [data-id="impFade"] [data-own]'); await page.fill('#oc_ret', '0.7');
+        await page.click('#stGrid [data-id="impFade"] [data-own]'); await page.fill('#oc_mv', '9');
         await page.evaluate(() => { window.botSaveStrat = async () => { throw new Error('немає звʼязку'); }; });
         await page.click('#ocSave');
         await page.waitForFunction(() => /Не збережено/.test(document.getElementById('ocMsg').textContent));
-        assert.equal(await page.inputValue('#oc_ret'), '0.7');
-        assert.match(await page.textContent('#stGrid [data-id="impFade"] .st-facts'), /40|0,4/);
+        assert.equal(await page.inputValue('#oc_mv'), '9');
+        assert.match(await page.textContent('#stGrid [data-id="impFade"] .st-facts'), /\b8 %/);
         await page.setViewportSize({ width: 360, height: 800 });
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
     }, browser);
