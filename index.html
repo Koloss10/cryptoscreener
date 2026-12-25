@@ -304,6 +304,7 @@
     <section id="view-updates" class="tab-view hidden panel p-3.5">
         <div class="lv-top"><h2>📣 Оновлення</h2></div>
         <ol class="up-list">
+            <li><time>25.12.2026</time><b>Звіт бектесту в «Боті».</b> Стратегія за 7, 30 або 90 днів: скільки днів, тижнів і місяців у плюсі, свіжий період окремо, таблиця монет.</li>
             <li><time>25.12.2026</time><b>Алерт на трендову лінію.</b> Намалюйте тренд у «Монетах» і натисніть «🔔 На лінію», або введіть дві точки в «Алертах».</li>
             <li><time>25.12.2026</time><b>Чорний список монет</b> для «Скринера» й «Плотностей»: один список на обидві вкладки.</li>
             <li><time>25.12.2026</time><b>Нові метрики.</b> Зміна за 1 хв, 15 хв, 30 хв і 4 год, угоди за 5 і 15 хв, відстань до найближчого рівня й плотності.</li>
@@ -562,6 +563,19 @@
             <div id="stGrid" class="st-grid"></div>
             <datalist id="stAll"></datalist>
         </section>
+        <section class="sr" aria-labelledby="srTitle">
+            <h3 id="srTitle" class="bo-h">Звіт на історії</h3>
+            <p class="lv-note">Рахує стратегію з її поточним профілем і виходами на хвилинних свічках Bybit за вибраний час: скільки днів, тижнів і місяців були в плюсі, чи тримається результат у свіжому періоді (останні 30 % часу) і які монети його дали. 90 днів на 10 монетах — це понад тисяча запитів, краще через Wi-Fi. Минулий результат не обіцяє майбутнього.</p>
+            <div class="sr-form">
+                <label>Стратегія<select id="srPick"></select></label>
+                <label>Період<select id="srDays"><option value="7">7 днів</option><option value="30" selected>30 днів</option><option value="90">90 днів</option></select></label>
+                <label>Монети, до 10<input id="srSyms" type="text" autocomplete="off" spellcheck="false" placeholder="BTC, ETH, SOL"></label>
+                <button type="button" id="srGo" class="lv-btn">Скласти звіт</button>
+                <button type="button" id="srStop" class="lv-btn" hidden>Зупинити</button>
+            </div>
+            <p id="srMsg" class="st-note" role="status"></p>
+            <div id="srOut"></div>
+        </section>
         <section class="bc" aria-labelledby="bcTitle">
             <h3 id="bcTitle" class="bo-h">Конструктор стратегій</h3>
             <label class="oc-pick">Яку стратегію налаштувати<select id="ocPick"></select></label>
@@ -769,6 +783,8 @@
     <script src="js/trade/strat-catalog.js" defer></script>
     <script src="js/trade/strat-stats.js" defer></script>
     <script src="js/trade/bot-strat.js" defer></script>
+    <script src="js/trade/strat-report.js" defer></script>
+    <script src="js/trade/bot-report.js" defer></script>
     <script src="js/trade/bot-own.js" defer></script>
     <script src="js/trade/bot-bos.js" defer></script>
     <script src="js/trade/bot-results-core.js" defer></script>
