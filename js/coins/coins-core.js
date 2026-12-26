@@ -43,7 +43,8 @@
         vol1h: { label: 'Обсяг 1г від, млн $', unit: 1e6 }, natr5: { label: 'NATR від, %', unit: 1 }, spike: { label: 'Сплеск від, ×', unit: 1 }
     };
     // Таймфрейми великого графіка й гарячі клавіші Alt+1…6; режим «4 графіки» — ці чотири
-    const TFS = ['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '12h', '1d', '1w', '1M'];
+    const SEC_TFS = ['1s', '5s', '15s'];                        // лише на великому графіку: з угод (seconds.js)
+    const TFS = [...SEC_TFS, '1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '12h', '1d', '1w', '1M'];
     const HOT_TFS = ['1m', '5m', '15m', '1h', '4h', '1d'];      // Alt+1…6
     const QUAD = ['1m', '5m', '15m', '4h'];
     const SYM_RE = /^[A-Z0-9]{2,20}USDT$/;
@@ -84,7 +85,7 @@
     }
 
     // Відкритий інтерес: період за таймфреймом графіка (у бірж немає 1-хвилинного)
-    const OI_PERIOD = { '1m': ['5m', '5min'], '3m': ['5m', '5min'], '5m': ['5m', '5min'], '15m': ['15m', '15min'], '30m': ['30m', '30min'], '1h': ['1h', '1h'], '2h': ['2h', '1h'],
+    const OI_PERIOD = { '1s': ['5m', '5min'], '5s': ['5m', '5min'], '15s': ['5m', '5min'], '1m': ['5m', '5min'], '3m': ['5m', '5min'], '5m': ['5m', '5min'], '15m': ['15m', '15min'], '30m': ['30m', '30min'], '1h': ['1h', '1h'], '2h': ['2h', '1h'],
         '4h': ['4h', '4h'], '6h': ['6h', '4h'], '12h': ['12h', '4h'], '1d': ['1d', '1d'], '1w': ['1d', '1d'], '1M': ['1d', '1d'] };
     function oiUrl(source, sym, tf, limit = 200) {
         if (!SYM_RE.test(sym) || !OI_PERIOD[tf]) return null;
@@ -143,7 +144,7 @@
         return null;
     }
 
-    const api = { COLS, ALL_COLS, DEFAULT_COLS, colsOf, toggleCol, HOT_TFS, HIGHLIGHT, TFS, QUAD, sortList, filterList, nextSym, hot, oiUrl, parseOi, oiChange, normalizeState, keyAction };
+    const api = { COLS, ALL_COLS, DEFAULT_COLS, colsOf, toggleCol, HOT_TFS, HIGHLIGHT, TFS, SEC_TFS, QUAD, sortList, filterList, nextSym, hot, oiUrl, parseOi, oiChange, normalizeState, keyAction };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.CoinsCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

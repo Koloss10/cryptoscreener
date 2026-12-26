@@ -54,8 +54,11 @@
 
     // ---------- графіки ----------
     const OPTS = JSON.stringify({ showVol: true, dayRange: true, ema: [], levels: true, trends: true, walls: true, minTouches: 3 });
+    // На секундах авторівні зливаються в один (їх допуск — частки відсотка), тож їх не малюємо
+    const SEC_OPTS = JSON.stringify({ ...JSON.parse(OPTS), dayRange: false, levels: false, trends: false });
+    const isSec = tf => K.SEC_TFS.includes(tf);
     function cardHtml(tf, big) {
-        return `<article class="ch-card co-card" data-sym="${esc(st.sym)}" data-tf="${tf}" data-vk="coins|${tf}${big ? '' : '|q'}" data-bars="${big ? 200 : 120}" data-opts='${OPTS}' data-draw="1"${big && tool ? ` data-tool="${tool}"` : ''}>
+        return `<article class="ch-card co-card" data-sym="${esc(st.sym)}" data-tf="${tf}" data-vk="coins|${tf}${big ? '' : '|q'}" data-bars="${big ? 200 : 120}" data-opts='${isSec(tf) ? SEC_OPTS : OPTS}'${isSec(tf) ? ' data-feed="seconds"' : ''} data-draw="1"${big && tool ? ` data-tool="${tool}"` : ''}>
   ${big ? '' : `<header class="ch-head"><span class="lv-mu">${tf}</span></header>`}
   <canvas class="ch-canvas${big ? ' co-big' : ''}${big && hasPanes() ? ' co-has-panes' : ''}" role="img" aria-label="Графік ${esc(st.sym.replace(/USDT$/, ''))} ${tf}: колесо або щипок — масштаб, перетягування — прокрутка, подвійний клік — до останніх свічок"></canvas>
 </article>`;
@@ -68,8 +71,37 @@
             box.classList.toggle('co-quad', st.quad);
             box.innerHTML = st.quad ? K.QUAD.map(tf => cardHtml(tf, false)).join('') : cardHtml(st.tf, true);
         }
+        syncSeconds();
         if (window.myTrades) window.myTrades.load(st.sym);
         if (window.ScopeCharts) box.querySelectorAll('.ch-card').forEach(c => window.ScopeCharts.draw(c));
+    }
+
+    // ---------- секундні свічки (seconds.js): потік угод лише поки відкрито цей графік ----------
+    const SEC_REDRAW = 500;
+    let secDirty = false, secTimer = null;
+    const seconds = window.SecondsFeed ? window.SecondsFeed.createSeconds({ onChange: () => { secDirty = true; } }) : null;
+    const secWanted = () => !!seconds && visible() && !document.hidden && !st.quad && isSec(st.tf);
+    function syncSeconds() {
+        const on = secWanted();
+        $('coSecNote').hidden = st.quad || !isSec(st.tf);
+        if (!on) { if (seconds) seconds.stop(); clearInterval(secTimer); secTimer = null; return; }
+        seconds.watch(st.sym, feedSource());
+        renderSecNote();
+        if (!secTimer) secTimer = setInterval(() => {
+            if (!secWanted()) { syncSeconds(); return; }
+            if (!secDirty) return;
+            secDirty = false;
+            renderSecNote();
+            const card = bigCard();
+            if (card && window.ScopeCharts) window.ScopeCharts.draw(card);
+        }, SEC_REDRAW);
+    }
+    function renderSecNote() {
+        const { status, minutes } = seconds.info();
+        const have = minutes >= 1 ? `Зараз є ${Math.floor(minutes)} хв історії, далі графік росте сам (до години). ` : '';
+        $('coSecNote').textContent = status === 'loading' ? 'Завантажую угоди…'
+            : status === 'error' ? 'Біржа не відповідає, пробую ще раз…'
+            : `${have}Секундні свічки складаються з угод, поки відкрито цей графік${status === 'nohistory' ? '; минулі угоди біржа не віддала' : ''}.`;
     }
 
     // ---------- шапка монети ----------
@@ -338,6 +370,8 @@
             select(K.nextSym(listed.map(symbol => ({ symbol })), st.sym, a.kind === 'next' ? 1 : -1));
         });
         if (window.ScopeCharts) window.ScopeCharts.bindGestures($('coCharts'));
+        if (window.ScopeCharts && seconds) window.ScopeCharts.provide('seconds', () => seconds.candles(st.tf));
+        document.addEventListener('visibilitychange', () => { if (visible()) syncSeconds(); });
         $('coDraw').addEventListener('click', e => {
             const b = e.target.closest('button'); if (!b) return;
             if (b.dataset.tool) { setTool(tool === b.dataset.tool ? '' : b.dataset.tool); return; }

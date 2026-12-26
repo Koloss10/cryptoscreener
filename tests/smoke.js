@@ -1051,6 +1051,30 @@ async function run(name, fn, browser) {
         return saved;
     }
 
+    await run('coins: second candles come from trades of the open coin only and stop when the chart is closed', async page => {
+        await liveSetup(page);
+        const T0 = Math.floor(Date.now() / 1000) * 1000 - 400e3, asked = [];
+        const tr = (a, t, p) => ({ a, T: t, p: String(p), q: '2', m: a % 2 === 0 });
+        await page.route('**/fapi/v1/aggTrades**', r => { asked.push(r.request().url()); return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(Array.from({ length: 400 }, (_, i) => tr(i + 1, T0 + i * 1000, 100 + Math.sin(i / 9)))) }); });
+        await page.evaluate(() => window.openTab('coins', document.getElementById('nav-coins')));
+        await page.waitForSelector('#coBody tr[data-sym]');
+        assert.equal(await page.isVisible('#coSecNote'), false); assert.equal(asked.length, 0);
+        await page.click('#coTf [data-tf="1s"]');
+        await page.waitForFunction(() => /Зараз є 6 хв/.test(document.getElementById('coSecNote').textContent));
+        assert.equal(asked.length, 1); assert.match(asked[0], /symbol=BTCUSDT/);
+        const bars = () => page.$eval('#coCharts .ch-card', c => +c.dataset.view.split(',')[2]);
+        assert.equal(await bars(), 400);
+        const url = await page.evaluate(t => { const w = window.__sockets.find(x => /aggTrade/.test(x.url)); w.onmessage({ data: JSON.stringify({ data: { s: 'BTCUSDT', a: 401, T: t, p: '105', q: '1', m: false } }) }); return w.url; }, T0 + 402e3);
+        assert.match(url, /market\/stream\?streams=btcusdt@aggTrade$/);
+        await page.waitForFunction(() => document.querySelector('#coCharts .ch-card').dataset.view.endsWith(',403'));
+        if (process.env.SHOTS) { await page.setViewportSize({ width: 360, height: 800 }); await page.waitForTimeout(400); await page.screenshot({ path: `${process.env.SHOTS}/seconds.png` }); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); }
+        await page.click('#coTf [data-tf="5s"]');
+        await page.waitForFunction(() => { const n = +document.querySelector('#coCharts .ch-card').dataset.view.split(',')[2]; return n > 70 && n < 85; });
+        assert.equal(asked.length, 1, 'інший секундний таймфрейм — ті самі угоди');
+        await page.evaluate(() => { window.__closed = 0; window.__sockets.filter(x => /aggTrade/.test(x.url)).forEach(w => { w.close = () => { window.__closed++; }; }); window.openTab('charts', document.getElementById('nav-charts')); });
+        await page.waitForFunction(() => window.__closed === 1);
+    }, browser);
+
     await run('coins: «Мої угоди» draws the bot trades of this coin only after the button and asks for nothing before', async page => {
         const reqs = [];
         page.on('request', r => { if (r.url().includes('/rest/v1/bot_trades')) reqs.push(decodeURIComponent(r.url())); });

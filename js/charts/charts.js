@@ -257,7 +257,7 @@
     function timeLabel(ms, tf) {
         const d = new Date(ms);
         const day = `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}`;
-        return C.TFS[tf] >= 1440 ? `${day}.${String(d.getFullYear()).slice(2)}` : `${day} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+        return C.TFS[tf] >= 1440 ? `${day}.${String(d.getFullYear()).slice(2)}` : `${day} ${pad2(d.getHours())}:${pad2(d.getMinutes())}${/^\d+s$/.test(tf) ? ':' + pad2(d.getSeconds()) : ''}`;
     }
 
     const LABEL_W = 58;
