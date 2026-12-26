@@ -14,6 +14,7 @@
         limitPauseMs: 60000,     // пауза після HTTP 429
         banPauseMs: 300000,      // пауза після HTTP 418 (IP тимчасово заблоковано)
         errorAfter: 3,           // стільки невдач поспіль → статус «помилка»
+        absentMs: 600000,        // монети немає на біржі → не питаємо її стільки
         fetchTimeoutMs: 8000
     };
 
@@ -23,6 +24,8 @@
         let walls = new Map();        // key → стіна з firstSeen
         const coverage = new Map();   // symbol → { bidPct, askPct }
         const updatedAt = new Map();
+        const absentUntil = new Map(); // лише для loadBook: монети, яких на біржі немає
+        let lastSource = null;
         let cursor = 0, ticks = 0, failures = 0, pausedUntil = 0, timer = null, inFlight = false, lastStatus = '';
 
         const setStatus = (s, detail) => {
@@ -66,14 +69,32 @@
             if (failures >= o.errorAfter) setStatus('error', reason);
         }
 
+        // Книга з довільної біржі (o.loadBook — exchange-books.js): null — монети там немає, помилка мережі — виняток
+        async function pollCustom(symbol) {
+            const book = await o.loadBook(symbol);
+            if (!book) { absentUntil.set(symbol, o.now() + o.absentMs); failures = 0; setStatus('live'); return; }
+            store(symbol, book);
+        }
+        function store(symbol, book) {
+            failures = 0;
+            walls = Density.track(walls, symbol, Density.detect(book, o.opts), o.now());
+            coverage.set(symbol, Density.coverage(book));
+            updatedAt.set(symbol, o.now());
+            setStatus('live');
+            if (o.onUpdate) o.onUpdate();
+        }
+
         async function pollOnce() {
-            const list = (o.getSymbols && o.getSymbols()) || [];
+            const list = ((o.getSymbols && o.getSymbols()) || []).filter(s => !(absentUntil.get(s.symbol) > o.now()));
             if (!o.isActive() || !list.length) { setStatus('idle'); return; }
             if (o.now() < pausedUntil) return;
             prune(list);
             const symbol = nextSymbol(list);
             const src = source();
+            if (lastSource !== null && src !== lastSource) walls = new Map();      // інша біржа — старі плотності вже не її
+            lastSource = src;
             try {
+                if (o.loadBook) { await pollCustom(symbol); return; }
                 const res = await fetchBook(symbol, src);
                 if (res.status === 429 || res.status === 418) {
                     pausedUntil = o.now() + (res.status === 418 ? o.banPauseMs : o.limitPauseMs);
@@ -83,14 +104,9 @@
                 if (!res.ok) { fail('HTTP ' + res.status); return; }
                 const book = Density.parseBook(toBinance(src, await res.json()));
                 if (!book) { fail('некоректна книга ордерів'); return; }
-                failures = 0;
-                const found = Density.detect(book, o.opts);
-                walls = Density.track(walls, symbol, found, o.now());
-                coverage.set(symbol, Density.coverage(book));
-                updatedAt.set(symbol, o.now());
-                setStatus('live');
-                if (o.onUpdate) o.onUpdate();
+                store(symbol, book);
             } catch (e) {
+                if (e.status === 429 || e.status === 418) { pausedUntil = o.now() + (e.status === 418 ? o.banPauseMs : o.limitPauseMs); setStatus('limited', 'HTTP ' + e.status); return; }
                 fail(e.name === 'AbortError' ? 'таймаут запиту' : e.message);
             }
         }

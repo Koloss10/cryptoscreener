@@ -550,6 +550,32 @@ async function run(name, fn, browser) {
         assert.equal(await page.textContent('#dsStatus'), 'Наживо');
     }, browser);
 
+    // Книги інших бірж: Bybit, Bitget і Aster відповідають, OKX — помилка, на Gate й Hyperliquid монети немає
+    async function booksSetup(page) {
+        const lv = (p, sgn, wall) => Array.from({ length: 60 }, (_, i) => [String((p + sgn * (0.05 + i * 0.05)).toFixed(2)), i === 20 && wall ? '3000' : '10']);
+        const send = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
+        await page.route('**/v5/market/orderbook**', r => send(r, { retCode: 0, result: { b: lv(101, -1), a: lv(101, 1, true) } }));
+        await page.route('**/mix/market/merge-depth**', r => send(r, { code: '00000', data: { bids: lv(100, -1), asks: lv(100, 1) } }));
+        await page.route('**/fapi.asterdex.com/**', r => send(r, { bids: lv(100, -1), asks: lv(100, 1) }));
+        await page.route('**/api.hyperliquid.xyz/**', r => send(r, null));
+        await page.route('**/www.okx.com/**', r => send(r, {}, 503));
+        await page.route('**/futures/usdt/tickers', r => send(r, []));
+    }
+
+    await run('density tab: all exchanges at once, one column says whose wall it is, a failed exchange is named', async page => {
+        await densSetup(page);
+        await booksSetup(page);
+        assert.equal(await page.isVisible('#dsEx'), false);
+        await page.click('#dsSrc [data-src="all"]');
+        await page.waitForFunction(() => [...document.querySelectorAll('#dsBody tr')].some(t => /Bybit/.test(t.textContent)), null, { timeout: 9000 });
+        assert.match(await page.textContent('#dsHead'), /Біржа/);
+        assert.match(await page.textContent('#dsBody'), /Binance/);
+        await page.waitForFunction(() => /OKX \(HTTP 503\)/.test(document.getElementById('dsDetail').textContent), null, { timeout: 12000 });
+        await page.selectOption('#dsEx', 'bybit');
+        assert.doesNotMatch(await page.textContent('#dsBody'), /Binance/);
+        assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('cs_dens_v1')).ex), 'bybit');
+    }, browser);
+
     await run('density tab: size and distance filters narrow the list and are remembered', async page => {
         await densSetup(page);
         await page.fill('#dsMinUsd', '500');                 // $500K > $303K
@@ -2435,6 +2461,29 @@ async function run(name, fn, browser) {
         assert.match(await page.textContent('#cmSummary'), /Різниця фандингу/);
         assert.match(await cmpRow(page, 'binance'), /наживо/);
         assert.equal(await page.textContent('#cmCount'), '5 з 5 бірж зі свіжими даними');
+    }, browser);
+
+    await run('compare: profit for my amount from seven order books, fees are subtracted, nothing is asked before the button', async page => {
+        await cmpSetup(page);
+        await booksSetup(page);
+        let depth = 0;
+        await page.route('**/fapi.binance.com/fapi/v1/depth**', r => { depth++; return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ bids: [['99.9', '100']], asks: [['100.1', '100']] }) }); });
+        await page.waitForTimeout(200);
+        assert.equal(depth, 0);
+        await page.click('#arGo');
+        await page.waitForFunction(() => /після комісій/.test(document.getElementById('arBest').textContent));
+        assert.match(await page.textContent('#arBest'), /продати на Bybit/);
+        assert.match(await page.textContent('#arState'), /4 з 7 бірж/);
+        assert.match(await page.textContent('#arNote'), /Монети немає: Gate, Hyperliquid/);
+        assert.match(await page.textContent('#arNote'), /OKX \(HTTP 503\)/);
+        const before = await page.textContent('#arBest');
+        await page.click('#arPanel summary');
+        await page.fill('#arFees [data-fee="bybit"]', '1'); await page.dispatchEvent('#arFees [data-fee="bybit"]', 'change');
+        assert.notEqual(await page.textContent('#arBest'), before);
+        await page.fill('#arUsd', '900000'); await page.dispatchEvent('#arUsd', 'change');
+        assert.match(await page.textContent('#arBest'), /немає заявок/);
+        await page.setViewportSize({ width: 360, height: 780 });
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'на 360 px сторінка не їде вбік');
     }, browser);
 
     await run('compare: another coin by short name; a coin outside Binance top-40 or missing on an exchange is explained', async page => {

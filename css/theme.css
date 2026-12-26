@@ -268,6 +268,13 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 .co-table tbody tr.co-on { outline: 1px solid var(--ac); outline-offset: -1px; background: color-mix(in srgb, var(--ac) 10%, transparent); }
 @media (max-width: 900px) { .co-layout { grid-template-columns: 1fr; } .co-big { height: 320px; } .co-list { max-height: 420px; } }
 
+/* «Арбітраж» → «На вашу суму» (arb.js) */
+.ar-panel { border: 1px solid var(--ln); border-radius: 14px; padding: 12px; margin: 0 0 14px; background: var(--pan2); }
+.ar-panel h3 { font-size: 16px; font-weight: 600; margin: 0; }
+#arBest { font-size: 15px; color: var(--tx); }
+
+#dsSrc { grid-column: span 2; }
+#dsSrc .ch-chip { flex: 0 0 auto; white-space: nowrap; }
 /* Карта плотностей «кола» (dens.js, densmap-core.js) */
 .ds-map canvas { display: block; width: 100%; height: 520px; border: 1px solid var(--ln); border-radius: 14px; cursor: pointer; }
 @media (max-width: 700px) { .ds-map canvas { height: 380px; } }

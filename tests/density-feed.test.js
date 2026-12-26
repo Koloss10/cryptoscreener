@@ -157,3 +157,34 @@ test('priceLevels gives fresh wall prices without asking for coin metadata (rows
     clock += 200000;
     assert.deepEqual(feed.priceLevels('AAAUSDT'), [], 'старі плотності не враховуються');
 });
+
+test('loadBook (other exchanges): walls come from it, a missing coin is not asked again for 10 minutes, 429 pauses', async () => {
+    let clock = 1000; const asked = [], statuses = [];
+    let mode = 'ok';
+    const feed = createDensityFeed({
+        Density, now: () => clock, intervalMs: 1e9, isActive: () => true, getSymbols: () => [{ symbol: 'AAAUSDT' }, { symbol: 'NOPEUSDT' }],
+        loadBook: async s => { asked.push(s); if (mode === 'limit') { const e = new Error('HTTP 429'); e.status = 429; throw e; } return s === 'AAAUSDT' ? Density.parseBook(depthBody(100, 900)) : null; },
+        onStatus: s => statuses.push(s), opts: { minUsd: 10000, minRatio: 8, maxDistPct: 5, perSide: 3 }
+    });
+    for (let i = 0; i < 4; i++) await feed.pollOnce();
+    assert.equal(asked.filter(s => s === 'NOPEUSDT').length, 1);
+    assert.equal(feed.getAll().length, 1); assert.equal(feed.getAll()[0].eatMin, null);
+    clock += 700000; await feed.pollOnce(); await feed.pollOnce();
+    assert.equal(asked.filter(s => s === 'NOPEUSDT').length, 2);
+    mode = 'limit'; await feed.pollOnce(); const n = asked.length;
+    await feed.pollOnce();
+    assert.equal(asked.length, n); assert.equal(statuses.at(-1), 'limited');
+});
+
+test('switching Binance ↔ Bybit drops walls of the previous exchange', async () => {
+    let src = 'binance';
+    const feed = createDensityFeed({
+        Density, now: () => 1, intervalMs: 1e9, isActive: () => true, getSource: () => src, getSymbols: () => [{ symbol: 'AAAUSDT' }, { symbol: 'BBBUSDT' }],
+        fetchImpl: async u => ({ ok: true, status: 200, json: async () => { const b = depthBody(100, 900); return u.includes('bybit') ? { retCode: 0, result: { b: b.bids, a: b.asks } } : b; } }),
+        opts: { minUsd: 10000, minRatio: 8, maxDistPct: 5, perSide: 3 }
+    });
+    await feed.pollOnce(); await feed.pollOnce();
+    assert.equal(feed.getAll().length, 2);
+    src = 'bybit'; await feed.pollOnce();
+    assert.equal(feed.getAll().length, 1);
+});
