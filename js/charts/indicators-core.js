@@ -5,6 +5,8 @@
 (function (root) {
     'use strict';
 
+    const F = typeof module !== 'undefined' && module.exports ? require('./formula-core.js') : root.FormulaCore;   // свої формули
+
     // Що можна ввімкнути, з межами періодів; на графіку (overlay) чи окремою панеллю (pane)
     const DEFS = {
         sma:  { name: 'SMA', kind: 'overlay', params: { period: [20, 2, 400] } },
@@ -25,8 +27,12 @@
         adx:  { name: 'ADX', kind: 'pane', params: { period: [14, 3, 50] } },
         mfi:  { name: 'MFI', kind: 'pane', params: { period: [14, 3, 100] } },
         obv:  { name: 'OBV', kind: 'pane', params: {} },
-        delta: { name: 'Дельта', kind: 'pane', params: {} }
+        delta: { name: 'Дельта', kind: 'pane', params: {} },
+        // свої формули: де малювати (на графіку чи панеллю), вибирає користувач — kindOf
+        own1: { name: 'Формула 1', kind: 'own', params: {} },
+        own2: { name: 'Формула 2', kind: 'own', params: {} }
     };
+    const kindOf = (id, item) => (DEFS[id].kind !== 'own' ? DEFS[id].kind : item && item.where === 'overlay' ? 'overlay' : 'pane');
     const ORDER = Object.keys(DEFS);
     const MAX_PANES = 2;   // більше панелей на телефоні не вміщаються: графік ціни стає надто низьким
 
@@ -49,12 +55,13 @@
                 item[k] = k === 'mult' ? Math.round(v * 10) / 10 : Math.round(v);
             }
             if (id === 'macd' && item.fast >= item.slow) item.slow = Math.min(DEFS.macd.params.slow[2], item.fast + 1);
-            if (item.on && d.kind === 'pane') { if (panes >= MAX_PANES) item.on = false; else panes++; }
+            if (d.kind === 'own') { item.text = typeof src.text === 'string' ? src.text.slice(0, F.MAX_TEXT) : ''; item.where = src.where === 'overlay' ? 'overlay' : 'pane'; }
+            if (item.on && kindOf(id, item) === 'pane') { if (panes >= MAX_PANES) item.on = false; else panes++; }
             out[id] = item;
         }
         return out;
     }
-    const activePanes = s => ORDER.filter(id => DEFS[id].kind === 'pane' && s[id] && s[id].on);
+    const activePanes = s => ORDER.filter(id => s[id] && s[id].on && kindOf(id, s[id]) === 'pane');
 
     function sma(values, period) {
         const out = new Array(values.length).fill(null);
@@ -265,6 +272,8 @@
     // Дельта свічки, $: ринкові покупки мінус продажі. Поле buy (покупки, $) дає лише Binance; без нього — null
     const delta = candles => candles.map(c => (fin(c.buy) && fin(c.quote) ? 2 * c.buy - c.quote : null));
 
+    const LIB = { sma, ema, wma, rsi, atr, vwap };       // чим користуються формули
+
     // Усі ввімкнені індикатори для свічок; повертає { overlays: [{id, lines:[{key, values}]}], panes: [{id, ...}] }
     function compute(candles, settings) {
         const s = normalize(settings), c = Array.isArray(candles) ? candles : [];
@@ -315,6 +324,12 @@
             const d = delta(c);
             panes.push({ id: 'delta', label: d.some(v => v !== null) ? 'Дельта, $' : 'Дельта: немає даних (лише Binance)', guides: [0], hist: d, lines: [{ key: 'delta', hidden: true, values: d }] });
         }
+        for (const id of ['own1', 'own2']) {
+            if (!s[id].on) continue;
+            const { text, where } = s[id], short = text.length > 30 ? text.slice(0, 29) + '…' : text;
+            const error = F.check(text), values = error ? new Array(c.length).fill(null) : F.evaluate(F.parse(text), c, LIB);
+            (where === 'overlay' ? overlays : panes).push({ id, label: error ? `${DEFS[id].name}: ${error}` : short, lines: [{ key: id, values }] });
+        }
         return { overlays, panes };
     }
 
@@ -331,7 +346,7 @@
         return { min: lo, max: hi };
     }
 
-    const api = { DEFS, ORDER, MAX_PANES, normalize, activePanes, sma, ema, bollinger, vwap, rsi, macd, atr, wma, extremes, keltner, supertrend, psar, ichimoku, stochastic, cci, adx, mfi, obv, delta, compute, paneRange };
+    const api = { DEFS, ORDER, MAX_PANES, kindOf, normalize, activePanes, sma, ema, bollinger, vwap, rsi, macd, atr, wma, extremes, keltner, supertrend, psar, ichimoku, stochastic, cci, adx, mfi, obv, delta, compute, paneRange };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     root.IndicatorsCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -252,14 +252,25 @@
                 `<label class="co-ind-p">${PARAM_LBL[k] || k}<input type="number" inputmode="decimal" data-ind="${id}" data-k="${k}" min="${min}" max="${max}" step="${k === 'mult' ? 0.1 : 1}" value="${it[k]}"></label>`).join('');
             return `<div class="co-ind-row"><label class="co-ind-on"><input type="checkbox" data-ind="${id}" data-k="on"${it.on ? ' checked' : ''}${full ? ' disabled' : ''}> ${d.name}</label>${inputs}</div>`;
         };
+        const own = id => {
+            const it = s[id], err = it.text.trim() ? window.FormulaCore.check(it.text) : '';
+            const full = !it.on && it.where === 'pane' && panes >= I.MAX_PANES;
+            return `<div class="co-ind-row"><label class="co-ind-on"><input type="checkbox" data-ind="${id}" data-k="on"${it.on ? ' checked' : ''}${full ? ' disabled' : ''}> ${I.DEFS[id].name}</label>
+<input class="co-ind-f" type="text" data-ind="${id}" data-k="text" maxlength="${window.FormulaCore.MAX_TEXT}" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ema(close, 9) - ema(close, 21)" aria-label="${I.DEFS[id].name}" value="${esc(it.text)}">
+<select data-ind="${id}" data-k="where" aria-label="Де малювати"><option value="pane"${it.where === 'pane' ? ' selected' : ''}>панель</option><option value="overlay"${it.where === 'overlay' ? ' selected' : ''}>на графіку</option></select>${err ? `<span class="co-ind-err" role="alert">${esc(err)}</span>` : ''}</div>`;
+        };
         box.innerHTML = `<p class="co-ind-cap">На графіку</p>${I.ORDER.filter(id => I.DEFS[id].kind === 'overlay').map(row).join('')}
-<p class="co-ind-cap">Панелі під графіком <span class="lv-mu">(до ${I.MAX_PANES})</span></p>${I.ORDER.filter(id => I.DEFS[id].kind === 'pane').map(row).join('')}`;
+<p class="co-ind-cap">Панелі під графіком <span class="lv-mu">(до ${I.MAX_PANES})</span></p>${I.ORDER.filter(id => I.DEFS[id].kind === 'pane').map(row).join('')}
+<p class="co-ind-cap">Свої формули</p>${I.ORDER.filter(id => I.DEFS[id].kind === 'own').map(own).join('')}
+<details class="co-ind-help"><summary>Як писати формулу</summary><p>Ряди: ${window.FormulaCore.SERIES.join(', ')}. Дії: + − * / &gt; &lt; і дужки (порівняння дає 1 або 0).</p>
+<p>Функції з періодом: sma, ema, wma, rsi, highest, lowest, stdev, prev, change — наприклад rsi(close, 14); atr(14); vwap(); abs(x), sqrt(x), max(a, b), min(a, b).</p>
+<p>Приклади: (close - sma(close, 50)) / sma(close, 50) * 100 — відхилення від середньої, %; volume / sma(volume, 20) — сплеск обсягу; highest(high, 20) — на графіку.</p></details>`;
     }
     function onIndChange(e) {
         const el = e.target, S = window.ScopeCharts;
         if (!el.dataset || !el.dataset.ind || !S) return;
         const s = JSON.parse(JSON.stringify(S.indicators.get()));
-        s[el.dataset.ind][el.dataset.k] = el.dataset.k === 'on' ? el.checked : Number(el.value);
+        s[el.dataset.ind][el.dataset.k] = el.dataset.k === 'on' ? el.checked : ['text', 'where'].includes(el.dataset.k) ? el.value : Number(el.value);
         S.indicators.set(s);
         const card = bigCard();
         if (card) S.draw(card);

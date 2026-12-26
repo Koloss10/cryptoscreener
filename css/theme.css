@@ -246,6 +246,11 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 .co-ind-on input:disabled + * , .co-ind-on:has(input:disabled) { opacity: .5; }
 .co-ind-p { display: inline-flex; align-items: center; gap: 4px; color: var(--mu); font-size: 12px; }
 .co-ind-p input { width: 64px; background: var(--pan2); border: 1px solid var(--ln); border-radius: 8px; color: var(--tx); padding: 2px 6px; }
+.co-ind-row select, .co-ind-f { background: var(--pan2); border: 1px solid var(--ln); border-radius: 8px; color: var(--tx); padding: 4px 6px; }
+.co-ind-f { flex: 1 1 190px; min-width: 0; font: 13px "JetBrains Mono", monospace; }
+.co-ind-err { flex-basis: 100%; color: var(--dn); font-size: 12px; }
+.co-ind-help { font-size: 12px; color: var(--mu); }
+.co-ind-help p { margin: 4px 0 0; }
 .co-big.co-has-panes { height: 560px; }
 @media (max-width: 900px) { .co-big.co-has-panes { height: 440px; } }
 .ch-card[data-tool] canvas { cursor: crosshair; }

@@ -98,7 +98,7 @@ test('new indicators on a steady rise: direction, bounds and equal length', () =
     const k = I.ichimoku(up); near(k.conv[89], (up[89].high + up[81].low) / 2); near(k.a[89], (k.conv[63] + k.base[63]) / 2);
     const all = Object.fromEntries(I.ORDER.map(id => [id, { on: true }]));
     const r = I.compute(up, all);
-    assert.strictEqual(I.ORDER.length, 19); assert.strictEqual(r.overlays.length, 10);
+    assert.strictEqual(I.ORDER.length, 21); assert.strictEqual(r.overlays.length, 10);
     for (const o of [...r.overlays, ...r.panes]) for (const l of o.lines) assert.strictEqual(l.values.length, 90, o.id);
     for (const id of I.ORDER.filter(x => I.DEFS[x].kind === 'pane')) assert.strictEqual(I.compute(up, { [id]: { on: true } }).panes[0].lines[0].values.length, 90, id);
     assert.doesNotThrow(() => I.compute([], all));

@@ -639,6 +639,18 @@ async function run(name, fn, browser) {
         assert.match(await page.textContent('#coDraw [data-act="ind"]'), /3/);
         const lay = await page.evaluate(() => { const c = document.querySelector('#coCharts .ch-card canvas'); return { mainH: c._layout.mainH, h: c.clientHeight, big: c.classList.contains('co-has-panes') }; });
         assert.ok(lay.big && lay.mainH < lay.h - 90, JSON.stringify(lay));
+        // своя формула: помилка пояснюється, правильна малюється на графіку й переживає перезавантаження налаштувань
+        await page.fill('#coInd input[data-ind="own1"][data-k="text"]', 'highest(high, x)');
+        await page.dispatchEvent('#coInd input[data-ind="own1"][data-k="text"]', 'change');
+        assert.match(await page.textContent('#coInd .co-ind-err'), /невідоме слово «x»/);
+        assert.equal(await page.isDisabled('#coInd input[data-ind="own1"][data-k="on"]'), true);      // дві панелі вже зайняті
+        await page.selectOption('#coInd select[data-ind="own1"]', 'overlay');
+        await page.fill('#coInd input[data-ind="own1"][data-k="text"]', 'highest(high, 20)');
+        await page.check('#coInd input[data-ind="own1"][data-k="on"]');
+        assert.equal(await page.locator('#coInd .co-ind-err').count(), 0);
+        assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('okavo_scope_indicators_v1')).own1), { on: true, text: 'highest(high, 20)', where: 'overlay' });
+        assert.match(await page.textContent('#coDraw [data-act="ind"]'), /4/);
+        if (process.env.SHOTS) { const vp = page.viewportSize(); await page.setViewportSize({ width: 360, height: 800 }); await page.locator('#coInd .co-ind-help').scrollIntoViewIfNeeded(); await page.waitForTimeout(300); await page.screenshot({ path: `${process.env.SHOTS}/formula.png` }); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await page.setViewportSize(vp); await page.waitForTimeout(300); }
         // алерт з графіка: заповнює серверну форму «ціна перетне» для ETH і відкриває «Алерти», нічого не зберігає
         await page.click('#coDraw [data-tool="alert"]');
         const box2 = await cv.boundingBox();                 // панель індикаторів зсунула й збільшила графік
