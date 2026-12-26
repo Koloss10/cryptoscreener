@@ -1045,6 +1045,42 @@ async function run(name, fn, browser) {
         return saved;
     }
 
+    await run('coins: «Мої угоди» draws the bot trades of this coin only after the button and asks for nothing before', async page => {
+        const reqs = [];
+        page.on('request', r => { if (r.url().includes('/rest/v1/bot_trades')) reqs.push(decodeURIComponent(r.url())); });
+        await tradeSetup(page, {});
+        await botRoutes(page, {});
+        await liveSetup(page);
+        await page.reload();
+        await page.waitForFunction(() => window.liveFeed && window.liveFeed.getCandles('BTCUSDT').length > 50);
+        await page.evaluate(() => window.openTab('coins'));
+        await page.waitForSelector('#coCharts .ch-card');
+        const sym = await page.evaluate(() => window.coinsSymbol());
+        const last = await page.evaluate(s => { const c = window.liveFeed.getCandles(s).slice(-20); return { t: c[2].time, p: c[2].close, t2: c[15].time, p2: c[15].close, e: c[19].close }; }, sym);
+        const iso = t => new Date(t).toISOString(), base = { symbol: sym, side: 'long', sl: last.e * 0.999, tp: last.e * 1.001 };
+        await page.route(`**/${SB_HOST}/rest/v1/bot_trades**`, r => r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify([
+            { ...base, status: 'closed', entry: last.p, exit: last.p2, pnl: 1.5, opened_at: iso(last.t), closed_at: iso(last.t2) },
+            { ...base, status: 'open', entry: last.e, opened_at: iso(last.t2) }]) }));
+        await page.click('#coTf [data-tf="1m"]');
+        assert.equal(reqs.length, 0);
+        await page.evaluate(() => { window.__txt = []; const f = CanvasRenderingContext2D.prototype.fillText; CanvasRenderingContext2D.prototype.fillText = function (t, ...a) { window.__txt.push(String(t)); return f.call(this, t, ...a); }; });
+        await page.click('#coDraw [data-act="mine"]');
+        await page.waitForFunction(() => window.__txt.includes('+1.50') && window.__txt.some(t => t.startsWith('вхід ')));
+        assert.equal(await page.getAttribute('#coDraw [data-act="mine"]', 'aria-pressed'), 'true');
+        assert.equal(reqs.length, 1); assert.match(reqs[0], new RegExp(`symbol=eq\\.${sym}`));
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/my-trades.png` });
+        await page.evaluate(() => { window.__txt = []; }); await page.click('#coDraw [data-act="mine"]');
+        await page.waitForTimeout(200);
+        assert.ok(!(await page.evaluate(() => window.__txt)).includes('+1.50'));
+    }, browser);
+
+    await run('coins: «Мої угоди» without a session explains how to sign in', async page => {
+        await liveSetup(page);
+        await page.evaluate(() => window.openTab('coins'));
+        await page.click('#coDraw [data-act="mine"]');
+        await page.waitForFunction(() => /увійдіть і підтвердіть 2FA/.test(document.getElementById('coDraw').textContent));
+    }, browser);
+
     await run('bot stop: wait and close buttons, list before closing, one request, closing state', async page => {
         const row = { enabled: true, settings: { exchange: 'bybit', symbols: ['BTCUSDT'], deposit: 1000, strat: { dca: { p: 'calm', live: true } } }, last_run_at: null, last_note: null };
         const base = { status: 'open', exchange: 'bybit', notional: 50, lev: 3, entry: 100, created_at: new Date().toISOString(), close_req: null };

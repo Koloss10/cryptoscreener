@@ -68,6 +68,7 @@
             box.classList.toggle('co-quad', st.quad);
             box.innerHTML = st.quad ? K.QUAD.map(tf => cardHtml(tf, false)).join('') : cardHtml(st.tf, true);
         }
+        if (window.myTrades) window.myTrades.load(st.sym);
         if (window.ScopeCharts) box.querySelectorAll('.ch-card').forEach(c => window.ScopeCharts.draw(c));
     }
 
@@ -192,7 +193,8 @@
             + `<button type="button" class="ch-chip" data-act="auto" title="Автомасштаб шкали ціни">A</button>`
             + `<button type="button" class="ch-chip${indOpen ? ' ch-on' : ''}" data-act="ind" aria-expanded="${indOpen}" aria-controls="coInd">ƒ Індикатори${indCount() ? ' · ' + indCount() : ''}</button>`
             + '<button type="button" class="ch-chip" data-act="shot" title="Зберегти знімок графіка (клавіша S)">📷 Знімок</button>'
-            + (tool ? `<span class="lv-mu co-hint">${HINTS[tool]}</span>` : '');
+            + (window.myTrades ? `<button type="button" class="ch-chip${window.myTrades.isOn() ? ' ch-on' : ''}" data-act="mine" aria-pressed="${window.myTrades.isOn()}" title="Угоди серверного бота Scope на графіку">⇅ Мої угоди</button>` : '')
+            + (tool ? `<span class="lv-mu co-hint">${HINTS[tool]}</span>` : window.myTrades && window.myTrades.note(st.sym) ? `<span class="lv-mu co-hint">${esc(window.myTrades.note(st.sym))}</span>` : '');
         renderIndPanel();
     }
 
@@ -346,6 +348,7 @@
             if (b.dataset.act === 'clear' && confirm(`Прибрати всі лінії ${st.sym.replace(/USDT$/, '')}?`)) S.drawings.clear(st.sym);
             if (b.dataset.act === 'auto' && card) S.autoScale(card);
             if (b.dataset.act === 'shot') { saveShot(); return; }
+            if (b.dataset.act === 'mine') { window.myTrades.toggle(st.sym); return; }
             if (b.dataset.act === 'ind') indOpen = !indOpen;
             if (card) S.draw(card);
             renderDrawBar();
@@ -353,6 +356,7 @@
         $('coInd').addEventListener('change', onIndChange);
         $('coCharts').addEventListener('scope:tool-done', () => { tool = ''; const c = bigCard(); if (c) delete c.dataset.tool; renderDrawBar(); });
         window.addEventListener('scope:rows', e => { setRows(Array.isArray(e.detail) ? e.detail : []); render(); });
+        window.addEventListener('scope:my-trades', () => { if (visible()) { renderCharts(); renderDrawBar(); } });
         let rt = null;
         window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (visible()) { renderCharts(); drawOi(); } }, 150); });
     }

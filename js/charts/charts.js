@@ -407,6 +407,7 @@
         }
         // свої малюнки (лише графіки з data-draw: «Монети») і точка трендової лінії, що малюється зараз
         if (card.dataset.draw) paintDrawings(ctx, card, sym, candles, L, plotW, yOf);
+        if (card.dataset.draw && window.myTrades) window.myTrades.paint(ctx, sym, { candles, step: L.step, plotW, min: L.min, max: L.max, yOf, up: upC, down: dnC, muted: muC, price });
         // лінія й мітка останньої видимої ціни, межі діапазону; якщо вид зсунутий в історію — мітка приглушена
         const lastC = v.end ? muC : acC;
         ctx.setLineDash([3, 3]); ctx.strokeStyle = lastC;
