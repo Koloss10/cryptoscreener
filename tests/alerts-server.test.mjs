@@ -185,6 +185,58 @@ test('runAlerts: трендова лінія — бік ціни зберіга�
     assert.equal(w.db.rules[0].active, false);
 });
 
+const Formations = createRequire(import.meta.url)('../js/formations/formations.js');
+const sig = (o = {}) => ({ id: 'a1', symbol: 'ETHUSDT', type: 'double', side: 'long', style: 'long', t: NOW - 16 * 60e3, entry: 100, stop: 98, take: 104, ...o });
+const formRule = (params = {}, scope = { mode: 'all' }, more = {}) => ({ name: 'Форма', type: 'formation', params, scope, ...more });
+
+test('формації: назви й таймфрейми ті самі, що у formations.js; типово 15m', () => {
+    assert.deepEqual(AlertRules.FORMS, Formations.NAMES);
+    assert.deepEqual(AlertRules.FORM_TF, Object.fromEntries(Object.entries(Formations.STYLES).map(([k, v]) => [k, v.tf])));
+    assert.deepEqual(normalizeRule(formRule({ form: 'hack', style: 'x', side: 'y' })).params, { form: 'any', style: 'long', side: 'any' });
+    assert.equal(normalizeRule(formRule({}, { mode: 'list', symbols: [] })), null, 'список без монет');
+});
+
+test('runAlerts: формація сповіщає один раз, перший запуск мовчить, біржа не потрібна', async () => {
+    const w = world({ rules: [formRule()] }); let forms = [sig()], calls = 0, now = NOW, since = 0;
+    const deps = { ...w.deps, now: () => now, fetchJson: async () => { calls++; throw new Error('HTTP 451'); }, recentForms: async s => { since = s; return forms; } };
+    assert.equal((await runAlerts(deps)).hits, 0, 'наявні сигнали лише запамʼятовуються');
+    assert.equal(since, NOW - AlertRules.FORM_MAX_AGE);
+    forms = [sig(), sig({ id: 'b', symbol: 'SOLUSDT', side: 'short', t: NOW - 15 * 60e3 })]; now += 60e3;
+    assert.equal((await runAlerts(deps)).hits, 1);
+    assert.equal(w.db.events[0].text, 'SHORT · Подвійна вершина / дно · 15m: вхід 100.00, стоп 98.0000, тейк 104.00');
+    assert.match(w.db.sent[0].text, /SOL\/USDT · Bybit/);
+    now += 16 * 60e3;                                        // затримка минула, але сигнал той самий
+    assert.equal((await runAlerts(deps)).hits, 0);
+    assert.equal(calls, 0);
+    forms = []; now += 60e3; await runAlerts(deps);
+    assert.deepEqual(w.db.rules[0].state, { last: {}, fired: {}, seen: [] }, 'стан не росте');
+});
+
+test('evaluate: формації — фільтр типу, таймфрейму, боку, монет і віку', () => {
+    const n = (params, scope, s) => evaluate(normalizeRule(formRule(params, scope)), { forms: [sig(s)], now: NOW }, { seen: [] }, []).hits.length;
+    const ALL = { mode: 'all' };
+    assert.equal(n({}, ALL), 1);
+    assert.equal(n({ form: 'pin' }, ALL), 0); assert.equal(n({ form: 'double' }, ALL), 1);
+    assert.equal(n({ style: 'mid' }, ALL), 0); assert.equal(n({ style: 'any' }, ALL, { style: 'scalp' }), 1); assert.equal(n({}, ALL, { style: 'scalp' }), 0);
+    assert.equal(n({ side: 'short' }, ALL), 0); assert.equal(n({ side: 'long' }, ALL), 1);
+    assert.equal(n({}, { mode: 'list', symbols: ['BTCUSDT'] }), 0); assert.equal(n({}, { mode: 'list', symbols: ['ETHUSDT'] }), 1);
+    assert.equal(n({}, { mode: 'except', symbols: ['ETHUSDT'] }), 0); assert.equal(n({}, { mode: 'except', symbols: ['BTCUSDT'] }), 1);
+    assert.equal(n({}, ALL, { t: NOW - AlertRules.FORM_MAX_AGE }), 0);
+});
+
+test('runAlerts: збій читання формацій не заважає іншим правилам і не стирає стан', async () => {
+    const w = world({ rules: [formRule({}, { mode: 'all' }, { state: { seen: ['a1'] } }), { name: 'Фандинг', type: 'funding', params: { rate: 0.1 }, scope: { mode: 'all' } }] });
+    const r = await runAlerts({ ...w.deps, recentForms: async () => { throw new Error('база'); } });
+    assert.equal(r.hits, 1); assert.match(r.errors.join(), /формації: база/); assert.deepEqual(w.db.rules[0].state, { seen: ['a1'] });
+    const ok = await runAlerts({ ...w.deps, fetchJson: async () => { throw new Error('HTTP 451'); }, recentForms: async () => [sig(), sig({ id: 'n', symbol: 'BTCUSDT' })] });
+    assert.equal(ok.hits, 1, 'біржа недоступна, а формації працюють');
+    // решта правил на запасному Binance, а сигнали формацій завжди з Bybit
+    const m = world({ rules: [formRule({}, { mode: 'all' }, { state: { seen: [] } }), { name: 'Фандинг', type: 'funding', params: { rate: 0.1 }, scope: { mode: 'all' } }] });
+    const bin = [...Array(25)].map((_, i) => ({ symbol: `C${i}USDT`, lastPrice: '1', quoteVolume: String(100 - i) }));
+    await runAlerts({ ...m.deps, recentForms: async () => [sig()], fetchJson: async u => { if (u.includes('bybit')) throw new Error('HTTP 403'); return u.includes('premiumIndex') ? bin.map((x, i) => ({ symbol: x.symbol, lastFundingRate: i ? '0' : '0.002' })) : bin; } });
+    assert.match(m.db.sent[0].text, /C0\/USDT · Binance Futures/); assert.match(m.db.sent[0].text, /ETH\/USDT · Bybit/);
+});
+
 test('типи алертів: перелік у базі (остання міграція) збігається з AlertRules.TYPES', () => {
     const dir = path.join(ROOT, 'supabase/migrations');
     const last = fs.readdirSync(dir).sort().map(f => fs.readFileSync(path.join(dir, f), 'utf8')).filter(q => /check \(type in \([^)]*'price_cross'/.test(q)).pop();
@@ -243,5 +295,5 @@ test('функція alerts: спільні модулі — точні копі
     const sched = fs.readFileSync(path.join(ROOT, 'supabase/migrations/20261216220100_alerts_schedule.sql'), 'utf8');
     assert.match(sched, /functions\/v1\/alerts/); assert.match(sched, /scope_alerts_cron/);
     const idx = fs.readFileSync(path.join(ROOT, 'supabase/functions/alerts/index.ts'), 'utf8');
-    assert.doesNotMatch(idx, /api-demo|testnet|order|x-bot-secret/i, 'алерти нічого не торгують');
+    assert.doesNotMatch(idx.replace(/\.order\("(t|id)"/g, ''), /api-demo|testnet|order|x-bot-secret/i, 'алерти нічого не торгують');       // .order("t") — сортування рядків бази
 });

@@ -86,7 +86,7 @@
                         const k = await fetchJson(`/klines?symbol=${sym}&interval=1m&limit=${o.historyCap}`);
                         if (gen !== generation) return;
                         version++;
-                        candles.set(sym, k.map(x => ({ time: x[0], open: +x[1], high: +x[2], low: +x[3], close: +x[4], vol: +x[5], quote: +x[7], trades: x[8] === undefined ? undefined : +x[8] })));
+                        candles.set(sym, k.map(x => ({ time: x[0], open: +x[1], high: +x[2], low: +x[3], close: +x[4], vol: +x[5], quote: +x[7], trades: x[8] === undefined ? undefined : +x[8], buy: x[10] === undefined ? undefined : +x[10] })));
                     } catch (e) {
                         // одна монета без історії не зупиняє скрінер: вона з'явиться з порожніми метриками
                         if (!candles.has(sym)) { candles.set(sym, []); version++; }
@@ -111,6 +111,7 @@
                 if (!candles.has(sym)) return;
                 const kc = Metrics.parseKline(data);
                 if (data.k && data.k.n !== undefined) kc.trades = +data.k.n;          // кількість угод у свічці (для «Угоди 1г»)
+                if (data.k && data.k.Q !== undefined) kc.buy = +data.k.Q;             // ринкові покупки, $ (для дельти)
                 candles.set(sym, Metrics.applyKline(candles.get(sym), kc, o.historyCap));
                 dirty = true; version++;
             } else if (stream === '!miniTicker@arr') {

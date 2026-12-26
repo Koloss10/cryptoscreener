@@ -63,15 +63,17 @@
     const EMAS = [20, 50, 200];
     // Готові розміри сітки: колонок × рядків
     const GRIDS = [[2, 2], [3, 3], [4, 3], [4, 4], [5, 4], [6, 4]];
-    // Таймфрейми карток: хвилин у свічці. 1m/5m/15m — з потоку 1m (~8 год історії на монету); давнішу історію
+    // Таймфрейми карток: хвилин у свічці. 1m–30m — з потоку 1m (~8 год історії на монету); давнішу історію
     // для них картка дочитує з REST біржі лише тоді, коли потрібно більше свічок, ніж є в потоці.
-    // 1h, 4h і 1d потік не вміщує, тому їх свічки картка завжди бере з REST (HTF, klineUrl, parseKlines).
-    const TFS = { '1m': 1, '5m': 5, '15m': 15, '1h': 60, '4h': 240, '1d': 1440 };
+    // 1h і старші потік не вміщує, тому їх свічки картка завжди бере з REST (HTF, klineUrl, parseKlines).
+    const TFS = { '1m': 1, '3m': 3, '5m': 5, '15m': 15, '30m': 30, '1h': 60, '2h': 120, '4h': 240, '6h': 360, '12h': 720, '1d': 1440, '1w': 10080, '1M': 43200 };
     const INTERVALS = {
-        '1m': { binance: '1m', bybit: '1' }, '5m': { binance: '5m', bybit: '5' }, '15m': { binance: '15m', bybit: '15' },
-        '1h': { binance: '1h', bybit: '60' }, '4h': { binance: '4h', bybit: '240' }, '1d': { binance: '1d', bybit: 'D' }
+        '1m': { binance: '1m', bybit: '1' }, '3m': { binance: '3m', bybit: '3' }, '5m': { binance: '5m', bybit: '5' },
+        '15m': { binance: '15m', bybit: '15' }, '30m': { binance: '30m', bybit: '30' }, '1h': { binance: '1h', bybit: '60' },
+        '2h': { binance: '2h', bybit: '120' }, '4h': { binance: '4h', bybit: '240' }, '6h': { binance: '6h', bybit: '360' },
+        '12h': { binance: '12h', bybit: '720' }, '1d': { binance: '1d', bybit: 'D' }, '1w': { binance: '1w', bybit: 'W' }, '1M': { binance: '1M', bybit: 'M' }
     };
-    const HTF = { '1h': INTERVALS['1h'], '4h': INTERVALS['4h'], '1d': INTERVALS['1d'] };
+    const HTF = Object.fromEntries(Object.entries(INTERVALS).filter(([tf]) => TFS[tf] >= 60));
     const isHtf = tf => Object.prototype.hasOwnProperty.call(HTF, tf);
     const SYM_RE = /^[A-Z0-9]{2,20}USDT$/;
     const MAX_HISTORY = 1000;            // більше свічок біржа за один запит не дає (Bybit — 1000)
@@ -131,7 +133,10 @@
     function parseKlines(source, json) {
         const list = source === 'bybit' ? (json && json.retCode === 0 && json.result && json.result.list) : json;
         if (!Array.isArray(list)) return [];
-        return list.map(k => ({ time: +k[0], open: +k[1], high: +k[2], low: +k[3], close: +k[4], vol: +k[5], quote: +(source === 'bybit' ? k[6] : k[7]) }))
+        return list.map(k => {
+            const c = { time: +k[0], open: +k[1], high: +k[2], low: +k[3], close: +k[4], vol: +k[5], quote: +(source === 'bybit' ? k[6] : k[7]) };
+            return source !== 'bybit' && Number.isFinite(+k[10]) ? { ...c, buy: +k[10] } : c;       // ринкові покупки, $ (лише Binance)
+        })
             .filter(c => Number.isFinite(c.time) && [c.open, c.high, c.low, c.close].every(v => Number.isFinite(v) && v > 0))
             .sort((a, b) => a.time - b.time);
     }
@@ -244,7 +249,12 @@
     function candlesFor(candles1m, tf, aggregate, max = 60) {
         const n = TFS[tf] || 5;
         const src = Array.isArray(candles1m) ? candles1m : [];
-        const out = n === 1 ? src.slice() : aggregate(src, n);
+        let out = n === 1 ? src.slice() : aggregate(src, n);
+        if (n > 1 && src.length && num(src[src.length - 1].buy) !== null) {      // aggregate не знає про ринкові покупки (buy)
+            const span = n * 60000, sums = new Map();
+            for (const c of src) { const k = Math.floor(c.time / span) * span; sums.set(k, (sums.get(k) || 0) + (num(c.buy) || 0)); }
+            out = out.map(c => ({ ...c, buy: sums.get(c.time) }));
+        }
         return out.slice(-max);
     }
 

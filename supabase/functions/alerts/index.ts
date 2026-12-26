@@ -35,6 +35,8 @@ Deno.serve(async (req: Request) => {
     saveRule: async (id: number, patch: Record<string, unknown>) => { must(await db.from("alert_rules").update(patch).eq("id", id)); },
     insertEvents: async (rows: Record<string, unknown>[]) => { must(await db.from("alert_events").insert(rows)); },
     getState: async (key: string) => ((must(await db.from("alert_market_state").select("value").eq("key", key).maybeSingle()) as { value: unknown } | null)?.value ?? null),
+    recentForms: async (since: number) => must(await db.from("formation_signals").select("id,symbol,type,side,style,t,entry,stop,take").gte("t", since)
+      .order("t", { ascending: false }).order("id").limit(1000)) ?? [],
     setState: async (key: string, value: unknown) => { must(await db.from("alert_market_state").upsert({ key, value, updated_at: new Date().toISOString() })); },
     tgFor: async (uid: string) => { const d = must(await db.rpc("alert_tg_for", { p_uid: uid })); return Array.isArray(d) ? d[0] ?? null : d; },
     tgResult: async (uid: string, ok: boolean, error: string | null, wasTest: boolean) => {

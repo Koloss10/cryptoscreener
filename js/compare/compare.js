@@ -70,6 +70,7 @@
         if (!SYMBOL_RE.test(sym)) { $('cmMsg').textContent = 'Введіть монету, наприклад BTC або BTCUSDT.'; return; }
         $('cmMsg').textContent = '';
         state.symbol = sym; $('cmSym').value = sym; save(); render();
+        window.dispatchEvent(new CustomEvent('scope:cmp-symbol'));
     }
 
     function stop() { feeds.forEach(f => f.stop()); feeds = []; }
@@ -88,6 +89,10 @@
         });
     }
 
+    window.compareSymbol = () => state.symbol;
+    // Свіжий фандинг бірж для «На вашу суму» (arb.js): частка за одне нарахування
+    window.compareFunding = () => Object.fromEntries(window.CompareCore.compare(state.symbol, sources()).items
+        .filter(i => i.row && !i.stale && Number.isFinite(i.row.funding)).map(i => [i.ex, i.row.funding]));
     window.renderCompare = function () { start(); render(); };      // викликається при відкритті вкладки
     window.leaveCompare = stop;                                      // і при виході з неї
     window.addEventListener('DOMContentLoaded', () => {
