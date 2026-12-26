@@ -224,6 +224,7 @@
             + `<button type="button" class="ch-chip" data-act="clear"${n ? '' : ' disabled'} title="Прибрати всі лінії цієї монети">🗑</button>`
             + `<button type="button" class="ch-chip" data-act="auto" title="Автомасштаб шкали ціни">A</button>`
             + `<button type="button" class="ch-chip${indOpen ? ' ch-on' : ''}" data-act="ind" aria-expanded="${indOpen}" aria-controls="coInd">ƒ Індикатори${indCount() ? ' · ' + indCount() : ''}</button>`
+            + `<button type="button" class="ch-chip" data-act="assist" title="Торговий помічник: сигнал і план угоди для цієї монети" aria-controls="asPanel">🤖 Помічник</button>`
             + '<button type="button" class="ch-chip" data-act="shot" title="Зберегти знімок графіка (клавіша S)">📷 Знімок</button>'
             + (window.myTrades ? `<button type="button" class="ch-chip${window.myTrades.isOn() ? ' ch-on' : ''}" data-act="mine" aria-pressed="${window.myTrades.isOn()}" title="Угоди серверного бота Scope на графіку">⇅ Мої угоди</button>` : '')
             + (tool ? `<span class="lv-mu co-hint">${HINTS[tool]}</span>` : window.myTrades && window.myTrades.note(st.sym) ? `<span class="lv-mu co-hint">${esc(window.myTrades.note(st.sym))}</span>` : '');
@@ -386,6 +387,8 @@
         $('coDraw').addEventListener('click', e => {
             const b = e.target.closest('button'); if (!b) return;
             if (b.dataset.tool) { setTool(tool === b.dataset.tool ? '' : b.dataset.tool); return; }
+            // помічник переїхав сюди з картки скринера (там, як у Digash, його кнопки немає)
+            if (b.dataset.act === 'assist') { if (window.openAssist) window.openAssist(st.sym); return; }
             const card = bigCard(), S = window.ScopeCharts;
             if (!S) return;
             if (b.dataset.act === 'tralert') { if (lastTrend() && window.prefillTrendAlert) window.prefillTrendAlert({ symbol: st.sym, line: lastTrend() }); return; }

@@ -51,6 +51,12 @@
         closeMenus();
         if (navBtn && !inMore && navBtn.scrollIntoView) { try { navBtn.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) { /* старі браузери */ } }
         try { history.replaceState(null, '', '#' + id); } catch (e) { /* file:// у деяких браузерах — не критично */ }
+        // телефон: назва відкритого розділу посередині шапки (як у Digash), без значка
+        const title = document.getElementById('hdrTitle');
+        if (title) {
+            const src = document.querySelector(`.sc-main > [data-tab="${id}"], #navMoreMenu [data-tab="${id}"]`);
+            title.textContent = (src ? src.textContent.replace(/^[^\p{L}]+/u, '').trim() : '') || 'Okavo Scope';
+        }
         if (ON_OPEN[id]) call(ON_OPEN[id]);
         if (id !== 'sim') call('leaveSim');
         if (id !== 'cmp') call('leaveCompare');
@@ -112,6 +118,12 @@
         if (sheet) sheet.addEventListener('click', e => {
             if (e.target.closest('[data-close]')) { closeMenus(); return; }
             const b = e.target.closest('[data-tab]'); if (b) { window.openTab(b.dataset.tab, b); window.scrollTo(0, 0); }
+        });
+        // ⌕ у шапці телефона: відкрити «Скринер» і поставити курсор у пошук за тикером
+        const hs = document.getElementById('hdrSearch');
+        if (hs) hs.addEventListener('click', () => {
+            window.openTab('charts', document.getElementById('nav-charts'));
+            const inp = document.getElementById('chSearch'); if (inp) inp.focus();
         });
         const bg = document.getElementById('moreBg');
         if (bg) bg.addEventListener('click', closeMenus);
