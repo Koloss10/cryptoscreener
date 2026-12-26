@@ -77,3 +77,29 @@ test('compute returns only enabled indicators; paneRange uses visible values', (
     assert.ok(mr.min <= 0 && mr.max > 0);
     assert.strictEqual(I.paneRange({ lines: [{ values: [null, null] }] }, 0, 2), null);
 });
+
+test('vwap reads the «vol» field that real candles carry', () => {
+    near(I.vwap([{ time: 0, high: 11, low: 9, close: 10, vol: 1 }, { time: 60000, high: 21, low: 19, close: 20, vol: 3 }])[1], 17.5);
+});
+
+test('new indicators on a steady rise: direction, bounds and equal length', () => {
+    const up = Array.from({ length: 90 }, (_, i) => ({ time: i * 60000, open: 100 + i, high: 101.5 + i, low: 99.5 + i, close: 101 + i, vol: 2, quote: 200, buy: 150 }));
+    const down = up.map((c, i) => ({ ...c, open: 200 - i, high: 200.5 - i, low: 198.5 - i, close: 199 - i }));
+    near(I.wma([1, 2, 3], 3)[2], (1 + 4 + 9) / 6);
+    assert.strictEqual(I.supertrend(up, 10, 3).dir[89], 1);
+    assert.ok(I.supertrend(up, 10, 3).line[89] < up[89].close);
+    const turn = I.supertrend([...up, ...down.map((c, i) => ({ ...c, open: 190 - i, high: 190.5 - i, low: 188.5 - i, close: 189 - i }))], 10, 3);
+    assert.strictEqual(turn.dir[179], -1); assert.ok(turn.line[179] > 100);
+    assert.ok(I.psar(up)[89] < up[89].low); assert.ok(I.psar(down)[89] > down[89].high);
+    assert.ok(I.stochastic(up, 14, 3).k[89] > 90); assert.ok(I.stochastic(down, 14, 3).k[89] < 10);
+    assert.ok(I.cci(up, 20)[89] > 100); assert.strictEqual(I.mfi(up, 14)[89], 100); assert.strictEqual(I.mfi(down, 14)[89], 0);
+    const a = I.adx(up, 14); near(a.adx[89], 100, 1e-6); assert.ok(a.plus[89] > a.minus[89]);
+    assert.strictEqual(I.obv(up)[89], 178); assert.strictEqual(I.delta(up)[0], 100); assert.strictEqual(I.delta([{ quote: 5 }])[0], null);
+    const k = I.ichimoku(up); near(k.conv[89], (up[89].high + up[81].low) / 2); near(k.a[89], (k.conv[63] + k.base[63]) / 2);
+    const all = Object.fromEntries(I.ORDER.map(id => [id, { on: true }]));
+    const r = I.compute(up, all);
+    assert.strictEqual(I.ORDER.length, 19); assert.strictEqual(r.overlays.length, 10);
+    for (const o of [...r.overlays, ...r.panes]) for (const l of o.lines) assert.strictEqual(l.values.length, 90, o.id);
+    for (const id of I.ORDER.filter(x => I.DEFS[x].kind === 'pane')) assert.strictEqual(I.compute(up, { [id]: { on: true } }).panes[0].lines[0].values.length, 90, id);
+    assert.doesNotThrow(() => I.compute([], all));
+});

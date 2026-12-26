@@ -1,6 +1,6 @@
 // Вкладка «Графіки»: сітка власних міні-графіків монет Binance Futures, відсортованих за правилом робочого простору.
 // Дані — той самий потік, що й у «Скринері» (feed.js через live.js: подія scope:rows і window.liveFeed.getCandles;
-// коли Binance не відповідає — запасне джерело Bybit). Свічки 1h, 4h і 1d, а також давнішу історію 1m–15m
+// коли Binance не відповідає — запасне джерело Bybit). Свічки від 1h і старші, а також давнішу історію 1m–15m
 // картка дочитує з REST тієї самої біржі.
 // Картки інтерактивні: колесо миші й щипок двома пальцями — масштаб, перетягування — прокрутка історії,
 // подвійний клік — назад до останніх свічок, під курсором — хрестик з ціною й часом.
@@ -20,7 +20,7 @@
     const orderCache = {};   // номер простору → { at, syms } — порядок до наступного пересортування
     const cardTf = {};       // таймфрейм окремої картки (поверх таймфрейму простору), лише до перезавантаження
     const hist = new Map();  // «джерело|монета|tf» → { at, candles, pending, failed, limit } — свічки з REST
-    const HTF_TTL = { '1h': 60e3, '4h': 180e3, '1d': 300e3 };
+    const HTF_TTL = { '1h': 60e3, '2h': 120e3, '4h': 180e3, '6h': 240e3, '12h': 300e3, '1d': 300e3, '1w': 900e3, '1M': 900e3 };
     const LTF_TTL = 300e3;   // історія 1m–15m потрібна лише для давньої частини графіка: свіже дає потік
     const views = {};        // монета → { tf, bars, end, want } — масштаб і прокрутка картки, лише до перезавантаження
     const hover = {};        // монета → { x, y } — хрестик під курсором
@@ -257,7 +257,7 @@
     function timeLabel(ms, tf) {
         const d = new Date(ms);
         const day = `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}`;
-        return tf === '1d' ? `${day}.${String(d.getFullYear()).slice(2)}` : `${day} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+        return C.TFS[tf] >= 1440 ? `${day}.${String(d.getFullYear()).slice(2)}` : `${day} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
     }
 
     const LABEL_W = 58;
@@ -350,8 +350,9 @@
         if (indRes) {
             ctx.save(); ctx.beginPath(); ctx.rect(0, 0, plotW, h); ctx.clip();
             for (const ov of indRes.overlays) for (const ln of ov.lines) {
-                ctx.strokeStyle = IND_C[ln.key] || muC; ctx.lineWidth = ln.key === 'bbM' ? 1 : 1.3; ctx.globalAlpha = ov.id === 'bb' ? 0.8 : 1;
-                ctx.setLineDash(ln.key === 'bbM' ? [3, 3] : []);
+                ctx.strokeStyle = IND_C[ln.key] || muC; ctx.lineWidth = MID_LINES.includes(ln.key) ? 1 : 1.3; ctx.globalAlpha = ov.id === 'bb' ? 0.8 : 1;
+                ctx.setLineDash(MID_LINES.includes(ln.key) ? [3, 3] : []);
+                if (ln.dots) { ctx.fillStyle = IND_C[ln.key] || muC; L.items.forEach((it, i) => { const p = ln.values[first + i]; if (p !== null && p !== undefined) ctx.fillRect(it.cx - 1, yOf(p) - 1, 2.5, 2.5); }); continue; }
                 strokeSeries(ctx, ln.values, first, L.items, yOf);
             }
             ctx.restore(); ctx.setLineDash([]); ctx.globalAlpha = 1; ctx.lineWidth = 1;
@@ -453,7 +454,11 @@
     // ---------- індикатори графіка монети (indicators-core.js): одні налаштування для всіх монет, у цьому браузері ----------
     const IND_KEY = 'okavo_scope_indicators_v1';
     const IND_C = { sma: '#F59E0B', ema: '#8B5CF6', bbU: '#06B6D4', bbM: '#06B6D4', bbL: '#06B6D4', vwap: '#EC4899',
-        rsi: '#8B5CF6', macd: '#06B6D4', macdS: '#F59E0B', atr: '#EC4899' };
+        wma: '#84CC16', keltU: '#A3A3F5', keltM: '#A3A3F5', keltL: '#A3A3F5', donchU: '#FB923C', donchM: '#FB923C', donchL: '#FB923C',
+        stU: '#34D399', stD: '#FB7185', sar: '#FBBF24', ichiT: '#22D3EE', ichiK: '#F472B6', ichiA: '#34D399', ichiB: '#FB7185',
+        rsi: '#8B5CF6', macd: '#06B6D4', macdS: '#F59E0B', atr: '#EC4899', stochK: '#06B6D4', stochD: '#F59E0B', cci: '#84CC16',
+        adx: '#FBBF24', adxP: '#34D399', adxM: '#FB7185', mfi: '#EC4899', obv: '#22D3EE' };
+    const MID_LINES = ['bbM', 'keltM', 'donchM'];          // середини каналів — тонким пунктиром
     const indicators = (() => {
         const I = () => window.IndicatorsCore;
         let cur = null;
@@ -486,6 +491,7 @@
         }
         ctx.stroke();
     }
+    const compact = v => (Math.abs(v) >= 1e9 ? (v / 1e9).toFixed(2) + 'B' : Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : (v / 1e3).toFixed(1) + 'K');
     function paintPane(ctx, pn, o) {
         const rg = window.IndicatorsCore.paneRange(pn, o.first, o.first + o.count);
         ctx.strokeStyle = o.lnC; ctx.lineWidth = 1;
@@ -510,14 +516,14 @@
             }
             ctx.globalAlpha = 1;
         }
-        for (const ln of pn.lines) { ctx.strokeStyle = IND_C[ln.key] || o.muC; ctx.lineWidth = 1.2; strokeSeries(ctx, ln.values, o.first, o.items, yOf); }
+        for (const ln of pn.lines) { if (ln.hidden) continue; ctx.strokeStyle = IND_C[ln.key] || o.muC; ctx.lineWidth = 1.2; strokeSeries(ctx, ln.values, o.first, o.items, yOf); }
         ctx.restore(); ctx.lineWidth = 1;
         // остання видима величина праворуч
         const lastLine = pn.lines[0].values;
         let last = null;
         for (let i = o.first + o.count - 1; i >= o.first; i--) if (lastLine[i] !== null && lastLine[i] !== undefined) { last = lastLine[i]; break; }
         ctx.font = '9px "JetBrains Mono", monospace'; ctx.fillStyle = IND_C[pn.lines[0].key] || o.muC;
-        if (last !== null) ctx.fillText(Math.abs(last) >= 100 ? last.toFixed(1) : Math.abs(last) >= 1 ? last.toFixed(2) : last.toPrecision(3), o.plotW + 4, Math.min(o.top + o.height - 4, Math.max(o.top + 12, yOf(last) + 3)));
+        if (last !== null) ctx.fillText(Math.abs(last) >= 1e4 ? compact(last) : Math.abs(last) >= 100 ? last.toFixed(1) : Math.abs(last) >= 1 ? last.toFixed(2) : last.toPrecision(3), o.plotW + 4, Math.min(o.top + o.height - 4, Math.max(o.top + 12, yOf(last) + 3)));
     }
 
     // ---------- малюнки на графіку монети (горизонтальні й трендові лінії), по монеті в цьому браузері ----------

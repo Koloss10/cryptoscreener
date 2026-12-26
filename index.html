@@ -121,7 +121,7 @@
                     <div class="co-oi-head"><span class="lv-mu">Відкритий інтерес</span><span id="coOiInfo" class="lv-mu"></span></div>
                     <canvas id="coOi" class="co-oi-canvas" role="img" aria-label="Відкритий інтерес"></canvas>
                 </div>
-                <p class="lv-note">Пробіл або ↓ — наступна монета, ↑ — попередня, Alt+1…6 — таймфрейм. Колесо або щипок — масштаб, перетягування — прокрутка. Шкалу ціни праворуч можна тягнути вгору й униз або крутити колесом над нею; подвійний клік по шкалі або «A» — автомасштаб. Лінії зберігаються для кожної монети в цьому браузері. «🔔 Алерт» відкриває форму алерту з ціною, на яку ви торкнулися; «🔔 На лінію» — з останньою трендовою лінією, яку ви намалювали. Це аналітика, а не рекомендація.</p>
+                <p class="lv-note">Пробіл або ↓ — наступна монета, ↑ — попередня, Alt+1…6 — таймфрейм, S — знімок графіка. Колесо або щипок — масштаб, перетягування — прокрутка. Шкалу ціни праворуч можна тягнути вгору й униз або крутити колесом над нею; подвійний клік по шкалі або «A» — автомасштаб. Лінії зберігаються для кожної монети в цьому браузері. «🔔 Алерт» відкриває форму алерту з ціною, на яку ви торкнулися; «🔔 На лінію» — з останньою трендовою лінією, яку ви намалювали. Це аналітика, а не рекомендація.</p>
             </div>
             <aside class="co-side" aria-label="Монети">
                 <div class="co-tools">
@@ -129,6 +129,7 @@
                     <label class="ch-check"><input id="coOiOn" type="checkbox"> Відкритий інтерес</label>
                 </div>
                 <details class="ch-more"><summary>Підсвітка</summary><div class="lv-filters" id="coHl"></div></details>
+                <details class="ch-more"><summary>Колонки:&nbsp;<span id="coColsCount"></span></summary><div class="co-cols" id="coCols"></div></details>
                 <div class="co-list"><table class="lv-table co-table"><thead id="coHead"></thead><tbody id="coBody"></tbody></table></div>
             </aside>
         </div>
@@ -750,10 +751,11 @@
     <script src="js/shell/market-server.js" defer></script>
     <script src="js/shell/voice-core.js" defer></script>
     <script src="js/shell/voice.js" defer></script>
-    <script src="js/coins/coins-core.js" defer></script>
     <script src="js/charts/levels-core.js" defer></script>
     <script src="js/density/densmap-core.js" defer></script>
     <script src="js/charts/indicators-core.js" defer></script>
+    <script src="js/coins/coins-metrics.js" defer></script>
+    <script src="js/coins/coins-core.js" defer></script>
     <script src="js/charts/charts-core.js" defer></script>
     <script src="js/trade/assist-core.js" defer></script>
     <script src="js/feeds/feed.js" defer></script>

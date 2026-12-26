@@ -238,7 +238,7 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 .co-draw { margin: 0 0 6px; flex-wrap: wrap; align-items: center; }
 .co-draw .co-hint { font-size: 12px; margin-left: 4px; }
 .co-draw [disabled] { opacity: .4; cursor: default; }
-.co-ind { padding: 8px 10px; margin: 0 0 8px; display: grid; gap: 4px; }
+.co-ind { padding: 8px 10px; margin: 0 0 8px; display: grid; gap: 4px; max-height: 210px; overflow: auto; }
 .co-ind[hidden] { display: none; }
 .co-ind-cap { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--mu); margin: 4px 0 0; }
 .co-ind-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; }
@@ -257,6 +257,10 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 .co-oi-canvas { display: block; width: 100%; height: 90px; }
 .co-tools { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
 .co-tools input[type="search"] { flex: 1; min-height: 36px; border-radius: 10px; border: 1px solid var(--ln); background: rgba(255, 255, 255, .03); color: var(--tx); padding: 0 10px; }
+.co-cols { font-size: 13px; max-height: 300px; overflow: auto; padding: 4px 2px 8px; }
+.co-cols-g { border: 0; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 2px 8px; }
+.co-cols .ch-check { font-size: 13px; }
+.co-cols-g legend { font-size: 11px; color: var(--mu); padding: 0 0 2px; }
 .co-list { max-height: 640px; overflow: auto; border: 1px solid var(--ln); border-radius: 12px; }
 .co-table th button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; padding: 0; white-space: nowrap; }
 .co-table thead th { position: sticky; top: 0; background: var(--pan2); z-index: 1; }

@@ -3,6 +3,8 @@
 (function (root) {
     'use strict';
 
+    const MORE = typeof module !== 'undefined' && module.exports ? require('./coins-metrics.js') : root.CoinsMetrics;
+
     // Колонки списку: ключ рядка (Metrics.buildRow + row-extras.js), підпис, як показувати
     const COLS = [
         { key: 'price', label: 'Ціна', fmt: 'price' },
@@ -27,13 +29,22 @@
         { key: 'corrBtc', label: 'Кор BTC', fmt: 'corr' },
         { key: 'funding', label: 'Фандинг', fmt: 'fund' }
     ];
+    // Усі метрики на вибір: основні (COLS) і додаткові (coins-metrics.js); без вибору видно основні
+    const ALL_COLS = [...COLS.map(c => ({ ...c, group: 'Основні' })), ...MORE.LIST];
+    const DEFAULT_COLS = COLS.map(c => c.key);
+    const colsOf = keys => ALL_COLS.filter(c => keys.includes(c.key));
+    function toggleCol(keys, key, on) {
+        const next = on ? [...keys, key] : keys.filter(k => k !== key);
+        return next.length ? ALL_COLS.map(c => c.key).filter(k => next.includes(k)) : keys;      // хоч одна колонка лишається
+    }
     // Підсвітка: колонка → поріг у одиницях поля (обсяг у млн $); |зміна| для відсотків зміни
     const HIGHLIGHT = {
         chg5: { label: '|5хв| від, %', unit: 1, abs: true }, chg24: { label: '|24г| від, %', unit: 1, abs: true },
         vol1h: { label: 'Обсяг 1г від, млн $', unit: 1e6 }, natr5: { label: 'NATR від, %', unit: 1 }, spike: { label: 'Сплеск від, ×', unit: 1 }
     };
     // Таймфрейми великого графіка й гарячі клавіші Alt+1…6; режим «4 графіки» — ці чотири
-    const TFS = ['1m', '5m', '15m', '1h', '4h', '1d'];
+    const TFS = ['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '12h', '1d', '1w', '1M'];
+    const HOT_TFS = ['1m', '5m', '15m', '1h', '4h', '1d'];      // Alt+1…6
     const QUAD = ['1m', '5m', '15m', '4h'];
     const SYM_RE = /^[A-Z0-9]{2,20}USDT$/;
     const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -73,7 +84,8 @@
     }
 
     // Відкритий інтерес: період за таймфреймом графіка (у бірж немає 1-хвилинного)
-    const OI_PERIOD = { '1m': ['5m', '5min'], '5m': ['5m', '5min'], '15m': ['15m', '15min'], '1h': ['1h', '1h'], '4h': ['4h', '4h'], '1d': ['1d', '1d'] };
+    const OI_PERIOD = { '1m': ['5m', '5min'], '3m': ['5m', '5min'], '5m': ['5m', '5min'], '15m': ['15m', '15min'], '30m': ['30m', '30min'], '1h': ['1h', '1h'], '2h': ['2h', '1h'],
+        '4h': ['4h', '4h'], '6h': ['6h', '4h'], '12h': ['12h', '4h'], '1d': ['1d', '1d'], '1w': ['1d', '1d'], '1M': ['1d', '1d'] };
     function oiUrl(source, sym, tf, limit = 200) {
         if (!SYM_RE.test(sym) || !OI_PERIOD[tf]) return null;
         const n = Math.max(1, Math.min(200, limit | 0));
@@ -104,11 +116,14 @@
         const o = raw && typeof raw === 'object' ? raw : {};
         const thresholds = {};
         for (const k of Object.keys(HIGHLIGHT)) { const v = o.thresholds && num(o.thresholds[k]); if (v !== null && v > 0) thresholds[k] = v; }
+        const cols = Array.isArray(o.cols) ? colsOf(o.cols).map(c => c.key) : [];
+        const shown = cols.length ? cols : DEFAULT_COLS;
         return {
+            cols: shown,
             sym: SYM_RE.test(o.sym) ? o.sym : 'BTCUSDT',
             tf: TFS.includes(o.tf) ? o.tf : '15m',
             quad: !!o.quad,
-            sortKey: o.sortKey === 'symbol' || COLS.some(c => c.key === o.sortKey) ? o.sortKey : 'vol1h',
+            sortKey: o.sortKey === 'symbol' || shown.includes(o.sortKey) ? o.sortKey : shown.includes('vol1h') ? 'vol1h' : 'symbol',
             sortDir: o.sortDir === 'asc' ? 'asc' : 'desc',
             thresholds: Object.keys(o.thresholds || {}).length ? thresholds : { natr5: 2, spike: 3 },
             showOi: o.showOi === undefined ? true : !!o.showOi
@@ -120,14 +135,15 @@
         if (!e || e.ctrlKey || e.metaKey) return null;
         if (e.altKey) {
             const m = /^Digit([1-6])$/.exec(e.code || '') || /^([1-6])$/.exec(e.key || '');
-            return m ? { kind: 'tf', tf: TFS[+m[1] - 1] } : null;
+            return m ? { kind: 'tf', tf: HOT_TFS[+m[1] - 1] } : null;
         }
+        if (e.code === 'KeyS' && !e.shiftKey) return { kind: 'shot' };
         if (e.key === ' ' || e.key === 'ArrowDown') return { kind: 'next' };
         if (e.key === 'ArrowUp') return { kind: 'prev' };
         return null;
     }
 
-    const api = { COLS, HIGHLIGHT, TFS, QUAD, sortList, filterList, nextSym, hot, oiUrl, parseOi, oiChange, normalizeState, keyAction };
+    const api = { COLS, ALL_COLS, DEFAULT_COLS, colsOf, toggleCol, HOT_TFS, HIGHLIGHT, TFS, QUAD, sortList, filterList, nextSym, hot, oiUrl, parseOi, oiChange, normalizeState, keyAction };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.CoinsCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

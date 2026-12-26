@@ -617,6 +617,30 @@ async function run(name, fn, browser) {
         assert.ok(Number(await page.inputValue('#sa_price')) > 0);
     }, browser);
 
+    await run('coins: extra columns are picked and stored, a new timeframe loads, the chart is saved as PNG', async page => {
+        await liveSetup(page);
+        await page.evaluate(() => window.openTab('coins'));
+        await page.waitForSelector('#coBody tr[data-sym]');
+        assert.match(await page.textContent('#coColsCount'), /^21 з 8\d$/);
+        await page.click('.co-side summary:has(#coColsCount)');
+        await page.check('#coCols [data-col="rng60"]');
+        assert.equal(await page.locator('#coHead [data-sort="rng60"]').count(), 1);
+        await page.uncheck('#coCols [data-col="price"]');
+        assert.equal(await page.locator('#coHead [data-sort="price"]').count(), 0);
+        assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('okavo_scope_coins_v1')).cols.includes('rng60')), true);
+        await page.click('#coCols [data-cols="all"]');
+        assert.equal(await page.locator('#coHead th').count(), await page.evaluate(() => window.CoinsCore.ALL_COLS.length + 1));
+        await page.click('#coCols [data-cols="base"]');
+        await page.click('#coTf [data-tf="3m"]');
+        assert.equal(await page.$eval('#coCharts .ch-card', c => c.dataset.tf), '3m');
+        await page.waitForTimeout(200);
+        const [file] = await Promise.all([page.waitForEvent('download'), page.click('#coDraw [data-act="shot"]')]);
+        assert.match(file.suggestedFilename(), /^[A-Z0-9]+USDT-3m-.*\.png$/);
+        await page.click('#coSym');
+        const [byKey] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('KeyS')]);
+        assert.ok(byKey);
+    }, browser);
+
     await run('coins: «На лінію» opens the alert form with the last trend line and saves nothing', async page => {
         await liveSetup(page);
         await page.evaluate(() => window.openTab('coins'));
