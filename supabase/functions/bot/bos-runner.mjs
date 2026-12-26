@@ -425,7 +425,7 @@ export async function runBos(u, deps, ctx) {
                 const miss = deps.X.failed(dcaLive.scan, 'candle', deps.X.candleMetrics(c, plan.dir));
                 if (miss) { small.push(`${sym}: ${miss}`); continue; }
             }
-            if (await enter(sym, { ...plan, budget: z.budget, stop: price * (1 - plan.dir * plan.slPct / 100), target: price * (1 + plan.dir * plan.tpPct / 100) }, price,
+            if (await enter(sym, { ...plan, budget: z.budget, stop: plan.slPct > 0 ? price * (1 - plan.dir * plan.slPct / 100) : null, target: price * (1 + plan.dir * plan.tpPct / 100) }, price,
                 { strategy: SC.DCA_ID, notional: z.first, label: 'Усереднення', budget: z.budget, loss: z.loss, over: z.over })) return true;
         }
         notes.push(small.length ? `«Усереднення» не входить — ${small.join('; ')}.` : '«Усереднення»: вільної пари немає або триває пауза після угоди.');

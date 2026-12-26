@@ -75,7 +75,7 @@ test('денний ліміт збитку: сигнал записано, вх�
 test('зайнята монета, пауза після угоди, ціна втекла, відмова біржі — свої причини', async () => {
     const busy = world({ maxOpen: 3, trades: [{ ...OPEN, strategy: 'trBreak', symbol: 'ZZZUSDT' }] });
     await busy.run(); assert.equal(busy.orders.length, 0); assert.equal(busy.db.setups[0].reason, 'busy');
-    const pause = world({ trades: [{ strategy: 'lvlBreak', symbol: 'ZZZUSDT', status: 'closed', pnl: 1, closed_at: new Date(NOW - 5 * 60e3).toISOString(), created_at: new Date(NOW - 9e5).toISOString(), plan: { sig: 1 } }] });
+    const pause = world({ trades: [{ strategy: 'lvlBreak', symbol: 'ZZZUSDT', status: 'closed', pnl: 1, closed_at: new Date(NOW - 60e3).toISOString(), created_at: new Date(NOW - 9e5).toISOString(), plan: { sig: 1 } }] });
     await pause.run(); assert.equal(pause.orders.length, 0); assert.equal(pause.db.setups[0].reason, 'pause'); assert.equal(pause.db.watch.items[0].b, 'pause');
     const gone = world({ last: '90' });
     await gone.run(); assert.equal(gone.orders.length, 0); assert.equal(gone.db.setups[0].reason, 'price');
@@ -90,10 +90,10 @@ test('збій запису обліку не заважає угоді', async 
 });
 
 test('«Сторожить»: рядок на кожну стратегію й монету; вимкнений бот і усереднення — з поясненням', async () => {
-    const w = world({ strat: { lvlBounce: { p: 'agro', live: true }, trBreak: { p: 'agro', live: true }, impFade: { p: 'agro', live: true }, dca: { live: true } } });
+    const w = world({ strat: { lvlBreak: { p: 'agro', live: true }, trBreak: { p: 'agro', live: true }, impFade: { p: 'agro', live: true }, dca: { live: true } } });
     await w.run();
     const by = Object.fromEntries(w.db.watch.items.map(x => [x.id, x]));
-    assert.deepEqual(Object.keys(by).sort(), ['dca', 'impFade', 'lvlBounce', 'trBreak']);
+    assert.deepEqual(Object.keys(by).sort(), ['dca', 'impFade', 'lvlBreak', 'trBreak']);
     assert.equal(by.impFade.sym, 'ZZZUSDT'); assert.ok(by.impFade.k);
     assert.match(by.dca.t, /Щойно відкрито угоду/);
     const idle = world({ strat: { trBreak: { p: 'calm', live: true }, dca: { live: true } } });
@@ -110,7 +110,13 @@ test('чого чекає стратегія: рівень зверху — на
     assert.equal(a.sig, null); assert.equal(a.watch.k, 'level'); assert.equal(a.watch.p, b.watch.p); assert.equal(a.watch.dir, -b.watch.dir);
     assert.ok(Math.abs(a.watch.d - Math.abs(a.watch.p / c.c[399] - 1) * 100) < 0.01);
     assert.equal(SC.liveState('lvlBreak', c, { p: 'agro', own: { minNatr: 3 } }).watch.k, 'calm');
-    const m = SC.liveState('impFade', c, { p: 'agro', own: { minNatr: 0.05 } }).watch; assert.equal(m.k, 'move'); assert.ok(m.now < m.need);
+    assert.equal(SC.liveState('impFade', c, { p: 'agro', own: { minNatr: 0.05 } }).watch.k, 'short', 'розмах рахується за добу');
+    // доба спокійних свічок: «Затухання» чекає розмаху доби, «Продовження» — відходу від мінімуму, далі — руху у %
+    const d = { t: [], o: [], h: [], l: [], c: [], v: [] };
+    for (let i = 0; i < 1500; i++) { const x = 100 + 4 * Math.sin(i / 300); d.t.push(i); d.o.push(x); d.h.push(x + 0.3); d.l.push(x - 0.3); d.c.push(x); d.v.push(10); }
+    const f = SC.liveState('impFade', d, { p: 'agro', own: { minNatr: 0.05 } }).watch; assert.equal(f.k, 'range'); assert.ok(f.now < f.need);
+    const r = SC.liveState('impCont', d, { p: 'agro', own: { minNatr: 0.05 } }).watch; assert.equal(r.k, 'rise'); assert.ok(r.now < r.need);
+    const m = SC.liveState('impFade', d, { p: 'agro', own: { minNatr: 0.05, range: 5 } }).watch; assert.equal(m.k, 'movePct'); assert.ok(m.now < m.need);
     assert.equal(SC.liveState('impCont', c, { p: 'agro', own: { minNatr: 0.05 } }).watch.k, 'short', 'доби свічок ще немає');
 });
 

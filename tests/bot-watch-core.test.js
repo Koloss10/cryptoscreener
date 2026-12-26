@@ -11,6 +11,8 @@ test('рядок: рівень, лінія, заявка, імпульс, спо
     assert.deepEqual([t({ k: 'level', p: 3420, d: 0.4, dir: -1 }).title, t({ k: 'level', p: 3420, d: 0.4, dir: -1 }).text], ['ETH', 'Рівень 3420: до нього 0,4 %, вхід у Short']);
     assert.equal(t({ k: 'line', p: 1.5, d: 1, dir: 1 }).text, 'Похила лінія 1,5: до неї 1 %, вхід у Long');
     assert.equal(t({ k: 'move', now: 1.2, need: 4, win: 5 }).text, 'Рух за 5 хв — 1,2 NATR, потрібно від 4'); assert.equal(t({ k: 'move', now: 1, need: 4, win: 5 }).near, 0.25);
+    assert.equal(t({ k: 'movePct', now: 2.5, need: 6.03, win: 119 }).text, 'Рух за 119 хв — 2,5 %, потрібно від 6,03 %');
+    assert.equal(t({ k: 'range', now: 12, need: 57.1 }).text, 'Розмах доби 12 %, потрібно від 57,1 %');
     assert.match(t({ k: 'calm', now: 0.1, need: 0.3 }).text, /надто спокійна/); assert.equal(t({ k: 'text', t: 'чекає' }).text, 'чекає');
     assert.equal(t({ k: 'нове' }).text, 'Шукає вхід'); assert.equal(t({ k: 'constructor' }).text, 'Шукає вхід'); assert.equal(t({ k: 'nolevel', b: 'pause' }).block, 'пауза після угоди');
 });
