@@ -25,7 +25,8 @@ export async function runAlerts(d) {
     const report = { rules: rows.length, hits: 0, sent: 0, errors: [] };
     if (!rows.length && !tests.length) return report;
 
-    const items = rows.map(row => ({ row, rule: ruleFromRow(R, row) })).filter(x => x.rule);
+    const all = rows.map(row => ({ row, rule: ruleFromRow(R, row) })).filter(x => x.rule);
+    const isForm = it => it.rule.type === 'formation', items = all.filter(it => !isForm(it)), formItems = all.filter(isForm);
     let market = null, exchange = null, universe = [];
     if (items.length) {
         try {
@@ -57,17 +58,25 @@ export async function runAlerts(d) {
         }
     }
 
+    // Формації рахує функція market за даними Bybit; тут лише читаємо готові сигнали, до біржі не ходимо
+    let forms = null;
+    if (formItems.length) {
+        try { forms = (await d.recentForms(now - R.FORM_MAX_AGE)) || []; }
+        catch (e) { report.errors.push('формації: ' + String((e && e.message) || e).slice(0, 200)); }
+    }
+
     const outbox = new Map();     // user_id → рядки для Telegram
-    if (market) {
-        const ctx = { rows: market.rows, prices: market.prices, books: market.books, oi: market.oi, newListings, now };
-        for (const it of items) {
+    const ready = [...(market ? items : []), ...(forms ? formItems : [])];
+    if (ready.length) {
+        const ctx = { ...(market ? { rows: market.rows, prices: market.prices, books: market.books, oi: market.oi } : {}), newListings, forms, now };
+        for (const it of ready) {
             const res = R.evaluate(it.rule, ctx, it.row.state || {}, it.symbols || []);
             const hits = res.hits.slice(0, MAX_HITS_PER_RULE);
-            const changed = hits.length || R.ONE_SHOT.has(it.rule.type);
+            const changed = hits.length || R.ONE_SHOT.has(it.rule.type) || (isForm(it) && String(res.state.seen) !== String((it.row.state || {}).seen));
             if (changed) await d.saveRule(it.row.id, { state: res.state, ...(hits.length ? { last_fired_at: new Date(now).toISOString() } : {}), ...(res.deactivate ? { active: false } : {}) });
             if (!hits.length) continue;
             report.hits += hits.length;
-            const lines = hits.map(h => R.telegramText(it.rule, h, exchange));
+            const lines = hits.map(h => R.telegramText(it.rule, h, isForm(it) ? 'bybit' : exchange));
             await d.insertEvents(hits.map(h => ({ user_id: it.row.user_id, rule_id: it.row.id, rule_name: it.rule.name, symbol: h.symbol, text: h.text })));
             if (it.rule.telegram) {
                 if (!outbox.has(it.row.user_id)) outbox.set(it.row.user_id, []);

@@ -33,6 +33,7 @@
             try { const b = await books.load(ex, symbol); if (b) got[ex] = b; else missing.push(ex); }
             catch (e) { errors[ex] = e.message; }
         }));
+        missing.sort((a, b) => B.EXCHANGES.indexOf(a) - B.EXCHANGES.indexOf(b));       // сталий порядок, а не «хто відповів першим»
         busy = false;
         if (id !== run) return;
         if (symbol !== window.compareSymbol()) { refresh(); return; }        // монету змінили, поки читали

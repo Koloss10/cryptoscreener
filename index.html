@@ -691,6 +691,9 @@
                     <label data-for="density">Не далі від ціни, %<input id="sa_dist" type="number" min="0.1" max="10" step="0.1" inputmode="decimal" value="2"></label>
                     <label data-for="corr">Кореляція з BTC до, %<input id="sa_max" type="number" min="-100" max="100" step="5" inputmode="numeric" value="20"></label>
                     <label data-for="funding">Фандинг від ±, %<input id="sa_rate" type="number" min="0.001" max="5" step="0.005" inputmode="decimal" value="0.05"></label>
+                    <label data-for="formation">Формація<select id="sa_form"><option value="any">будь-яка</option></select></label>
+                    <label data-for="formation">Таймфрейм<select id="sa_style"><option value="any">усі</option><option value="scalp">1 хв</option><option value="mid">5 хв</option><option value="long">15 хв</option></select></label>
+                    <label data-for="formation">Бік<select id="sa_side"><option value="any">обидва</option><option value="long">LONG</option><option value="short">SHORT</option></select></label>
                     <label data-scope>Монети<select id="saMode"><option value="list">лише ці</option><option value="all">усі (найбільші за обігом)</option><option value="except">усі, крім цих</option></select></label>
                     <label data-scope>Список<input id="saSyms" type="text" autocomplete="off" placeholder="BTC, ETH, SOL"></label>
                     <label>Не частіше ніж раз на, хв<input id="saCool" type="number" min="1" max="1440" step="1" inputmode="numeric" value="15"></label>
@@ -701,6 +704,7 @@
                     <button type="button" id="saCancel" class="lv-btn" hidden>Скасувати зміну</button>
                     <button type="button" id="saReload" class="lv-btn">Оновити</button>
                 </div>
+                <p class="lv-note" data-form-note hidden>Сервер шукає формації на 40 найліквідніших монетах Bybit. На 1 хв їх тисячі за добу, на 15 хв — сотні, тож оберіть свої монети або одну формацію. На історії жодна з них не дала стійкого плюса після комісій: це привід глянути на графік, а не порада увійти. Щоб сповіщення йшли в канал, додайте свого бота адміністратором каналу і вкажіть у «Chat ID» його @назву; туди йтимуть усі ваші алерти з галочкою «У Telegram».</p>
                 <p id="saMsg" class="lv-note" role="status"></p>
                 <div id="saRules"></div>
                 <h3 class="bo-h">Telegram</h3>

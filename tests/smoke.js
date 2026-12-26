@@ -57,6 +57,12 @@ async function run(name, fn, browser) {
 
 (async () => {
     const browser = await chromium.launch();
+    // Сторінка через http, а не file://: інакше маніфест недоступний, а Chromium інколи губить localStorage після перезавантаження
+    const server = http.createServer((req, res) => {
+        const f = path.join(__dirname, '..', req.url === '/' ? 'index.html' : req.url.split('?')[0]);
+        fs.readFile(f, (err, data) => { if (err) { res.writeHead(404); res.end(); } else { res.writeHead(200); res.end(data); } });
+    }).listen(0);
+    const port = server.address().port;
 
     // --- меню профілю: імʼя й вигляд на цьому пристрої, власний акаунт Scope (окремий від Pilot) ---
     await run('profile menu: opens from the avatar, saves name, colour and start tab on this device, shows a guest account', async page => {
@@ -976,7 +982,7 @@ async function run(name, fn, browser) {
     const LINK_RE = /^cs[0-9a-f]{20}$/;
 
     // session: сесія в localStorage (null — не ввійшли); afterLogin/afterVerify — що поверне сервер входу
-    async function tradeSetup(page, { session = fakeSession('aal2', VERIFIED), conns = [ACTIVE], fn, afterLogin = fakeSession('aal1', []), afterVerify = fakeSession('aal2', VERIFIED) } = {}) {
+    async function tradeSetup(page, { session = fakeSession('aal2', VERIFIED), conns = [ACTIVE], fn, afterLogin = fakeSession('aal1', []), afterVerify = fakeSession('aal2', VERIFIED), url: pageUrl = PAGE } = {}) {
         const calls = { exchange: [], auth: [], rest: [], rpc: [], conns };
         await page.addInitScript(([key, s]) => {
             window.WebSocket = class { close() {} };
@@ -1019,7 +1025,7 @@ async function run(name, fn, browser) {
             }
             return json(404, {});
         });
-        await page.goto(PAGE + '#trade'); await page.waitForTimeout(700);
+        await page.goto(pageUrl + '#trade'); await page.waitForTimeout(700);
         return calls;
     }
     const acceptDialogs = (page, store) => page.on('dialog', d => { store.push(d.message()); d.accept(); });
@@ -1923,13 +1929,33 @@ async function run(name, fn, browser) {
         return db;
     }
 
+    await run('server alerts: a formation rule is saved with its filters and shown in plain words', async page => {
+        await tradeSetup(page);
+        const db = await alertRoutes(page);
+        await page.evaluate(() => window.openTab('alerts', document.getElementById('nav-alerts')));
+        await page.waitForSelector('#saMain:not([hidden])');
+        assert.equal(await page.isVisible('#sa_form'), false);
+        await page.selectOption('#saType', 'formation');
+        assert.equal(await page.isVisible('[data-form-note]'), true);
+        assert.equal(await page.inputValue('#sa_style'), 'long');
+        await page.selectOption('#sa_form', 'double'); await page.selectOption('#sa_side', 'short'); await page.fill('#saSyms', 'BTC, eth');
+        if (process.env.SHOTS) { await page.setViewportSize({ width: 360, height: 800 }); await page.locator('#saForm').scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.SHOTS}/form-alert.png` }); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); }
+        await page.click('#saSave');
+        await page.waitForFunction(() => /Подвійна вершина/.test(document.getElementById('saRules').textContent));
+        const b = db.rpc.find(x => x.name === 'alert_save').body;
+        assert.deepEqual([b.p_type, b.p_params, b.p_scope], ['formation', { form: 'double', style: 'long', side: 'short' }, { mode: 'list', symbols: ['BTCUSDT', 'ETHUSDT'] }]);
+        assert.match(await page.textContent('#saRules'), /Подвійна вершина \/ дно, 15m, SHORT/);
+        await page.click('#saRules [data-sa="edit"]');
+        assert.equal(await page.inputValue('#sa_form'), 'double'); assert.equal(await page.inputValue('#sa_side'), 'short');
+    }, browser);
+
     await run('server alerts: without a session only the sign-in hint is shown', async page => {
         await tradeSetup(page, { session: null });
         await page.evaluate(() => window.openTab('alerts', document.getElementById('nav-alerts')));
         await page.waitForTimeout(300);
         assert.equal(await page.isVisible('#saMain'), false);
         assert.match(await page.textContent('#saGate'), /Увійдіть в акаунт Scope/);
-        assert.equal(await page.locator('#saType option').count(), 10);
+        assert.equal(await page.locator('#saType option').count(), 11);
     }, browser);
 
     await run('server alerts: add, edit and delete a rule via RPC; Telegram token goes once and leaves the page', async page => {
@@ -1997,7 +2023,7 @@ async function run(name, fn, browser) {
             const real = window.setInterval; window.setInterval = (f, ms, ...a) => real(f, ms === 30000 ? 300 : ms, ...a);
         });
         const ev = (id, text) => ({ id, rule_name: 'Рух', symbol: 'ETHUSDT', text, created_at: '2026-12-25T07:00:00Z' });
-        await tradeSetup(page);
+        await tradeSetup(page, { url: `http://127.0.0.1:${port}/` });
         const db = await alertRoutes(page, { events: [ev(5, 'старе')] });
         await page.evaluate(() => window.openTab('alerts', document.getElementById('nav-alerts')));
         await page.waitForFunction(() => /старе/.test(document.getElementById('saEvents').textContent));
@@ -2609,12 +2635,6 @@ async function run(name, fn, browser) {
         assert.match(await cmpRow(page, 'mexc'), /хв/);
     }, browser);
 
-    // «Скачати .html» -> автономний файл має відкриватись без помилок (потрібен http, не file://)
-    const server = http.createServer((req, res) => {
-        const f = path.join(__dirname, '..', req.url === '/' ? 'index.html' : req.url.split('?')[0]);
-        fs.readFile(f, (err, data) => { if (err) { res.writeHead(404); res.end(); } else { res.writeHead(200); res.end(data); } });
-    }).listen(0);
-    const port = server.address().port;
     await run('installable site: manifest and icons are served next to the page and are linked from it', async page => {
         await page.route('**/api/v3/**', r => r.abort());
         await page.goto('http://127.0.0.1:' + port + '/'); await page.waitForTimeout(300);
