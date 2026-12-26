@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://www.okx.com https://api.bitget.com https://api.gateio.ws https://fapi.binance.com wss://fstream.binance.com https://api.binance.com https://data-api.binance.vision https://api.bybit.com https://ozffbhmfyoerdiosbfqq.supabase.co https://raw.githubusercontent.com https://www.deribit.com https://api.telegram.org https://o4512438054551552.ingest.de.sentry.io; object-src 'none'; base-uri 'none'; form-action 'self'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://www.okx.com https://api.bitget.com https://api.gateio.ws https://fapi.binance.com https://fapi.asterdex.com https://api.hyperliquid.xyz wss://fstream.binance.com https://api.binance.com https://data-api.binance.vision https://api.bybit.com https://ozffbhmfyoerdiosbfqq.supabase.co https://raw.githubusercontent.com https://www.deribit.com https://api.telegram.org https://o4512438054551552.ingest.de.sentry.io; object-src 'none'; base-uri 'none'; form-action 'self'">
     <title>Okavo Scope — скринер криптовалют</title>
     <meta name="description" content="Скринер графіків ф'ючерсів, плотності в стакані, алерти 24/7, лістинги, формації, торгівля на Demo/Testnet і бот.">
     <meta name="theme-color" content="#0B0D12">
@@ -135,11 +135,12 @@
                 </div>
                 <div id="coInd" class="co-ind panel" role="group" aria-label="Індикатори графіка" hidden></div>
                 <div id="coCharts" class="co-charts"></div>
+                <p id="coSecNote" class="lv-note" role="status" hidden></p>
                 <div id="coOiWrap" class="co-oi">
                     <div class="co-oi-head"><span class="lv-mu">Відкритий інтерес</span><span id="coOiInfo" class="lv-mu"></span></div>
                     <canvas id="coOi" class="co-oi-canvas" role="img" aria-label="Відкритий інтерес"></canvas>
                 </div>
-                <p class="lv-note">Пробіл або ↓ — наступна монета, ↑ — попередня, Alt+1…6 — таймфрейм. Колесо або щипок — масштаб, перетягування — прокрутка. Шкалу ціни праворуч можна тягнути вгору й униз або крутити колесом над нею; подвійний клік по шкалі або «A» — автомасштаб. Лінії зберігаються для кожної монети в цьому браузері. «🔔 Алерт» відкриває форму алерту з ціною, на яку ви торкнулися; «🔔 На лінію» — з останньою трендовою лінією, яку ви намалювали. Це аналітика, а не рекомендація.</p>
+                <p class="lv-note">Пробіл або ↓ — наступна монета, ↑ — попередня, Alt+1…6 — таймфрейм, S — знімок графіка. Колесо або щипок — масштаб, перетягування — прокрутка. Шкалу ціни праворуч можна тягнути вгору й униз або крутити колесом над нею; подвійний клік по шкалі або «A» — автомасштаб. Лінії зберігаються для кожної монети в цьому браузері. «🔔 Алерт» відкриває форму алерту з ціною, на яку ви торкнулися; «🔔 На лінію» — з останньою трендовою лінією, яку ви намалювали. Це аналітика, а не рекомендація.</p>
             </div>
             <aside class="co-side" aria-label="Монети">
                 <div class="co-tools">
@@ -147,6 +148,7 @@
                     <label class="ch-check"><input id="coOiOn" type="checkbox"> Відкритий інтерес</label>
                 </div>
                 <details class="ch-more"><summary>Підсвітка</summary><div class="lv-filters" id="coHl"></div></details>
+                <details class="ch-more"><summary>Колонки:&nbsp;<span id="coColsCount"></span></summary><div class="co-cols" id="coCols"></div></details>
                 <div class="co-list"><table class="lv-table co-table"><thead id="coHead"></thead><tbody id="coBody"></tbody></table></div>
             </aside>
         </div>
@@ -226,7 +228,8 @@
             <label>Розмір від, тис. $<input id="dsMinUsd" type="number" min="0" step="50" inputmode="decimal"></label>
             <label>Відстань до ціни до, %<input id="dsMaxDist" type="number" min="0.05" step="0.1" inputmode="decimal"></label>
             <label title="Один список для «Скринера» й «Плотностей»">Чорний список<input type="text" data-blacklist placeholder="PEPE, DOGE" autocomplete="off" spellcheck="false"></label>
-            <span class="ch-group" id="dsSrc" role="group" aria-label="Джерело"><button type="button" class="ch-chip" data-src="live">Наживо</button><button type="button" class="ch-chip" data-src="server" title="Рахує сервер цілодобово, навіть коли сторінку закрито">Сервер 24/7</button></span>
+            <span class="ch-group" id="dsSrc" role="group" aria-label="Джерело"><button type="button" class="ch-chip" data-src="live">Наживо</button><button type="button" class="ch-chip" data-src="all" title="Binance, Bybit, OKX, Bitget, Gate, Hyperliquid і Aster">Усі біржі</button><button type="button" class="ch-chip" data-src="server" title="Рахує сервер цілодобово, навіть коли сторінку закрито">Сервер 24/7</button></span>
+            <label id="dsExWrap" hidden>Біржа<select id="dsEx"></select></label>
             <span class="ch-group" id="dsMode" role="group" aria-label="Вигляд"><button type="button" class="ch-chip" data-mode="table">Таблиця</button><button type="button" class="ch-chip" data-mode="map">Карта</button></span>
         </div>
         <div id="dsMapWrap" class="ds-map" hidden>
@@ -237,7 +240,7 @@
         <div class="lv-wrap" id="dsTableWrap">
             <table class="lv-table"><thead id="dsHead"></thead><tbody id="dsBody"></tbody></table>
         </div>
-        <p class="lv-note">Крупні лімітні заявки в книзі: рівень, що в ≥ 8 разів більший за медіанний рівень свого боку. Книга береться по 1000 рівнів, тому видно лише в межах колонки «Глибина книги» (для BTC це лише десяті частки відсотка, для дрібних монет — кілька %). Монети опитуються по черзі, тож кожна оновлюється раз на ≈ 75 с; монета з відкритого графіка — частіше. «Сервер 24/7» — 40 найбільших монет Bybit раз на хвилину, навіть коли сторінку закрито: там видно, скільки годин заявка стоїть насправді. «Розїдання» — за скільки хвилин плотність зʼїсть поточний обсяг торгів. Заявки можуть зникнути до того, як ціна їх торкнеться. Це аналітика, а не рекомендація.</p>
+        <p class="lv-note">Крупні лімітні заявки в книзі: рівень, що в ≥ 8 разів більший за медіанний рівень свого боку. Книга береться по 1000 рівнів, тому видно лише в межах колонки «Глибина книги» (для BTC це лише десяті частки відсотка, для дрібних монет — кілька %). Монети опитуються по черзі, тож кожна оновлюється раз на ≈ 75 с; монета з відкритого графіка — частіше. «Сервер 24/7» — 40 найбільших монет Bybit раз на хвилину, навіть коли сторінку закрито: там видно, скільки годин заявка стоїть насправді. «Розїдання» — за скільки хвилин плотність зʼїсть поточний обсяг торгів. Заявки можуть зникнути до того, як ціна їх торкнеться. Це аналітика, а не рекомендація. «Усі біржі» — сім бірж разом, поки відкрита ця вкладка: повне коло близько 75 с. На Hyperliquid рівні згруповано, бо біржа віддає лише 20 рівнів на бік.</p>
     </section>
 
     <section id="view-listings" class="tab-view hidden panel p-3.5">
@@ -422,6 +425,18 @@
         </form>
         <p id="cmMsg" class="lv-note lv-warn" role="status"></p>
         <p id="cmSummary" class="lv-note" role="status"></p>
+        <div id="arPanel" class="ar-panel">
+            <div class="lv-top"><h3>На вашу суму</h3><span id="arState" class="lv-mu" role="status"></span></div>
+            <div class="lv-filters">
+                <label>Сума на кожну біржу, $<input id="arUsd" type="number" min="10" max="1000000" step="100" inputmode="decimal"></label>
+                <div class="lv-row" style="align-self:end;margin:0"><button type="button" id="arGo" class="lv-btn lv-on">Порахувати</button></div>
+            </div>
+            <p id="arBest" class="lv-note" aria-live="polite">Натисніть «Порахувати»: Scope прочитає стакани семи бірж і покаже, чи лишиться щось після комісій.</p>
+            <div class="lv-wrap"><table class="lv-table"><thead><tr><th>Купити</th><th>Продати</th><th>Ціна купівлі</th><th>Ціна продажу</th><th>Різниця</th><th>Комісії</th><th>Чисто</th><th>Чисто, $</th><th title="Скільки отримає пара позицій за одне нарахування фандингу; у бірж різні години нарахування">Фандинг</th></tr></thead><tbody id="arBody"></tbody></table></div>
+            <p id="arNote" class="lv-note"></p>
+            <details class="ch-more"><summary>Комісії бірж</summary><div class="lv-filters" id="arFees"></div></details>
+            <p class="lv-note">Ціни — середні за стаканом саме на вашу суму. «Комісії» — чотири ринкові угоди: відкрити й закрити обидві позиції. «Чисто» — якщо потім ціни на біржах зійдуться; вони можуть і розійтися ще більше. Поки читаються стакани, ціни рухаються. Okavo нічого не купує, це аналітика.</p>
+        </div>
         <div class="lv-wrap">
             <table class="lv-table"><thead><tr><th>Біржа</th><th>Ціна</th><th>Від медіани</th><th>24г</th><th>Обсяг 24г</th><th>Відкр. інтерес</th><th>Фандинг</th><th>Стіна</th><th>Дані</th></tr></thead><tbody id="cmBody"></tbody></table>
         </div>
@@ -685,6 +700,9 @@
                     <label data-for="density">Не далі від ціни, %<input id="sa_dist" type="number" min="0.1" max="10" step="0.1" inputmode="decimal" value="2"></label>
                     <label data-for="corr">Кореляція з BTC до, %<input id="sa_max" type="number" min="-100" max="100" step="5" inputmode="numeric" value="20"></label>
                     <label data-for="funding">Фандинг від ±, %<input id="sa_rate" type="number" min="0.001" max="5" step="0.005" inputmode="decimal" value="0.05"></label>
+                    <label data-for="formation">Формація<select id="sa_form"><option value="any">будь-яка</option></select></label>
+                    <label data-for="formation">Таймфрейм<select id="sa_style"><option value="any">усі</option><option value="scalp">1 хв</option><option value="mid">5 хв</option><option value="long">15 хв</option></select></label>
+                    <label data-for="formation">Бік<select id="sa_side"><option value="any">обидва</option><option value="long">LONG</option><option value="short">SHORT</option></select></label>
                     <label data-scope>Монети<select id="saMode"><option value="list">лише ці</option><option value="all">усі (найбільші за обігом)</option><option value="except">усі, крім цих</option></select></label>
                     <label data-scope>Список<input id="saSyms" type="text" autocomplete="off" placeholder="BTC, ETH, SOL"></label>
                     <label>Не частіше ніж раз на, хв<input id="saCool" type="number" min="1" max="1440" step="1" inputmode="numeric" value="15"></label>
@@ -695,6 +713,7 @@
                     <button type="button" id="saCancel" class="lv-btn" hidden>Скасувати зміну</button>
                     <button type="button" id="saReload" class="lv-btn">Оновити</button>
                 </div>
+                <p class="lv-note" data-form-note hidden>Сервер шукає формації на 40 найліквідніших монетах Bybit. На 1 хв їх тисячі за добу, на 15 хв — сотні, тож оберіть свої монети або одну формацію. На історії жодна з них не дала стійкого плюса після комісій: це привід глянути на графік, а не порада увійти. Щоб сповіщення йшли в канал, додайте свого бота адміністратором каналу і вкажіть у «Chat ID» його @назву; туди йтимуть усі ваші алерти з галочкою «У Telegram».</p>
                 <p id="saMsg" class="lv-note" role="status"></p>
                 <div id="saRules"></div>
                 <h3 class="bo-h">Telegram</h3>
@@ -758,17 +777,22 @@
     <script src="js/shell/market-server.js" defer></script>
     <script src="js/shell/voice-core.js" defer></script>
     <script src="js/shell/voice.js" defer></script>
-    <script src="js/coins/coins-core.js" defer></script>
     <script src="js/charts/levels-core.js" defer></script>
     <script src="js/density/densmap-core.js" defer></script>
+    <script src="js/charts/formula-core.js" defer></script>
     <script src="js/charts/indicators-core.js" defer></script>
+    <script src="js/coins/coins-metrics.js" defer></script>
+    <script src="js/coins/coins-core.js" defer></script>
     <script src="js/charts/charts-core.js" defer></script>
     <script src="js/trade/assist-core.js" defer></script>
     <script src="js/feeds/feed.js" defer></script>
     <script src="js/feeds/bybit-feed.js" defer></script>
+    <script src="js/feeds/seconds.js" defer></script>
     <script src="js/feeds/exchange-live.js" defer></script>
     <script src="js/feeds/okx-source.js" defer></script>
+    <script src="js/feeds/exchange-books.js" defer></script>
     <script src="js/compare/compare-core.js" defer></script>
+    <script src="js/compare/arb-core.js" defer></script>
     <script src="js/alerts/alert-rules.js" defer></script>
     <script src="js/listings/listings-core.js" defer></script>
     <script src="js/psych/psych-core.js" defer></script>
@@ -782,10 +806,13 @@
     <script src="js/shell/data.js" defer></script>
     <script src="js/charts/charts-wizard.js" defer></script>
     <script src="js/charts/charts.js" defer></script>
+    <script src="js/coins/my-trades-core.js" defer></script>
+    <script src="js/coins/my-trades.js" defer></script>
     <script src="js/coins/coins.js" defer></script>
     <script src="js/trade/assist.js" defer></script>
     <script src="js/density/dens.js" defer></script>
     <script src="js/compare/compare.js" defer></script>
+    <script src="js/compare/arb.js" defer></script>
     <script src="js/alerts/server-alerts.js" defer></script>
     <script src="js/listings/listings.js" defer></script>
     <script src="js/psych/psych.js" defer></script>

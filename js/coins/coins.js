@@ -1,6 +1,6 @@
 // Вкладка «Монети»: великий графік вибраної монети (той самий інтерактивний графік, що й у сітці «Графіків»:
 // масштаб, прокрутка, хрестик) і поруч список монет потоку з метриками й підсвіткою за порогами.
-// Пробіл / ↓ — наступна монета, ↑ — попередня, Alt+1…6 — таймфрейм. Режим «4 графіки» — 1m, 5m, 15m, 4h однієї монети.
+// Пробіл / ↓ — наступна монета, ↑ — попередня, Alt+1…6 — таймфрейм, S — знімок графіка. Режим «4 графіки» — 1m, 5m, 15m, 4h однієї монети.
 // Під графіком — відкритий інтерес з біржі (Binance Futures, при збої — Bybit). Логіка — coins-core.js.
 (function () {
     'use strict';
@@ -10,7 +10,8 @@
     const OI_TTL = 60e3;
     let st = load();
     let tool = '';            // інструмент малювання на великому графіку: hline / trend / alert (до першого натискання)
-    let rows = [];
+    let rows = [];                   // рядки потоку разом з вибраними додатковими метриками
+    const setRows = list => { rows = visible() ? window.CoinsMetrics.extend(list, s => window.liveFeed.getCandles(s), st.cols) : list; };
     let listed = [];                 // монети в поточному порядку списку
     const oi = new Map();            // «джерело|монета|tf» → { at, points, pending, failed }
 
@@ -38,18 +39,26 @@
             case 'natr': return v === null || v === undefined ? '—' : v.toFixed(2) + '%';
             case 'x': return v === null || v === undefined ? '—' : '×' + v.toFixed(1);
             case 'count': return count(v);
+            case 'part':
             case 'corr': return v === null || v === undefined ? '—' : Math.round(v) + '%';
             case 'int': return v === null || v === undefined ? '—' : String(Math.round(v));
+            case 'signInt': return v === null || v === undefined ? '—' : (Math.round(v) > 0 ? '+' : '') + Math.round(v);
+            case 'num2': return v === null || v === undefined ? '—' : v.toFixed(2);
+            case 'usdSign': return v === null || v === undefined ? '—' : (v < 0 ? '−' : '+') + usd(Math.abs(v));
             case 'fund': return v === null || v === undefined ? '—' : (v * 100).toFixed(4) + '%';
             default: return String(v);
         }
     }
-    const tone = (r, col) => col.fmt === 'pct' && typeof r[col.key] === 'number' ? (r[col.key] >= 0 ? 'lv-up' : 'lv-dn') : '';
+    const SIGNED = ['pct', 'signInt', 'usdSign'];
+    const tone = (r, col) => SIGNED.includes(col.fmt) && typeof r[col.key] === 'number' ? (r[col.key] >= 0 ? 'lv-up' : 'lv-dn') : '';
 
     // ---------- графіки ----------
     const OPTS = JSON.stringify({ showVol: true, dayRange: true, ema: [], levels: true, trends: true, walls: true, minTouches: 3 });
+    // На секундах авторівні зливаються в один (їх допуск — частки відсотка), тож їх не малюємо
+    const SEC_OPTS = JSON.stringify({ ...JSON.parse(OPTS), dayRange: false, levels: false, trends: false });
+    const isSec = tf => K.SEC_TFS.includes(tf);
     function cardHtml(tf, big) {
-        return `<article class="ch-card co-card" data-sym="${esc(st.sym)}" data-tf="${tf}" data-vk="coins|${tf}${big ? '' : '|q'}" data-bars="${big ? 200 : 120}" data-opts='${OPTS}' data-draw="1"${big && tool ? ` data-tool="${tool}"` : ''}>
+        return `<article class="ch-card co-card" data-sym="${esc(st.sym)}" data-tf="${tf}" data-vk="coins|${tf}${big ? '' : '|q'}" data-bars="${big ? 200 : 120}" data-opts='${isSec(tf) ? SEC_OPTS : OPTS}'${isSec(tf) ? ' data-feed="seconds"' : ''} data-draw="1"${big && tool ? ` data-tool="${tool}"` : ''}>
   ${big ? '' : `<header class="ch-head"><span class="lv-mu">${tf}</span></header>`}
   <canvas class="ch-canvas${big ? ' co-big' : ''}${big && hasPanes() ? ' co-has-panes' : ''}" role="img" aria-label="Графік ${esc(st.sym.replace(/USDT$/, ''))} ${tf}: колесо або щипок — масштаб, перетягування — прокрутка, подвійний клік — до останніх свічок"></canvas>
 </article>`;
@@ -62,14 +71,44 @@
             box.classList.toggle('co-quad', st.quad);
             box.innerHTML = st.quad ? K.QUAD.map(tf => cardHtml(tf, false)).join('') : cardHtml(st.tf, true);
         }
+        syncSeconds();
+        if (window.myTrades) window.myTrades.load(st.sym);
         if (window.ScopeCharts) box.querySelectorAll('.ch-card').forEach(c => window.ScopeCharts.draw(c));
+    }
+
+    // ---------- секундні свічки (seconds.js): потік угод лише поки відкрито цей графік ----------
+    const SEC_REDRAW = 500;
+    let secDirty = false, secTimer = null;
+    const seconds = window.SecondsFeed ? window.SecondsFeed.createSeconds({ onChange: () => { secDirty = true; } }) : null;
+    const secWanted = () => !!seconds && visible() && !document.hidden && !st.quad && isSec(st.tf);
+    function syncSeconds() {
+        const on = secWanted();
+        $('coSecNote').hidden = st.quad || !isSec(st.tf);
+        if (!on) { if (seconds) seconds.stop(); clearInterval(secTimer); secTimer = null; return; }
+        seconds.watch(st.sym, feedSource());
+        renderSecNote();
+        if (!secTimer) secTimer = setInterval(() => {
+            if (!secWanted()) { syncSeconds(); return; }
+            if (!secDirty) return;
+            secDirty = false;
+            renderSecNote();
+            const card = bigCard();
+            if (card && window.ScopeCharts) window.ScopeCharts.draw(card);
+        }, SEC_REDRAW);
+    }
+    function renderSecNote() {
+        const { status, minutes } = seconds.info();
+        const have = minutes >= 1 ? `Зараз є ${Math.floor(minutes)} хв історії, далі графік росте сам (до години). ` : '';
+        $('coSecNote').textContent = status === 'loading' ? 'Завантажую угоди…'
+            : status === 'error' ? 'Біржа не відповідає, пробую ще раз…'
+            : `${have}Секундні свічки складаються з угод, поки відкрито цей графік${status === 'nohistory' ? '; минулі угоди біржа не віддала' : ''}.`;
     }
 
     // ---------- шапка монети ----------
     function renderHead() {
         const r = rows.find(x => x.symbol === st.sym);
         $('coSym').textContent = st.sym.replace(/USDT$/, '') + '/USDT';
-        $('coTf').innerHTML = K.TFS.map((t, i) => `<button type="button" class="ch-chip${!st.quad && t === st.tf ? ' ch-on' : ''}" data-tf="${t}" aria-pressed="${!st.quad && t === st.tf}" title="Alt+${i + 1}">${t}</button>`).join('')
+        $('coTf').innerHTML = K.TFS.map(t => `<button type="button" class="ch-chip${!st.quad && t === st.tf ? ' ch-on' : ''}" data-tf="${t}" aria-pressed="${!st.quad && t === st.tf}"${K.HOT_TFS.includes(t) ? ` title="Alt+${K.HOT_TFS.indexOf(t) + 1}"` : ''}>${t}</button>`).join('')
             + `<button type="button" class="ch-chip${st.quad ? ' ch-on' : ''}" data-quad aria-pressed="${st.quad}" title="1m, 5m, 15m і 4h однієї монети">4 графіки</button>`;
         const items = r ? [
             ['Ціна', price(r.price)], ['5хв', pct(r.chg5)], ['1г', pct(r.chg60)], ['24г', pct(r.chg24)],
@@ -150,11 +189,12 @@
     function renderList() {
         const sorted = K.filterList(K.sortList(rows, st.sortKey, st.sortDir), $('coSearch').value);
         listed = sorted.map(r => r.symbol);
+        const cols = K.colsOf(st.cols);
         const arrow = k => (st.sortKey === k ? (st.sortDir === 'asc' ? ' ↑' : ' ↓') : '');
-        $('coHead').innerHTML = `<tr><th scope="col"><button type="button" data-sort="symbol">Монета${arrow('symbol')}</button></th>${K.COLS.map(c => `<th scope="col"><button type="button" data-sort="${c.key}">${c.label}${arrow(c.key)}</button></th>`).join('')}</tr>`;
+        $('coHead').innerHTML = `<tr><th scope="col"><button type="button" data-sort="symbol">Монета${arrow('symbol')}</button></th>${cols.map(c => `<th scope="col"${c.hint ? ` title="${esc(c.hint)}"` : ''}><button type="button" data-sort="${c.key}">${c.label}${arrow(c.key)}</button></th>`).join('')}</tr>`;
         $('coBody').innerHTML = sorted.map(r => `<tr data-sym="${esc(r.symbol)}" tabindex="0"${r.symbol === st.sym ? ' class="co-on" aria-selected="true"' : ''}>
-  <th scope="row">${esc(r.symbol.replace(/USDT$/, ''))}</th>${K.COLS.map(c => `<td class="${tone(r, c)}${K.hot(r, c.key, st.thresholds) ? ' lv-hot' : ''}">${esc(cell(r, c))}</td>`).join('')}</tr>`).join('')
-            || `<tr><td colspan="${K.COLS.length + 1}" class="lv-mu">${rows.length ? 'Жодна монета не підходить під пошук.' : 'Чекаю дані з біржі…'}</td></tr>`;
+  <th scope="row">${esc(r.symbol.replace(/USDT$/, ''))}</th>${cols.map(c => `<td class="${tone(r, c)}${K.hot(r, c.key, st.thresholds) ? ' lv-hot' : ''}">${esc(cell(r, c))}</td>`).join('')}</tr>`).join('')
+            || `<tr><td colspan="${cols.length + 1}" class="lv-mu">${rows.length ? 'Жодна монета не підходить під пошук.' : 'Чекаю дані з біржі…'}</td></tr>`;
     }
 
     function render() {
@@ -185,7 +225,9 @@
             + `<button type="button" class="ch-chip" data-act="auto" title="Автомасштаб шкали ціни">A</button>`
             + `<button type="button" class="ch-chip${indOpen ? ' ch-on' : ''}" data-act="ind" aria-expanded="${indOpen}" aria-controls="coInd">ƒ Індикатори${indCount() ? ' · ' + indCount() : ''}</button>`
             + `<button type="button" class="ch-chip" data-act="assist" title="Торговий помічник: сигнал і план угоди для цієї монети" aria-controls="asPanel">🤖 Помічник</button>`
-            + (tool ? `<span class="lv-mu co-hint">${HINTS[tool]}</span>` : '');
+            + '<button type="button" class="ch-chip" data-act="shot" title="Зберегти знімок графіка (клавіша S)">📷 Знімок</button>'
+            + (window.myTrades ? `<button type="button" class="ch-chip${window.myTrades.isOn() ? ' ch-on' : ''}" data-act="mine" aria-pressed="${window.myTrades.isOn()}" title="Угоди серверного бота Scope на графіку">⇅ Мої угоди</button>` : '')
+            + (tool ? `<span class="lv-mu co-hint">${HINTS[tool]}</span>` : window.myTrades && window.myTrades.note(st.sym) ? `<span class="lv-mu co-hint">${esc(window.myTrades.note(st.sym))}</span>` : '');
         renderIndPanel();
     }
 
@@ -211,14 +253,25 @@
                 `<label class="co-ind-p">${PARAM_LBL[k] || k}<input type="number" inputmode="decimal" data-ind="${id}" data-k="${k}" min="${min}" max="${max}" step="${k === 'mult' ? 0.1 : 1}" value="${it[k]}"></label>`).join('');
             return `<div class="co-ind-row"><label class="co-ind-on"><input type="checkbox" data-ind="${id}" data-k="on"${it.on ? ' checked' : ''}${full ? ' disabled' : ''}> ${d.name}</label>${inputs}</div>`;
         };
+        const own = id => {
+            const it = s[id], err = it.text.trim() ? window.FormulaCore.check(it.text) : '';
+            const full = !it.on && it.where === 'pane' && panes >= I.MAX_PANES;
+            return `<div class="co-ind-row"><label class="co-ind-on"><input type="checkbox" data-ind="${id}" data-k="on"${it.on ? ' checked' : ''}${full ? ' disabled' : ''}> ${I.DEFS[id].name}</label>
+<input class="co-ind-f" type="text" data-ind="${id}" data-k="text" maxlength="${window.FormulaCore.MAX_TEXT}" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ema(close, 9) - ema(close, 21)" aria-label="${I.DEFS[id].name}" value="${esc(it.text)}">
+<select data-ind="${id}" data-k="where" aria-label="Де малювати"><option value="pane"${it.where === 'pane' ? ' selected' : ''}>панель</option><option value="overlay"${it.where === 'overlay' ? ' selected' : ''}>на графіку</option></select>${err ? `<span class="co-ind-err" role="alert">${esc(err)}</span>` : ''}</div>`;
+        };
         box.innerHTML = `<p class="co-ind-cap">На графіку</p>${I.ORDER.filter(id => I.DEFS[id].kind === 'overlay').map(row).join('')}
-<p class="co-ind-cap">Панелі під графіком <span class="lv-mu">(до ${I.MAX_PANES})</span></p>${I.ORDER.filter(id => I.DEFS[id].kind === 'pane').map(row).join('')}`;
+<p class="co-ind-cap">Панелі під графіком <span class="lv-mu">(до ${I.MAX_PANES})</span></p>${I.ORDER.filter(id => I.DEFS[id].kind === 'pane').map(row).join('')}
+<p class="co-ind-cap">Свої формули</p>${I.ORDER.filter(id => I.DEFS[id].kind === 'own').map(own).join('')}
+<details class="co-ind-help"><summary>Як писати формулу</summary><p>Ряди: ${window.FormulaCore.SERIES.join(', ')}. Дії: + − * / &gt; &lt; і дужки (порівняння дає 1 або 0).</p>
+<p>Функції з періодом: sma, ema, wma, rsi, highest, lowest, stdev, prev, change — наприклад rsi(close, 14); atr(14); vwap(); abs(x), sqrt(x), max(a, b), min(a, b).</p>
+<p>Приклади: (close - sma(close, 50)) / sma(close, 50) * 100 — відхилення від середньої, %; volume / sma(volume, 20) — сплеск обсягу; highest(high, 20) — на графіку.</p></details>`;
     }
     function onIndChange(e) {
         const el = e.target, S = window.ScopeCharts;
         if (!el.dataset || !el.dataset.ind || !S) return;
         const s = JSON.parse(JSON.stringify(S.indicators.get()));
-        s[el.dataset.ind][el.dataset.k] = el.dataset.k === 'on' ? el.checked : Number(el.value);
+        s[el.dataset.ind][el.dataset.k] = el.dataset.k === 'on' ? el.checked : ['text', 'where'].includes(el.dataset.k) ? el.value : Number(el.value);
         S.indicators.set(s);
         const card = bigCard();
         if (card) S.draw(card);
@@ -237,6 +290,49 @@
         st.sym = sym; save(); render();
         const tr = $('coBody').querySelector(`tr[data-sym="${sym}"]`);
         if (tr && tr.scrollIntoView) tr.scrollIntoView({ block: 'nearest' });
+    }
+
+    // ---------- вибір колонок ----------
+    function renderCols() {
+        const groups = [...new Set(K.ALL_COLS.map(c => c.group))];
+        $('coColsCount').textContent = `${st.cols.length} з ${K.ALL_COLS.length}`;
+        $('coCols').innerHTML = `<div class="ch-group"><button type="button" class="ch-chip" data-cols="base">Основні</button><button type="button" class="ch-chip" data-cols="all">Усі</button></div>`
+            + groups.map(g => `<fieldset class="co-cols-g"><legend>${esc(g)}</legend>${K.ALL_COLS.filter(c => c.group === g).map(c =>
+                `<label class="ch-check"${c.hint ? ` title="${esc(c.hint)}"` : ''}><input type="checkbox" data-col="${c.key}"${st.cols.includes(c.key) ? ' checked' : ''}> ${esc(c.label)}</label>`).join('')}</fieldset>`).join('');
+    }
+    function setCols(keys) {
+        st = K.normalizeState({ ...st, cols: keys });
+        save(); renderCols();
+        if (window.liveFeed && window.liveFeed.getRows) setRows(window.liveFeed.getRows());
+        renderList();
+    }
+
+    // ---------- знімок графіка: усе, що видно на полотнах, з підписом монети й часу → файл PNG ----------
+    function chartImage() {
+        const list = [...$('coCharts').querySelectorAll('canvas')].filter(c => c.width && c.height);
+        if (!list.length) return null;
+        const dpr = window.devicePixelRatio || 1, gap = Math.round(8 * dpr), head = Math.round(34 * dpr);
+        const perRow = list.length > 1 ? 2 : 1, cw = Math.max(...list.map(c => c.width)), ch = Math.max(...list.map(c => c.height));
+        const out = document.createElement('canvas');
+        out.width = perRow * cw + (perRow + 1) * gap;
+        out.height = head + Math.ceil(list.length / perRow) * (ch + gap);
+        const ctx = out.getContext('2d'), css = getComputedStyle(document.documentElement);
+        ctx.fillStyle = css.getPropertyValue('--bg').trim() || '#0B0F17'; ctx.fillRect(0, 0, out.width, out.height);
+        ctx.fillStyle = css.getPropertyValue('--tx').trim() || '#E6E9F0'; ctx.font = `600 ${Math.round(14 * dpr)}px Inter, sans-serif`; ctx.textBaseline = 'middle';
+        ctx.fillText(`${st.sym.replace(/USDT$/, '')}/USDT · ${st.quad ? K.QUAD.join(', ') : st.tf} · ${new Date().toLocaleString('uk-UA', { dateStyle: 'short', timeStyle: 'short' })} · Okavo Scope`, gap, head / 2);
+        list.forEach((c, i) => ctx.drawImage(c, gap + (i % perRow) * (cw + gap), head + Math.floor(i / perRow) * (ch + gap)));
+        return out;
+    }
+    function saveShot() {
+        const img = chartImage();
+        if (!img) return;
+        img.toBlob(blob => {
+            if (!blob) return;
+            const a = document.createElement('a'), url = URL.createObjectURL(blob);
+            a.href = url; a.download = `${st.sym}-${st.quad ? '4tf' : st.tf}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.png`;
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 10000);
+        }, 'image/png');
     }
 
     function renderThresholds() {
@@ -265,6 +361,11 @@
             if (v > 0) st.thresholds[k] = v; else delete st.thresholds[k];
             save(); renderList();
         });
+        $('coCols').addEventListener('change', e => { const k = e.target.dataset.col; if (k) setCols(K.toggleCol(st.cols, k, e.target.checked)); });
+        $('coCols').addEventListener('click', e => {
+            const b = e.target.closest('[data-cols]');
+            if (b) setCols(b.dataset.cols === 'all' ? K.ALL_COLS.map(c => c.key) : K.DEFAULT_COLS);
+        });
         $('coOiOn').checked = st.showOi;
         $('coOiOn').addEventListener('change', e => { st.showOi = e.target.checked; save(); drawOi(); });
         // клавіатура: лише коли вкладка відкрита й фокус не в полі вводу
@@ -276,10 +377,13 @@
             const a = K.keyAction(e);
             if (!a) return;
             e.preventDefault();
+            if (a.kind === 'shot') { saveShot(); return; }
             if (a.kind === 'tf') { st.tf = a.tf; st.quad = false; save(); render(); return; }
             select(K.nextSym(listed.map(symbol => ({ symbol })), st.sym, a.kind === 'next' ? 1 : -1));
         });
         if (window.ScopeCharts) window.ScopeCharts.bindGestures($('coCharts'));
+        if (window.ScopeCharts && seconds) window.ScopeCharts.provide('seconds', () => seconds.candles(st.tf));
+        document.addEventListener('visibilitychange', () => { if (visible()) syncSeconds(); });
         $('coDraw').addEventListener('click', e => {
             const b = e.target.closest('button'); if (!b) return;
             if (b.dataset.tool) { setTool(tool === b.dataset.tool ? '' : b.dataset.tool); return; }
@@ -291,21 +395,24 @@
             if (b.dataset.act === 'undo') S.drawings.undo(st.sym);
             if (b.dataset.act === 'clear' && confirm(`Прибрати всі лінії ${st.sym.replace(/USDT$/, '')}?`)) S.drawings.clear(st.sym);
             if (b.dataset.act === 'auto' && card) S.autoScale(card);
+            if (b.dataset.act === 'shot') { saveShot(); return; }
+            if (b.dataset.act === 'mine') { window.myTrades.toggle(st.sym); return; }
             if (b.dataset.act === 'ind') indOpen = !indOpen;
             if (card) S.draw(card);
             renderDrawBar();
         });
         $('coInd').addEventListener('change', onIndChange);
         $('coCharts').addEventListener('scope:tool-done', () => { tool = ''; const c = bigCard(); if (c) delete c.dataset.tool; renderDrawBar(); });
-        window.addEventListener('scope:rows', e => { rows = Array.isArray(e.detail) ? e.detail : []; render(); });
+        window.addEventListener('scope:rows', e => { setRows(Array.isArray(e.detail) ? e.detail : []); render(); });
+        window.addEventListener('scope:my-trades', () => { if (visible()) { renderCharts(); renderDrawBar(); } });
         let rt = null;
         window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (visible()) { renderCharts(); drawOi(); } }, 150); });
     }
 
     function start() {
         if (!$('view-coins')) return;
-        if (window.liveFeed && window.liveFeed.getRows) rows = window.liveFeed.getRows();
-        renderThresholds();
+        if (window.liveFeed && window.liveFeed.getRows) setRows(window.liveFeed.getRows());
+        renderThresholds(); renderCols();
         bind();
         // відкрити монету з будь-якої вкладки: «Монети» з цією монетою
         window.openCoin = sym => {
@@ -313,7 +420,7 @@
             window.openTab('coins', $('nav-coins'));
         };
         window.coinsSymbol = () => st.sym;      // плотності опитують цю монету частіше (dens.js)
-        window.renderCoins = () => { if (window.liveFeed && window.liveFeed.getRows && !rows.length) rows = window.liveFeed.getRows(); $('coCharts').dataset.k = ''; render(); };
+        window.renderCoins = () => { if (window.liveFeed && window.liveFeed.getRows) setRows(window.liveFeed.getRows()); $('coCharts').dataset.k = ''; render(); };
         if (visible()) window.renderCoins();
     }
 

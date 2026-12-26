@@ -1,18 +1,27 @@
 // Алерти Scope на сервері: правила, перевірка умов, тексти повідомлень. Чисті функції без мережі й бази.
 // Один файл і для сторінки (форма правил), і для функції alerts (точна копія в supabase/functions/alerts/, перевіряє тест).
-// Тести: tests/alerts-server.test.mjs. Десять типів: перетин ціни, перетин трендової лінії, зміна ціни, сплеск обсягу, волатильність (NATR),
-// плотність у стакані, відкритий інтерес, кореляція з BTC, фандинг, лістинг.
+// Тести: tests/alerts-server.test.mjs. Одинадцять типів: перетин ціни, перетин трендової лінії, зміна ціни, сплеск обсягу, волатильність (NATR),
+// плотність у стакані, відкритий інтерес, кореляція з BTC, фандинг, лістинг, формація (сигнали збирача market).
 (function (root) {
     'use strict';
     const TYPES = {
         price_cross: 'Перетин ціни', trend_cross: 'Перетин трендової лінії', price_change: 'Зміна ціни', volume_spike: 'Сплеск обсягу', natr: 'Волатильність (NATR)',
-        density: 'Плотність', oi_change: 'Відкритий інтерес', corr: 'Кореляція з BTC', funding: 'Фандинг', listing: 'Лістинг'
+        density: 'Плотність', oi_change: 'Відкритий інтерес', corr: 'Кореляція з BTC', funding: 'Фандинг', listing: 'Лістинг', formation: 'Формація'
     };
     // Яким типам потрібні хвилинні свічки, книга ордерів чи історія відкритого інтересу (вони дорожчі, тож монет менше)
     const NEEDS_KLINES = new Set(['price_change', 'volume_spike', 'natr', 'corr']);
     const LIMITS = { rulesPerUser: 30, symbolsPerRule: 40, allKlines: 40, allBooks: 10, allOi: 20 };
     const PERIODS = { '5m': 5, '15m': 15, '1h': 60, '24h': 1440 };
     const ONE_SHOT = new Set(['price_cross', 'trend_cross']);     // одна монета, спрацьовує раз і вимикається
+    // Назви формацій і таймфрейми стилів — ті самі, що у formations.js (перевіряє тест)
+    const FORMS = {
+        breakout: 'Пробій рівня', retest: 'Ретест рівня', surge: 'Сплеск обсягу', bounce: 'Відскок від плотності',
+        fakeout: 'Хибний пробій', range: 'Вихід із проторговки', impulse: 'Імпульс', bos: 'Злам структури',
+        double: 'Подвійна вершина / дно', engulf: 'Поглинання біля рівня', pin: 'Пін-бар біля рівня', squeeze: 'Піджаття до рівня',
+        ema: 'Відкат до EMA 20', trend: 'Похила лінія', knife: 'Падаючий ніж', smc: 'Smart Money'
+    };
+    const FORM_TF = { scalp: 1, mid: 5, long: 15 };
+    const FORM_MAX_AGE = 40 * 60000;     // сигнал з'являється після закриття свічки (до 15 хв); старіший за 40 хв — уже не новина
     const SYM_RE = /^[A-Z0-9]{1,20}USDT$/;
     const num = v => (v === null || v === undefined || v === '' || !Number.isFinite(+v) ? null : +v);
     const clamp = (v, lo, hi, dflt) => { const n = num(v); return n === null ? dflt : Math.min(hi, Math.max(lo, n)); };
@@ -49,7 +58,8 @@
             oi_change: { pct: clamp(p.pct, 0.5, 100, 5), period: PERIODS[p.period] && p.period !== '24h' ? p.period : '1h', dir },
             corr: { max: clamp(p.max, -100, 100, 20) },
             funding: { rate: clamp(p.rate, 0.001, 5, 0.05) },
-            listing: {}
+            listing: {},
+            formation: { form: FORMS[p.form] ? p.form : 'any', style: FORM_TF[p.style] || p.style === 'any' ? p.style : 'long', side: ['long', 'short'].includes(p.side) ? p.side : 'any' }
         }[o.type];
         if (o.type === 'price_cross' && params.price === null) return null;
         if (o.type === 'trend_cross' && !line) return null;
@@ -66,7 +76,7 @@
     // Які монети перевіряє правило. universe — монети біржі за обігом (найбільші першими).
     function ruleSymbols(rule, universe) {
         const s = rule.scope;
-        if (rule.type === 'listing') return [];
+        if (rule.type === 'listing' || rule.type === 'formation') return [];
         let list = s.mode === 'list' ? s.symbols : universe.filter(x => !(s.mode === 'except' && s.symbols.includes(x)));
         if (s.mode !== 'list') {
             const cap = NEEDS_KLINES.has(rule.type) ? LIMITS.allKlines : rule.type === 'density' ? LIMITS.allBooks : rule.type === 'oi_change' ? LIMITS.allOi : universe.length;
@@ -80,8 +90,24 @@
     const signed = v => `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`;
     const dirOk = (dir, v) => dir === 'any' || (dir === 'up' ? v > 0 : v < 0);
 
+    // Формації не залежать від списку монет біржі: сигнали вже готові, лишається перевірити монету
+    const inScope = (scope, sym) => (scope.mode === 'all' ? true : scope.symbols.includes(sym) === (scope.mode === 'list'));
+
+    // Нові сигнали збирача. Перший запуск лише запам'ятовує наявні; у стані — тільки сигнали, які ще не застаріли.
+    function evalForms(rule, ctx, st, hit) {
+        const p = rule.params, first = !Array.isArray(st.seen), known = new Set(first ? [] : st.seen);
+        const fits = (want, have) => want === 'any' || want === have;
+        const live = (ctx.forms || []).filter(s => ctx.now - s.t < FORM_MAX_AGE && inScope(rule.scope, s.symbol)
+            && fits(p.form, s.type) && fits(p.style, s.style) && fits(p.side, s.side));
+        for (const s of first ? [] : live) {
+            if (known.has(s.id)) continue;
+            hit(s.symbol, `${s.side === 'long' ? 'LONG' : 'SHORT'} · ${FORMS[s.type] || s.type} · ${FORM_TF[s.style] || '?'}m: вхід ${fmtPrice(s.entry)}, стоп ${fmtPrice(s.stop)}, тейк ${fmtPrice(s.take)}`);
+        }
+        st.seen = live.map(s => s.id);
+    }
+
     // Перевірка одного правила. ctx: { rows: {SYM: рядок метрик}, prices: {SYM: ціна}, books: {SYM: [стіни]},
-    // oi: {SYM: [{time, value}]}, newListings: [SYM], now }. state: { last: {SYM: ціна}, fired: {SYM: мс} }.
+    // oi: {SYM: [{time, value}]}, newListings: [SYM], forms: [сигнали formation_signals], now }. state: { last: {SYM: ціна}, fired: {SYM: мс} }.
     // Повертає { hits: [{ symbol, text }], state, deactivate }.
     function evaluate(rule, ctx, state, symbols) {
         const st = { last: { ...(state && state.last) }, fired: { ...(state && state.fired) } };
@@ -92,6 +118,12 @@
         const p = rule.params;
         if (rule.type === 'listing') {
             for (const sym of ctx.newListings || []) hit(sym, `Нова монета на біржі: ${sym}`);
+            return { hits, state: st, deactivate: false };
+        }
+        if (rule.type === 'formation') {
+            if (state && Array.isArray(state.seen)) st.seen = state.seen;
+            for (const s of Object.keys(st.fired)) if (!(ctx.now - st.fired[s] < cool)) delete st.fired[s];
+            evalForms(rule, ctx, st, hit);
             return { hits, state: st, deactivate: false };
         }
         for (const sym of symbols) {
@@ -173,7 +205,7 @@
         return `🔔 Scope · ${rule.name}\n${hit.symbol.replace(/USDT$/, '')}/USDT · ${exchange === 'binance' ? 'Binance Futures' : 'Bybit'}\n${hit.text}`;
     }
 
-    const api = { TYPES, ONE_SHOT, lineAt, NEEDS_KLINES, LIMITS, normalizeRule, ruleSymbols, evaluate, diffListings, telegramText };
+    const api = { TYPES, FORMS, FORM_TF, FORM_MAX_AGE, ONE_SHOT, lineAt, NEEDS_KLINES, LIMITS, normalizeRule, ruleSymbols, evaluate, diffListings, telegramText };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.AlertRules = api;
 })(typeof window !== 'undefined' ? window : globalThis);

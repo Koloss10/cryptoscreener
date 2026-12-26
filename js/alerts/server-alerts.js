@@ -30,6 +30,7 @@
             name: $('saName').value, type, telegram: $('saTg').checked, cooldownMin: num('saCool'),
             params: { price: num('sa_price'), pct: num('sa_pct'), period: $('sa_period').value, dir: $('sa_dir').value, mult: num('sa_mult'),
                 natr: num('sa_natr'), usd: num('sa_usd'), dist: num('sa_dist'), max: num('sa_max'), rate: num('sa_rate'),
+                form: $('sa_form').value, style: $('sa_style').value, side: $('sa_side').value,
                 t1: time('sa_t1'), p1: num('sa_p1'), t2: time('sa_t2'), p2: num('sa_p2') },
             scope: { mode: $('saMode').value, symbols: parseSyms($('saSyms').value) }
         };
@@ -43,6 +44,7 @@
         for (const k of ['t1', 't2']) $('sa_' + k).value = p[k] ? toLocal(p[k]) : '';
         if (p.period) $('sa_period').value = p.period;
         $('sa_dir').value = p.dir || 'any';
+        $('sa_form').value = p.form || 'any'; $('sa_style').value = p.style || 'long'; $('sa_side').value = p.side || 'any';
         $('saMode').value = sc.mode || 'list';
         $('saSyms').value = (sc.symbols || []).map(coin).join(', ');
         $('saCool').value = row ? row.cooldown_min : 15;
@@ -55,6 +57,7 @@
         const t = $('saType').value;
         document.querySelectorAll('#saForm [data-for]').forEach(l => { l.hidden = !l.dataset.for.split(' ').includes(t); });
         document.querySelectorAll('#saForm [data-scope]').forEach(l => { l.hidden = t === 'listing'; });
+        document.querySelector('[data-form-note]').hidden = t !== 'formation';
         $('sa_period').querySelector('option[value="24h"]').disabled = t === 'oi_change';
         if (t === 'oi_change' && $('sa_period').value === '24h') $('sa_period').value = '1h';
         if (R.ONE_SHOT.has(t)) $('saMode').value = 'list';
@@ -75,6 +78,7 @@
             case 'corr': return `кореляція з BTC ≤ ${p.max}%`;
             case 'funding': return `фандинг ≥ ±${p.rate}%`;
             case 'listing': return 'нова монета на біржі';
+            case 'formation': return [p.form === 'any' ? 'будь-яка формація' : R.FORMS[p.form], p.style === 'any' ? '' : R.FORM_TF[p.style] + 'm', p.side === 'any' ? '' : p.side.toUpperCase()].filter(Boolean).join(', ');
         }
         return r.type;
     }
@@ -198,6 +202,7 @@
 
     function bind() {
         $('saType').innerHTML = Object.entries(R.TYPES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+        $('sa_form').insertAdjacentHTML('beforeend', Object.entries(R.FORMS).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join(''));
         $('saType').addEventListener('change', syncFields);
         $('saSave').addEventListener('click', save);
         $('saCancel').addEventListener('click', () => { state.edit = null; state.msg = ''; fillForm(null); render(); });
@@ -259,7 +264,7 @@
         if (r.error) return null;
         const out = new Set();
         for (const row of r.data || []) {
-            if (row.active === false || row.type === 'listing') continue;
+            if (row.active === false || row.type === 'listing' || (row.type === 'formation' && (row.scope || {}).mode !== 'list')) continue;
             const sc = row.scope || {};
             if (sc.mode && sc.mode !== 'list') return 'all';
             (sc.symbols || []).forEach(x => out.add(x));

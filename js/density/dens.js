@@ -1,15 +1,18 @@
 // Вкладка «Плотності» (таблиця або карта «кола») і шар плотностей на графіку. Дані — density-feed.js (книги ордерів
-// Binance Futures; коли скрінер на запасному джерелі — Bybit) або серверний збирач 24/7 (market-server.js, Bybit). Розкладка карти — densmap-core.js.
+// Binance Futures; коли скрінер на запасному джерелі — Bybit), усі сім бірж одразу (exchange-books.js) або серверний збирач 24/7 (market-server.js, Bybit). Розкладка карти — densmap-core.js.
 (function () {
     'use strict';
 
     const STORE_KEY = 'cs_dens_v1';
     const UNIVERSE = 30;                       // скільки найліквідніших монет опитуємо
     const STATUS_TEXT = { idle: 'Очікування', live: 'Наживо', limited: 'Ліміт Binance: пауза', error: 'Помилка' };
-    const state = { sortKey: 'usd', sortDir: 'desc', minUsd: 200000, maxDist: 2, mode: 'table', src: 'live', status: 'idle', detail: '', server: null, serverErr: '' };
+    const state = { sortKey: 'usd', sortDir: 'desc', minUsd: 200000, maxDist: 2, mode: 'table', src: 'live', ex: '', status: 'idle', detail: '', server: null, serverErr: '' };
     let mapItems = [];
+    const others = new Map();                  // біржа → { feed, status, detail }; опитуються лише в режимі «Усі біржі»
+    const X = window.ExchangeBooks;
     const COLUMNS = [
         { key: 'symbol', label: 'Монета' },
+        { key: 'ex', label: 'Біржа', all: true },
         { key: 'side', label: 'Бік' },
         { key: 'price', label: 'Ціна', fmt: v => '$' + window.fmt(v) },
         { key: 'usd', label: 'Розмір', fmt: v => '$' + window.fmtK(v) },
@@ -33,12 +36,13 @@
                 if (Number.isFinite(s.minUsd) && s.minUsd >= 0) state.minUsd = s.minUsd;
                 if (Number.isFinite(s.maxDist) && s.maxDist > 0) state.maxDist = s.maxDist;
                 if (s.mode === 'map' || s.mode === 'table') state.mode = s.mode;
-                if (s.src === 'live' || s.src === 'server') state.src = s.src;
+                if (['live', 'server', 'all'].includes(s.src)) state.src = s.src;
+                if (X.EXCHANGES.includes(s.ex)) state.ex = s.ex;
             }
         } catch (e) { /* сховище недоступне — лишаються значення за замовчуванням */ }
     }
     function save() {
-        try { localStorage.setItem(STORE_KEY, JSON.stringify({ sortKey: state.sortKey, sortDir: state.sortDir, minUsd: state.minUsd, maxDist: state.maxDist, mode: state.mode, src: state.src })); }
+        try { localStorage.setItem(STORE_KEY, JSON.stringify({ sortKey: state.sortKey, sortDir: state.sortDir, minUsd: state.minUsd, maxDist: state.maxDist, mode: state.mode, src: state.src, ex: state.ex })); }
         catch (e) { /* приватний режим: налаштування не збережуться */ }
     }
 
@@ -48,10 +52,22 @@
     }
 
     const onServer = () => state.src === 'server';
-    const allWalls = () => (onServer() ? window.MarketCore.walls(state.server && state.server.data, Date.now()) : window.densFeed.getAll());
+    const everywhere = () => state.src === 'all';
+    const primaryEx = () => (window.liveFeed && window.liveFeed.source && window.liveFeed.source() === 'bybit' ? 'bybit' : 'binance');
+    const activeOthers = () => [...others].filter(([ex]) => ex !== primaryEx());
+    const manyWalls = () => [...window.densFeed.getAll().map(w => ({ ...w, ex: primaryEx() })), ...activeOthers().flatMap(([ex, o]) => o.feed.getAll().map(w => ({ ...w, ex })))]
+        .filter(w => !state.ex || w.ex === state.ex);
+    const columns = () => COLUMNS.filter(c => !c.all || everywhere());
+    const allWalls = () => (everywhere() ? manyWalls() : onServer() ? window.MarketCore.walls(state.server && state.server.data, Date.now()) : window.densFeed.getAll());
 
     // Статус вибраного джерела: { chip, text, detail }
     function sourceStatus() {
+        if (everywhere()) {
+            const list = [[primaryEx(), state], ...activeOthers()], bad = list.filter(([, o]) => o.status === 'error' || o.status === 'limited');
+            const live = list.filter(([, o]) => o.status === 'live').length;
+            return { src: `${live} з ${list.length} бірж`, chip: live ? 'live' : bad.length ? 'error' : 'connecting', text: live ? 'Наживо' : bad.length ? 'Помилка' : 'Очікування',
+                detail: bad.length ? `Не відповідають: ${bad.map(([ex, o]) => `${X.NAMES[ex]} (${o.detail})`).join(', ')}. Спробуємо знову автоматично.` : '' };
+        }
         if (!onServer()) {
             const src = window.liveFeed && window.liveFeed.source && window.liveFeed.source() === 'bybit' ? 'Bybit' : 'Binance Futures';
             return { src, chip: state.status === 'idle' ? 'connecting' : state.status === 'limited' ? 'reconnecting' : state.status, text: STATUS_TEXT[state.status] || state.status,
@@ -79,6 +95,7 @@
 
     function cell(col, w) {
         if (col.key === 'symbol') return `<td>${esc(w.symbol.replace(/USDT$/, ''))}<span class="lv-mu"> /USDT</span></td>`;
+        if (col.key === 'ex') return `<td>${esc(X.NAMES[w.ex] || '')}</td>`;
         if (col.key === 'side') return `<td class="${w.side === 'bid' ? 'lv-up' : 'lv-dn'}">${w.side === 'bid' ? 'ПОКУПЦІ ▲' : 'ПРОДАВЦІ ▼'}</td>`;
         if (col.key === 'depth') return w.coverage ? `<td class="lv-mu">±${Math.min(w.coverage.bidPct, w.coverage.askPct).toFixed(2)}%</td>` : '<td class="lv-mu">—</td>';
         const v = w[col.key];
@@ -88,13 +105,13 @@
     function render() {
         if (!visible('view-dens')) return;
         const list = rows();
-        document.getElementById('dsHead').innerHTML = '<tr>' + COLUMNS.map(c =>
+        document.getElementById('dsHead').innerHTML = '<tr>' + columns().map(c =>
             `<th data-k="${c.key}" ${c.key === state.sortKey ? `aria-sort="${state.sortDir === 'asc' ? 'ascending' : 'descending'}"` : ''}>${c.label}${c.key === state.sortKey ? (state.sortDir === 'asc' ? ' ▲' : ' ▼') : ''}</th>`).join('') + '</tr>';
         const body = document.getElementById('dsBody');
         const hasAny = allWalls().length > 0, st = sourceStatus();
         body.innerHTML = list.length
-            ? list.map(w => `<tr data-sym="${esc(w.symbol)}" tabindex="0">${COLUMNS.map(c => cell(c, w)).join('')}</tr>`).join('')
-            : `<tr><td colspan="${COLUMNS.length}" class="lv-empty">${hasAny ? 'Жодна плотність не пройшла фільтри.' : (!onServer() && state.status === 'live' ? 'Збираємо книги ордерів: монети опитуються по черзі (≈ 1 за 2.5 с)…' : 'Очікуємо дані…')}</td></tr>`;
+            ? list.map(w => `<tr data-sym="${esc(w.symbol)}" tabindex="0">${columns().map(c => cell(c, w)).join('')}</tr>`).join('')
+            : `<tr><td colspan="${columns().length}" class="lv-empty">${hasAny ? 'Жодна плотність не пройшла фільтри.' : (!onServer() && state.status === 'live' ? 'Збираємо книги ордерів: монети опитуються по черзі (≈ 1 за 2.5 с)…' : 'Очікуємо дані…')}</td></tr>`;
         const chip = document.getElementById('dsStatus');
         chip.textContent = st.text;
         chip.dataset.s = st.chip;
@@ -104,6 +121,7 @@
         document.getElementById('dsCount').textContent = `${list.length} плотностей · ${st.src}`;
         document.querySelectorAll('#dsSrc [data-src]').forEach(b => { const on = b.dataset.src === state.src; b.classList.toggle('ch-on', on); b.setAttribute('aria-pressed', String(on)); });
         document.querySelectorAll('#dsMode [data-mode]').forEach(b => { const on = b.dataset.mode === state.mode; b.classList.toggle('ch-on', on); b.setAttribute('aria-pressed', String(on)); });
+        document.getElementById('dsExWrap').hidden = !everywhere();
         document.getElementById('dsTableWrap').hidden = state.mode !== 'table';
         document.getElementById('dsMapWrap').hidden = state.mode !== 'map';
         if (state.mode === 'map') drawMap(list);
@@ -159,6 +177,9 @@
             state.src = b.dataset.src; save(); render();
             if (onServer()) loadServer();
         });
+        const exSel = document.getElementById('dsEx');
+        exSel.innerHTML = '<option value="">Усі</option>' + X.EXCHANGES.map(ex => `<option value="${ex}"${ex === state.ex ? ' selected' : ''}>${esc(X.NAMES[ex])}</option>`).join('');
+        exSel.addEventListener('change', () => { state.ex = exSel.value; save(); render(); });
         document.getElementById('dsMap').addEventListener('click', e => {
             const r = e.currentTarget.getBoundingClientRect();
             const it = window.DensMap.hit(mapItems, e.clientX - r.left, e.clientY - r.top);
@@ -199,6 +220,22 @@
             onStatus: (s, detail) => { state.status = s; state.detail = detail || ''; render(); },
             opts: { minUsd: 100000, minRatio: 8, maxDistPct: 5, perSide: 3 }
         });
+        // решта бірж: кожна зі своїм таймером, лише поки відкрито «Плотності» в режимі «Усі біржі»
+        const books = X.createBooks({ fetchImpl: (u, o) => fetch(u, o) });
+        const topSymbols = () => (window.liveFeed ? window.liveFeed.getRows() : []).filter(r => r.vol24 !== null && !blocked(r.symbol))
+            .sort((a, b) => b.vol24 - a.vol24).slice(0, UNIVERSE).map(r => ({ symbol: r.symbol }));      // без обсягу: на цій біржі він інший, тож «Розїдання» не рахуємо
+        for (const ex of X.EXCHANGES) {
+            const slot = { status: 'idle', detail: '' };
+            slot.feed = window.DensityFeed.createDensityFeed({
+                Density: window.Density, now: () => Date.now(), getSymbols: topSymbols,
+                loadBook: sym => books.load(ex, sym, { wide: true }),
+                isActive: () => !document.hidden && everywhere() && visible('view-dens') && ex !== primaryEx(),
+                onUpdate: render, onStatus: (s, detail) => { slot.status = s; slot.detail = detail || ''; render(); },
+                opts: { minUsd: 50000, minRatio: 8, maxDistPct: 5, perSide: 3 }
+            });
+            others.set(ex, slot);
+            slot.feed.start();
+        }
         window.addEventListener('scope:blacklist', render);
         window.renderDens = render;
         window.densFeed.start();

@@ -57,6 +57,12 @@ async function run(name, fn, browser) {
 
 (async () => {
     const browser = await chromium.launch();
+    // Сторінка через http, а не file://: інакше маніфест недоступний, а Chromium інколи губить localStorage після перезавантаження
+    const server = http.createServer((req, res) => {
+        const f = path.join(__dirname, '..', req.url === '/' ? 'index.html' : req.url.split('?')[0]);
+        fs.readFile(f, (err, data) => { if (err) { res.writeHead(404); res.end(); } else { res.writeHead(200); res.end(data); } });
+    }).listen(0);
+    const port = server.address().port;
 
     // --- меню профілю: імʼя й вигляд на цьому пристрої, власний акаунт Scope (окремий від Pilot) ---
     await run('profile menu: opens from the avatar, saves name, colour and start tab on this device, shows a guest account', async page => {
@@ -560,6 +566,32 @@ async function run(name, fn, browser) {
         assert.equal(await page.textContent('#dsStatus'), 'Наживо');
     }, browser);
 
+    // Книги інших бірж: Bybit, Bitget і Aster відповідають, OKX — помилка, на Gate й Hyperliquid монети немає
+    async function booksSetup(page) {
+        const lv = (p, sgn, wall) => Array.from({ length: 60 }, (_, i) => [String((p + sgn * (0.05 + i * 0.05)).toFixed(2)), i === 20 && wall ? '3000' : '10']);
+        const send = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
+        await page.route('**/v5/market/orderbook**', r => send(r, { retCode: 0, result: { b: lv(101, -1), a: lv(101, 1, true) } }));
+        await page.route('**/mix/market/merge-depth**', r => send(r, { code: '00000', data: { bids: lv(100, -1), asks: lv(100, 1) } }));
+        await page.route('**/fapi.asterdex.com/**', r => send(r, { bids: lv(100, -1), asks: lv(100, 1) }));
+        await page.route('**/api.hyperliquid.xyz/**', r => send(r, null));
+        await page.route('**/www.okx.com/**', r => send(r, {}, 503));
+        await page.route('**/futures/usdt/tickers', r => send(r, []));
+    }
+
+    await run('density tab: all exchanges at once, one column says whose wall it is, a failed exchange is named', async page => {
+        await densSetup(page);
+        await booksSetup(page);
+        assert.equal(await page.isVisible('#dsEx'), false);
+        await page.click('#dsSrc [data-src="all"]');
+        await page.waitForFunction(() => [...document.querySelectorAll('#dsBody tr')].some(t => /Bybit/.test(t.textContent)), null, { timeout: 9000 });
+        assert.match(await page.textContent('#dsHead'), /Біржа/);
+        assert.match(await page.textContent('#dsBody'), /Binance/);
+        await page.waitForFunction(() => /OKX \(HTTP 503\)/.test(document.getElementById('dsDetail').textContent), null, { timeout: 12000 });
+        await page.selectOption('#dsEx', 'bybit');
+        assert.doesNotMatch(await page.textContent('#dsBody'), /Binance/);
+        assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('cs_dens_v1')).ex), 'bybit');
+    }, browser);
+
     await run('density tab: size and distance filters narrow the list and are remembered', async page => {
         await densSetup(page);
         await page.fill('#dsMinUsd', '500');                 // $500K > $303K
@@ -617,6 +649,18 @@ async function run(name, fn, browser) {
         assert.match(await page.textContent('#coDraw [data-act="ind"]'), /3/);
         const lay = await page.evaluate(() => { const c = document.querySelector('#coCharts .ch-card canvas'); return { mainH: c._layout.mainH, h: c.clientHeight, big: c.classList.contains('co-has-panes') }; });
         assert.ok(lay.big && lay.mainH < lay.h - 90, JSON.stringify(lay));
+        // своя формула: помилка пояснюється, правильна малюється на графіку й переживає перезавантаження налаштувань
+        await page.fill('#coInd input[data-ind="own1"][data-k="text"]', 'highest(high, x)');
+        await page.dispatchEvent('#coInd input[data-ind="own1"][data-k="text"]', 'change');
+        assert.match(await page.textContent('#coInd .co-ind-err'), /невідоме слово «x»/);
+        assert.equal(await page.isDisabled('#coInd input[data-ind="own1"][data-k="on"]'), true);      // дві панелі вже зайняті
+        await page.selectOption('#coInd select[data-ind="own1"]', 'overlay');
+        await page.fill('#coInd input[data-ind="own1"][data-k="text"]', 'highest(high, 20)');
+        await page.check('#coInd input[data-ind="own1"][data-k="on"]');
+        assert.equal(await page.locator('#coInd .co-ind-err').count(), 0);
+        assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('okavo_scope_indicators_v1')).own1), { on: true, text: 'highest(high, 20)', where: 'overlay' });
+        assert.match(await page.textContent('#coDraw [data-act="ind"]'), /4/);
+        if (process.env.SHOTS) { const vp = page.viewportSize(); await page.setViewportSize({ width: 360, height: 800 }); await page.locator('#coInd .co-ind-help').scrollIntoViewIfNeeded(); await page.waitForTimeout(300); await page.screenshot({ path: `${process.env.SHOTS}/formula.png` }); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await page.setViewportSize(vp); await page.waitForTimeout(300); }
         // алерт з графіка: заповнює серверну форму «ціна перетне» для ETH і відкриває «Алерти», нічого не зберігає
         await page.click('#coDraw [data-tool="alert"]');
         const box2 = await cv.boundingBox();                 // панель індикаторів зсунула й збільшила графік
@@ -625,6 +669,30 @@ async function run(name, fn, browser) {
         assert.equal(await page.inputValue('#saType'), 'price_cross');
         assert.equal(await page.inputValue('#saSyms'), 'ETH');
         assert.ok(Number(await page.inputValue('#sa_price')) > 0);
+    }, browser);
+
+    await run('coins: extra columns are picked and stored, a new timeframe loads, the chart is saved as PNG', async page => {
+        await liveSetup(page);
+        await page.evaluate(() => window.openTab('coins'));
+        await page.waitForSelector('#coBody tr[data-sym]');
+        assert.match(await page.textContent('#coColsCount'), /^21 з 8\d$/);
+        await page.click('.co-side summary:has(#coColsCount)');
+        await page.check('#coCols [data-col="rng60"]');
+        assert.equal(await page.locator('#coHead [data-sort="rng60"]').count(), 1);
+        await page.uncheck('#coCols [data-col="price"]');
+        assert.equal(await page.locator('#coHead [data-sort="price"]').count(), 0);
+        assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('okavo_scope_coins_v1')).cols.includes('rng60')), true);
+        await page.click('#coCols [data-cols="all"]');
+        assert.equal(await page.locator('#coHead th').count(), await page.evaluate(() => window.CoinsCore.ALL_COLS.length + 1));
+        await page.click('#coCols [data-cols="base"]');
+        await page.click('#coTf [data-tf="3m"]');
+        assert.equal(await page.$eval('#coCharts .ch-card', c => c.dataset.tf), '3m');
+        await page.waitForTimeout(200);
+        const [file] = await Promise.all([page.waitForEvent('download'), page.click('#coDraw [data-act="shot"]')]);
+        assert.match(file.suggestedFilename(), /^[A-Z0-9]+USDT-3m-.*\.png$/);
+        await page.click('#coSym');
+        const [byKey] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('KeyS')]);
+        assert.ok(byKey);
     }, browser);
 
     await run('coins: «На лінію» opens the alert form with the last trend line and saves nothing', async page => {
@@ -959,7 +1027,7 @@ async function run(name, fn, browser) {
     const LINK_RE = /^cs[0-9a-f]{20}$/;
 
     // session: сесія в localStorage (null — не ввійшли); afterLogin/afterVerify — що поверне сервер входу
-    async function tradeSetup(page, { session = fakeSession('aal2', VERIFIED), conns = [ACTIVE], fn, afterLogin = fakeSession('aal1', []), afterVerify = fakeSession('aal2', VERIFIED) } = {}) {
+    async function tradeSetup(page, { session = fakeSession('aal2', VERIFIED), conns = [ACTIVE], fn, afterLogin = fakeSession('aal1', []), afterVerify = fakeSession('aal2', VERIFIED), url: pageUrl = PAGE } = {}) {
         const calls = { exchange: [], auth: [], rest: [], rpc: [], conns };
         await page.addInitScript(([key, s]) => {
             window.WebSocket = class { close() {} };
@@ -1002,7 +1070,7 @@ async function run(name, fn, browser) {
             }
             return json(404, {});
         });
-        await page.goto(PAGE + '#trade'); await page.waitForTimeout(700);
+        await page.goto(pageUrl + '#trade'); await page.waitForTimeout(700);
         return calls;
     }
     const acceptDialogs = (page, store) => page.on('dialog', d => { store.push(d.message()); d.accept(); });
@@ -1027,6 +1095,66 @@ async function run(name, fn, browser) {
         });
         return saved;
     }
+
+    await run('coins: second candles come from trades of the open coin only and stop when the chart is closed', async page => {
+        await liveSetup(page);
+        const T0 = Math.floor(Date.now() / 1000) * 1000 - 400e3, asked = [];
+        const tr = (a, t, p) => ({ a, T: t, p: String(p), q: '2', m: a % 2 === 0 });
+        await page.route('**/fapi/v1/aggTrades**', r => { asked.push(r.request().url()); return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(Array.from({ length: 400 }, (_, i) => tr(i + 1, T0 + i * 1000, 100 + Math.sin(i / 9)))) }); });
+        await page.evaluate(() => window.openTab('coins', document.getElementById('nav-coins')));
+        await page.waitForSelector('#coBody tr[data-sym]');
+        assert.equal(await page.isVisible('#coSecNote'), false); assert.equal(asked.length, 0);
+        await page.click('#coTf [data-tf="1s"]');
+        await page.waitForFunction(() => /Зараз є 6 хв/.test(document.getElementById('coSecNote').textContent));
+        assert.equal(asked.length, 1); assert.match(asked[0], /symbol=BTCUSDT/);
+        const bars = () => page.$eval('#coCharts .ch-card', c => +c.dataset.view.split(',')[2]);
+        assert.equal(await bars(), 400);
+        const url = await page.evaluate(t => { const w = window.__sockets.find(x => /aggTrade/.test(x.url)); w.onmessage({ data: JSON.stringify({ data: { s: 'BTCUSDT', a: 401, T: t, p: '105', q: '1', m: false } }) }); return w.url; }, T0 + 402e3);
+        assert.match(url, /market\/stream\?streams=btcusdt@aggTrade$/);
+        await page.waitForFunction(() => document.querySelector('#coCharts .ch-card').dataset.view.endsWith(',403'));
+        if (process.env.SHOTS) { await page.setViewportSize({ width: 360, height: 800 }); await page.waitForTimeout(400); await page.screenshot({ path: `${process.env.SHOTS}/seconds.png` }); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); }
+        await page.click('#coTf [data-tf="5s"]');
+        await page.waitForFunction(() => { const n = +document.querySelector('#coCharts .ch-card').dataset.view.split(',')[2]; return n > 70 && n < 85; });
+        assert.equal(asked.length, 1, 'інший секундний таймфрейм — ті самі угоди');
+        await page.evaluate(() => { window.__closed = 0; window.__sockets.filter(x => /aggTrade/.test(x.url)).forEach(w => { w.close = () => { window.__closed++; }; }); window.openTab('charts', document.getElementById('nav-charts')); });
+        await page.waitForFunction(() => window.__closed === 1);
+    }, browser);
+
+    await run('coins: «Мої угоди» draws the bot trades of this coin only after the button and asks for nothing before', async page => {
+        const reqs = [];
+        page.on('request', r => { if (r.url().includes('/rest/v1/bot_trades')) reqs.push(decodeURIComponent(r.url())); });
+        await tradeSetup(page, {});
+        await botRoutes(page, {});
+        await liveSetup(page);
+        await page.reload();
+        await page.waitForFunction(() => window.liveFeed && window.liveFeed.getCandles('BTCUSDT').length > 50);
+        await page.evaluate(() => window.openTab('coins'));
+        await page.waitForSelector('#coCharts .ch-card');
+        const sym = await page.evaluate(() => window.coinsSymbol());
+        const last = await page.evaluate(s => { const c = window.liveFeed.getCandles(s).slice(-20); return { t: c[2].time, p: c[2].close, t2: c[15].time, p2: c[15].close, e: c[19].close }; }, sym);
+        const iso = t => new Date(t).toISOString(), base = { symbol: sym, side: 'long', sl: last.e * 0.999, tp: last.e * 1.001 };
+        await page.route(`**/${SB_HOST}/rest/v1/bot_trades**`, r => r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify([
+            { ...base, status: 'closed', entry: last.p, exit: last.p2, pnl: 1.5, opened_at: iso(last.t), closed_at: iso(last.t2) },
+            { ...base, status: 'open', entry: last.e, opened_at: iso(last.t2) }]) }));
+        await page.click('#coTf [data-tf="1m"]');
+        assert.equal(reqs.length, 0);
+        await page.evaluate(() => { window.__txt = []; const f = CanvasRenderingContext2D.prototype.fillText; CanvasRenderingContext2D.prototype.fillText = function (t, ...a) { window.__txt.push(String(t)); return f.call(this, t, ...a); }; });
+        await page.click('#coDraw [data-act="mine"]');
+        await page.waitForFunction(() => window.__txt.includes('+1.50') && window.__txt.some(t => t.startsWith('вхід ')));
+        assert.equal(await page.getAttribute('#coDraw [data-act="mine"]', 'aria-pressed'), 'true');
+        assert.equal(reqs.length, 1); assert.match(reqs[0], new RegExp(`symbol=eq\\.${sym}`));
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/my-trades.png` });
+        await page.evaluate(() => { window.__txt = []; }); await page.click('#coDraw [data-act="mine"]');
+        await page.waitForTimeout(200);
+        assert.ok(!(await page.evaluate(() => window.__txt)).includes('+1.50'));
+    }, browser);
+
+    await run('coins: «Мої угоди» without a session explains how to sign in', async page => {
+        await liveSetup(page);
+        await page.evaluate(() => window.openTab('coins'));
+        await page.click('#coDraw [data-act="mine"]');
+        await page.waitForFunction(() => /увійдіть і підтвердіть 2FA/.test(document.getElementById('coDraw').textContent));
+    }, browser);
 
     await run('bot stop: wait and close buttons, list before closing, one request, closing state', async page => {
         const row = { enabled: true, settings: { exchange: 'bybit', symbols: ['BTCUSDT'], deposit: 1000, strat: { dca: { p: 'calm', live: true } } }, last_run_at: null, last_note: null };
@@ -1870,13 +1998,33 @@ async function run(name, fn, browser) {
         return db;
     }
 
+    await run('server alerts: a formation rule is saved with its filters and shown in plain words', async page => {
+        await tradeSetup(page);
+        const db = await alertRoutes(page);
+        await page.evaluate(() => window.openTab('alerts', document.getElementById('nav-alerts')));
+        await page.waitForSelector('#saMain:not([hidden])');
+        assert.equal(await page.isVisible('#sa_form'), false);
+        await page.selectOption('#saType', 'formation');
+        assert.equal(await page.isVisible('[data-form-note]'), true);
+        assert.equal(await page.inputValue('#sa_style'), 'long');
+        await page.selectOption('#sa_form', 'double'); await page.selectOption('#sa_side', 'short'); await page.fill('#saSyms', 'BTC, eth');
+        if (process.env.SHOTS) { await page.setViewportSize({ width: 360, height: 800 }); await page.locator('#saForm').scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.SHOTS}/form-alert.png` }); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); }
+        await page.click('#saSave');
+        await page.waitForFunction(() => /Подвійна вершина/.test(document.getElementById('saRules').textContent));
+        const b = db.rpc.find(x => x.name === 'alert_save').body;
+        assert.deepEqual([b.p_type, b.p_params, b.p_scope], ['formation', { form: 'double', style: 'long', side: 'short' }, { mode: 'list', symbols: ['BTCUSDT', 'ETHUSDT'] }]);
+        assert.match(await page.textContent('#saRules'), /Подвійна вершина \/ дно, 15m, SHORT/);
+        await page.click('#saRules [data-sa="edit"]');
+        assert.equal(await page.inputValue('#sa_form'), 'double'); assert.equal(await page.inputValue('#sa_side'), 'short');
+    }, browser);
+
     await run('server alerts: without a session only the sign-in hint is shown', async page => {
         await tradeSetup(page, { session: null });
         await page.evaluate(() => window.openTab('alerts', document.getElementById('nav-alerts')));
         await page.waitForTimeout(300);
         assert.equal(await page.isVisible('#saMain'), false);
         assert.match(await page.textContent('#saGate'), /Увійдіть в акаунт Scope/);
-        assert.equal(await page.locator('#saType option').count(), 10);
+        assert.equal(await page.locator('#saType option').count(), 11);
     }, browser);
 
     await run('server alerts: add, edit and delete a rule via RPC; Telegram token goes once and leaves the page', async page => {
@@ -1944,7 +2092,7 @@ async function run(name, fn, browser) {
             const real = window.setInterval; window.setInterval = (f, ms, ...a) => real(f, ms === 30000 ? 300 : ms, ...a);
         });
         const ev = (id, text) => ({ id, rule_name: 'Рух', symbol: 'ETHUSDT', text, created_at: '2026-12-25T07:00:00Z' });
-        await tradeSetup(page);
+        await tradeSetup(page, { url: `http://127.0.0.1:${port}/` });
         const db = await alertRoutes(page, { events: [ev(5, 'старе')] });
         await page.evaluate(() => window.openTab('alerts', document.getElementById('nav-alerts')));
         await page.waitForFunction(() => /старе/.test(document.getElementById('saEvents').textContent));
@@ -2446,6 +2594,29 @@ async function run(name, fn, browser) {
         assert.equal(await page.textContent('#cmCount'), '5 з 5 бірж зі свіжими даними');
     }, browser);
 
+    await run('compare: profit for my amount from seven order books, fees are subtracted, nothing is asked before the button', async page => {
+        await cmpSetup(page);
+        await booksSetup(page);
+        let depth = 0;
+        await page.route('**/fapi.binance.com/fapi/v1/depth**', r => { depth++; return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ bids: [['99.9', '100']], asks: [['100.1', '100']] }) }); });
+        await page.waitForTimeout(200);
+        assert.equal(depth, 0);
+        await page.click('#arGo');
+        await page.waitForFunction(() => /після комісій/.test(document.getElementById('arBest').textContent));
+        assert.match(await page.textContent('#arBest'), /продати на Bybit/);
+        assert.match(await page.textContent('#arState'), /4 з 7 бірж/);
+        assert.match(await page.textContent('#arNote'), /Монети немає: Gate, Hyperliquid/);
+        assert.match(await page.textContent('#arNote'), /OKX \(HTTP 503\)/);
+        const before = await page.textContent('#arBest');
+        await page.click('#arPanel summary');
+        await page.fill('#arFees [data-fee="bybit"]', '1'); await page.dispatchEvent('#arFees [data-fee="bybit"]', 'change');
+        assert.notEqual(await page.textContent('#arBest'), before);
+        await page.fill('#arUsd', '900000'); await page.dispatchEvent('#arUsd', 'change');
+        assert.match(await page.textContent('#arBest'), /немає заявок/);
+        await page.setViewportSize({ width: 360, height: 780 });
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'на 360 px сторінка не їде вбік');
+    }, browser);
+
     await run('compare: another coin by short name; a coin outside Binance top-40 or missing on an exchange is explained', async page => {
         await cmpSetup(page, { snaps: { mexc: cmpSnap('mexc', 100, { extra: [] }) } });
         await page.fill('#cmSym', 'sol');
@@ -2533,12 +2704,6 @@ async function run(name, fn, browser) {
         assert.match(await cmpRow(page, 'mexc'), /хв/);
     }, browser);
 
-    // «Скачати .html» -> автономний файл має відкриватись без помилок (потрібен http, не file://)
-    const server = http.createServer((req, res) => {
-        const f = path.join(__dirname, '..', req.url === '/' ? 'index.html' : req.url.split('?')[0]);
-        fs.readFile(f, (err, data) => { if (err) { res.writeHead(404); res.end(); } else { res.writeHead(200); res.end(data); } });
-    }).listen(0);
-    const port = server.address().port;
     await run('installable site: manifest and icons are served next to the page and are linked from it', async page => {
         await page.route('**/api/v3/**', r => r.abort());
         await page.goto('http://127.0.0.1:' + port + '/'); await page.waitForTimeout(300);

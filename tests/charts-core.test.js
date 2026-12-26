@@ -69,7 +69,7 @@ test('normalizeState repairs broken storage and keeps valid workspaces and favou
     assert.equal(d.spaces.length, 2); assert.equal(d.active, 0); assert.deepEqual(d.favs, []);
     // як у Digash: два простори — «Топ росту» і «Угоди», обидва 5m
     assert.deepEqual(d.spaces.map(x => [x.name, x.sort, x.tf, x.locked]), [['Топ росту', 'gain24', '5m', false], ['Угоди', 'trades', '5m', false]]);
-    const s = C.normalizeState({ spaces: [{ name: 'Мій', sort: 'bogus', tf: '2h', cols: 9 }], active: 5, favs: ['BTCUSDT', 'BTCUSDT', '<img>', 3] });
+    const s = C.normalizeState({ spaces: [{ name: 'Мій', sort: 'bogus', tf: '7h', cols: 9 }], active: 5, favs: ['BTCUSDT', 'BTCUSDT', '<img>', 3] });
     assert.equal(s.spaces[0].name, 'Мій');
     assert.equal(s.spaces[0].sort, 'gain24');
     assert.equal(s.spaces[0].tf, '5m');
@@ -110,7 +110,7 @@ test('klineUrl: Binance Futures or Bybit for every card timeframe, up to 1000 ca
     assert.equal(C.klineUrl('binance', 'BTCUSDT', '5m', 500), 'https://fapi.binance.com/fapi/v1/klines?symbol=BTCUSDT&interval=5m&limit=500');
     assert.equal(C.klineUrl('bybit', 'BTCUSDT', '1d', 5000), 'https://api.bybit.com/v5/market/kline?category=linear&symbol=BTCUSDT&interval=D&limit=1000');
     assert.equal(C.klineUrl('binance', 'BTCUSDT', '1d'), 'https://fapi.binance.com/fapi/v1/klines?symbol=BTCUSDT&interval=1d&limit=60');
-    assert.equal(C.klineUrl('binance', 'BTCUSDT', '2h'), null);
+    assert.equal(C.klineUrl('binance', 'BTCUSDT', '7h'), null);
     assert.equal(C.klineUrl('binance', 'BTC/USDT&x=1', '1h'), null);
 });
 
@@ -293,8 +293,8 @@ test('screener view flags: headers shown and shared crosshair on by default (lik
 });
 
 test('timeframe labels are Cyrillic like Digash, keys stay Latin', () => {
-    assert.deepEqual(Object.keys(C.TFS).map(C.tfLabel), ['1м', '5м', '15м', '1г', '4г', '1д']);
-    assert.equal(C.tfLabel('2h'), '2h');
+    assert.deepEqual(Object.keys(C.TFS).map(C.tfLabel), ['1м', '3м', '5м', '15м', '30м', '1г', '2г', '4г', '6г', '12г', '1д', '1т', '1міс']);
+    assert.equal(C.tfLabel('7h'), '7h');
 });
 
 test('stats24: trades summed over the last 288 five-minute candles, correlation with BTC over the same day', () => {
@@ -314,4 +314,16 @@ test('stats24: trades summed over the last 288 five-minute candles, correlation 
 test('a locked workspace keeps its lock through normalisation', () => {
     assert.equal(C.normalizeSpace({ locked: true }, 0).locked, true);
     assert.equal(C.normalizeSpace({}, 0).locked, false);
+});
+
+test('13 timeframes: exchange intervals, REST for one hour and older, taker buys summed from the stream', () => {
+    assert.equal(Object.keys(C.TFS).length, 13);
+    assert.match(C.klineUrl('bybit', 'BTCUSDT', '2h', 60), /interval=120&/);
+    assert.match(C.klineUrl('binance', 'BTCUSDT', '1M', 60), /interval=1M&/);
+    assert.match(C.klineUrl('bybit', 'BTCUSDT', '1w', 60), /interval=W&/);
+    assert.equal(C.isHtf('30m'), false); assert.equal(C.isHtf('2h'), true); assert.equal(C.isHtf('1M'), true);
+    const cs = Array.from({ length: 6 }, (_, i) => ({ time: i * 60000, open: 1, high: 1, low: 1, close: 1, vol: 1, quote: 10, buy: i }));
+    assert.deepEqual(C.candlesFor(cs, '3m', M.aggregate).map(c => c.buy), [3, 12]);
+    assert.equal(C.parseKlines('binance', [[0, 1, 1, 1, 1, 1, 0, 10, 3, 1, 6]])[0].buy, 6);
+    assert.equal('buy' in C.parseKlines('bybit', { retCode: 0, result: { list: [[0, 1, 1, 1, 1, 1, 10]] } })[0], false);
 });
