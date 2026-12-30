@@ -27,6 +27,8 @@
     <link rel="stylesheet" href="css/bot-stop.css">
     <link rel="stylesheet" href="css/bot-list.css">
     <link rel="stylesheet" href="css/crowd.css">
+    <script src="js/i18n/i18n-core.js"></script>
+    <script src="js/i18n/i18n.js"></script>
 </head>
 <body class="min-h-screen p-2 sm:p-3 pb-16">
     <!-- ВЕРХНЯ ШАПКА -->
@@ -59,6 +61,7 @@
                         <label class="pf-field">Імʼя<input id="pfName" type="text" maxlength="32" autocomplete="nickname" placeholder="Як вас називати"></label>
                         <div class="pf-field">Колір аватара<div id="pfColors" class="pf-colors" role="group" aria-label="Колір аватара"></div></div>
                         <label class="pf-field">Стартова вкладка<select id="pfStart"></select></label>
+                        <div class="pf-field"><span data-i18n-lang>Мова · Language</span><div id="pfLang" class="pf-lang" role="group" aria-label="Мова інтерфейсу"><button type="button" class="ch-chip" data-lang="uk" aria-pressed="true">Українська</button><button type="button" class="ch-chip" data-lang="en" aria-pressed="false">English</button></div></div>
                         <div class="pf-field">Тема оформлення<div id="pfThemes" class="pf-themes" role="group" aria-label="Тема оформлення"></div></div>
                     </div>
                     <div class="pf-sec" id="pfFavRow">

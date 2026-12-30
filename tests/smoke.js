@@ -1472,6 +1472,30 @@ async function run(name, fn, browser) {
         assert.match(await page.textContent('#srOut'), /Перевірка по тиках, останні \d+ угод/); assert.ok(ticks.length > 0);
     }, browser);
 
+    await run('language: Ukrainian by default and without the dictionary; English is chosen in the profile menu and leaves no Ukrainian text', async page => {
+        const asked = []; page.on('request', r => { if (r.url().includes('en.json')) asked.push(r.url()); });
+        await tradeSetup(page, { url: `http://localhost:${port}/` });
+        await botRoutes(page, { row: { enabled: true, settings: { exchange: 'bybit', symbols: ['ETHUSDT'], deposit: 2000, riskPct: 1 }, last_run_at: null, last_note: null },
+            trades: [{ symbol: 'ETHUSDT', side: 'long', status: 'closed', notional: 400, lev: 3, entry: 100, sl: 99, tp: 102, exit: 102, pnl: 8, reason: 'tp', created_at: new Date().toISOString(), closed_at: new Date().toISOString() }] });
+        assert.match(await page.textContent('#nav-coins'), /Монети/); assert.equal(asked.length, 0); assert.equal(await page.getAttribute('html', 'lang'), 'uk');
+        await page.click('#pfBtn'); await Promise.all([page.waitForNavigation(), page.click('#pfLang [data-lang="en"]')]);
+        await page.waitForFunction(() => /Coins/.test(document.getElementById('nav-coins').textContent) && !document.documentElement.classList.contains('i18n-wait'));
+        const left = new Set(), tabs = await page.$$eval('.tab-view', l => l.map(e => e.id.replace('view-', '')));
+        for (const t of tabs) {
+            await page.evaluate(id => window.openTab(id, document.getElementById('nav-' + id)), t); await page.waitForTimeout(250);
+            for (const x of await page.evaluate(id => {
+                const out = [], w = document.createTreeWalker(document.getElementById('view-' + id), NodeFilter.SHOW_TEXT);
+                while (w.nextNode()) if (/[а-яіїєґ]/i.test(w.currentNode.data) && !['SCRIPT', 'STYLE', 'TEXTAREA'].includes(w.currentNode.parentNode.nodeName)) out.push(id + ': ' + w.currentNode.data.trim());
+                return out;
+            }, t)) left.add(x);
+            if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/en-${t}.png` });
+        }
+        if (process.env.I18N_LEFT) require('fs').writeFileSync(process.env.I18N_LEFT, JSON.stringify([...left], null, 1));
+        assert.deepEqual([...left].filter(x => !/Бот 1/.test(x)), []);
+        await page.click('#pfBtn'); await Promise.all([page.waitForNavigation(), page.click('#pfLang [data-lang="uk"]')]);
+        assert.match(await page.textContent('#nav-coins'), /Монети/);
+    }, browser);
+
     await run('bot tab: copy to a second account is off by default, the key goes only to the server, enabling asks first', async page => {
         await tradeSetup(page);
         await botRoutes(page, { row: { enabled: true, settings: { exchange: 'bybit', symbols: ['ETHUSDT'], deposit: 2000, riskPct: 1 }, last_run_at: null, last_note: null } });

@@ -106,6 +106,9 @@
             $('pfColors').querySelectorAll('[data-color]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
             paintAvatar();
         });
+        const lang = window.scopeLang ? window.scopeLang.get() : 'uk';
+        $('pfLang').querySelectorAll('[data-lang]').forEach(b => { b.setAttribute('aria-pressed', String(b.dataset.lang === lang)); b.classList.toggle('ch-on', b.dataset.lang === lang); });
+        $('pfLang').addEventListener('click', e => { const b = e.target.closest('[data-lang]'); if (b && window.scopeLang && b.dataset.lang !== lang) window.scopeLang.set(b.dataset.lang); });
         $('pfThemes').addEventListener('click', e => { const b = e.target.closest('[data-theme-id]'); if (b) pickTheme(b.dataset.themeId); });
         if ($('moreThemes')) $('moreThemes').addEventListener('click', e => { const b = e.target.closest('[data-theme-id]'); if (b) pickTheme(b.dataset.themeId); });
         $('pfStart').addEventListener('change', e => { prof = P.normalizeProfile({ ...prof, startTab: e.target.value }); save(); });
