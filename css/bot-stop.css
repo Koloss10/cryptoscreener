@@ -24,3 +24,12 @@
 .bs-dlg .bs-btns { margin-top: 16px; }
 @media (min-width: 640px) { .bs-btns .lv-btn { max-width: 260px; } }
 .bs-dlg .bs-btns .lv-btn { max-width: none; }
+
+/* розбір ШІ */
+.ai-out h4 { margin: 14px 0 4px; font-size: 13px; color: var(--mu); font-weight: 500; }
+.ai-out ul { margin: 0; padding-left: 18px; list-style: disc; font-size: 14px; line-height: 1.45; }
+.ai-out .ai-v { font-size: 16px; }
+.ai summary { min-height: 40px; display: flex; align-items: center; cursor: pointer; color: var(--ac); }
+.ai form { display: flex; gap: 8px; margin-top: 8px; }
+.ai form input { flex: 1; min-width: 0; min-height: 40px; background: var(--pan2); border: 1px solid var(--ln); border-radius: 10px; color: var(--tx); padding: 0 10px; }
+.ai .ai-note { font-size: 12px; }

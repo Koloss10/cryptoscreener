@@ -1472,6 +1472,29 @@ async function run(name, fn, browser) {
         assert.match(await page.textContent('#srOut'), /Перевірка по тиках, останні \d+ угод/); assert.ok(ticks.length > 0);
     }, browser);
 
+    await run('AI review: asks for the key once, sends only market numbers, shows the answer as plain text', async page => {
+        await tradeSetup(page);
+        const json = (r, b, s = 200) => r.fulfill({ status: s, contentType: 'application/json', headers: CORS, body: JSON.stringify(b) });
+        let key = [], fail = null; const sent = [], rpc = [];
+        await page.route('**/fapi/v1/klines**', r => json(r, Array.from({ length: 100 }, (_, i) => [1767000000000 + i * 9e5, '100', '102', '99', '101', '5', 0, '500'])));
+        await page.route(`**/${SB_HOST}/rest/v1/ai_keys**`, r => json(r, key));
+        await page.route(`**/${SB_HOST}/rest/v1/rpc/ai_key_save`, r => { if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 200, headers: CORS }); rpc.push(JSON.parse(r.request().postData())); key = [{ key_hint: 'zz99' }]; return json(r, null); });
+        await page.route(`**/${SB_HOST}/functions/v1/ai`, r => { if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 200, headers: CORS }); sent.push(JSON.parse(r.request().postData()));
+            return fail ? json(r, { error: fail }, 429) : json(r, { ok: true, verdict: 'wait', summary: 'Ціна стоїть <img src=x onerror=window.__x=1>.', trend: 'Без напрямку.', levels: ['102 — верх'], risks: ['Мало руху'] }); });
+        await page.evaluate(() => window.openTab('coins', document.getElementById('nav-coins')));
+        await page.click('#coDraw [data-act="ai"]');
+        await page.waitForSelector('#aiKey', { state: 'visible' }); assert.equal(await page.isDisabled('#aiGo'), true);
+        await page.fill('#aiKey', 'AIzaFakeKeyForTests_000zz99'); await page.click('#aiKeySave');
+        await page.waitForFunction(() => /zz99/.test(document.getElementById('aiKeyHint').textContent) && !document.getElementById('aiGo').disabled);
+        assert.equal(await page.inputValue('#aiKey'), ''); assert.deepEqual(rpc, [{ p_key: 'AIzaFakeKeyForTests_000zz99' }]);
+        await page.click('#aiGo'); await page.waitForSelector('#aiOut .ai-v');
+        assert.match(await page.textContent('#aiOut'), /неясно, краще чекати.*Ціна стоїть <img.*102 — верх.*Мало руху/s); assert.equal(await page.evaluate(() => window.__x), undefined);
+        assert.deepEqual(Object.keys(sent[0]).sort(), ['candles', 'lang', 'symbol', 'tf']); assert.equal(sent[0].candles.length, 100); assert.equal(sent[0].candles[0].length, 6);
+        await shotOf(page, '#aiDlg', 'ai');
+        fail = 'quota'; await page.click('#aiGo');
+        await page.waitForFunction(() => /ліміт Gemini вичерпано/.test(document.getElementById('aiMsg').textContent));
+    }, browser);
+
     await run('language: Ukrainian by default and without the dictionary; English is chosen in the profile menu and leaves no Ukrainian text', async page => {
         const asked = []; page.on('request', r => { if (r.url().includes('en.json')) asked.push(r.url()); });
         await tradeSetup(page, { url: `http://localhost:${port}/` });

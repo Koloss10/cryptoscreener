@@ -132,7 +132,7 @@
         document.getElementById('fmBody').innerHTML = list.length
             ? list.map(s => `<tr data-sym="${esc(s.symbol)}" tabindex="0"><td>${esc(fmtTime(s.time))}</td><td>${esc(s.symbol.replace(/USDT$/, ''))}<span class="lv-mu"> /USDT</span></td>`
                 + `<td>${esc(TYPE_NAMES[s.type])}${isExp(s.type) ? EXP_TAG : ''}<span class="lv-mu"> · ${esc(STYLES[styleOf(s)].tf + 'm')}</span></td><td class="${s.side === 'long' ? 'lv-up' : 'lv-dn'}">${s.side === 'long' ? 'LONG ▲' : 'SHORT ▼'}</td>`
-                + `<td>$${esc(window.fmt(s.entry))}</td><td class="lv-dn">$${esc(window.fmt(s.stop))}</td><td class="lv-up">$${esc(window.fmt(s.take))}</td><td>${statusCell(s)}</td><td><button type="button" class="lv-btn" data-trade="${esc(s.symbol)}" data-side="${s.side}" title="Відкрити торгову панель з цією парою (ордер не надсилається)">🛒</button></td></tr>`).join('')
+                + `<td>$${esc(window.fmt(s.entry))}</td><td class="lv-dn">$${esc(window.fmt(s.stop))}</td><td class="lv-up">$${esc(window.fmt(s.take))}</td><td>${statusCell(s)}</td><td><button type="button" class="lv-btn" data-trade="${esc(s.symbol)}" data-side="${s.side}" title="Відкрити торгову панель з цією парою (ордер не надсилається)">🛒</button> <button type="button" class="lv-btn" data-ai="${esc(s.id)}" title="Розбір ШІ" aria-label="Розбір ШІ">🧠</button></td></tr>`).join('')
             : `<tr><td colspan="9" class="lv-empty">${inStyle.length ? 'Немає сигналів за цими фільтрами.' : server ? 'Сервер ще не має сигналів за цими фільтрами.' : 'Поки що формацій не знайдено. Детектор працює, поки відкрита сторінка: перший сигнал зʼявиться, коли закриється відповідна свічка.'}</td></tr>`;
         document.getElementById('fmCount').textContent = server ? `${list.length} останніх сигналів · Bybit, сервер 24/7` : `${list.length} з ${state.signals.length} сигналів`;
         document.querySelectorAll('#fmSrc [data-src]').forEach(b => { const on = b.dataset.src === state.src; b.classList.toggle('ch-on', on); b.setAttribute('aria-pressed', String(on)); });
@@ -167,6 +167,8 @@
         sound.addEventListener('change', () => { state.sound = sound.checked; save(); if (state.sound && window.beep) window.beep(660); });
         const body = document.getElementById('fmBody');
         body.addEventListener('click', e => {
+            const ai = e.target.closest('[data-ai]'), sig = ai && [...serverSignals(), ...state.signals].find(s => String(s.id) === ai.dataset.ai);
+            if (ai) { if (sig) window.scopeAi.open({ symbol: sig.symbol, tf: STYLES[styleOf(sig)].tf + 'm', name: TYPE_NAMES[sig.type], signal: { type: sig.type, side: sig.side, entry: sig.entry, stop: sig.stop, take: sig.take } }); return; }
             const t = e.target.closest('[data-trade]');
             if (t) return window.openTrade({ symbol: t.dataset.trade, side: t.dataset.side });
             const tr = e.target.closest('tr[data-sym]');

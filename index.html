@@ -821,6 +821,19 @@
         <div id="moreThemes" class="pf-themes" role="group" aria-label="Тема оформлення"></div>
     </div>
     <script src="vendor/sentry.min.js" defer></script>
+    <dialog id="aiDlg" class="bs-dlg ai" aria-labelledby="aiTitle">
+        <h3 id="aiTitle">Розбір ШІ</h3>
+        <p id="aiWhat" class="lv-mu"></p>
+        <div id="aiOut" class="ai-out"></div>
+        <p id="aiMsg" role="status"></p>
+        <details id="aiKeyBox" hidden><summary>Ключ Gemini</summary>
+            <p>Безкоштовний ключ: aistudio.google.com/apikey → Create API key. Вставте його тут, ніколи не надсилайте в чат. Зберігається на сервері Scope зашифрованим.</p>
+            <form id="aiKeyForm" autocomplete="off"><input id="aiKey" type="password" autocomplete="new-password" data-lpignore="true" data-1p-ignore spellcheck="false" aria-label="Ключ Gemini" placeholder="Ключ Gemini"><button type="submit" id="aiKeySave" class="lv-btn">Зберегти ключ</button></form>
+            <p><span id="aiKeyHint" class="lv-mu"></span> <button type="button" id="aiKeyDel" class="lv-btn" hidden>Видалити ключ</button></p>
+        </details>
+        <p class="lv-mu ai-note">Це думка ШІ, а не порада: він може помилятися. До Google ідуть лише свічки й рівні, без ваших даних. Бот цю відповідь не використовує.</p>
+        <div class="bs-btns"><button type="button" id="aiClose" class="lv-btn">Закрити</button><button type="button" id="aiGo" class="lv-btn lv-on">Розібрати</button></div>
+    </dialog>
     <script src="js/shell/sentry-core.js" defer></script>
     <script src="js/shell/sentry-init.js" defer></script>
     <script src="js/shell/shell.js" defer></script>
@@ -863,6 +876,7 @@
     <script src="js/charts/charts.js" defer></script>
     <script src="js/coins/my-trades-core.js" defer></script>
     <script src="js/coins/my-trades.js" defer></script>
+    <script src="js/ai/ai.js" defer></script>
     <script src="js/coins/coins.js" defer></script>
     <script src="js/trade/assist.js" defer></script>
     <script src="js/density/dens.js" defer></script>

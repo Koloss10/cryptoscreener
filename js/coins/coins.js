@@ -225,6 +225,7 @@
             + `<button type="button" class="ch-chip" data-act="auto" title="Автомасштаб шкали ціни">A</button>`
             + `<button type="button" class="ch-chip${indOpen ? ' ch-on' : ''}" data-act="ind" aria-expanded="${indOpen}" aria-controls="coInd">ƒ Індикатори${indCount() ? ' · ' + indCount() : ''}</button>`
             + '<button type="button" class="ch-chip" data-act="shot" title="Зберегти знімок графіка (клавіша S)">📷 Знімок</button>'
+            + (window.scopeAi && window.scopeAi.can(st.tf) && !st.quad ? '<button type="button" class="ch-chip" data-act="ai" title="ШІ пояснить графік простими словами">🧠 Розбір ШІ</button>' : '')
             + (window.myTrades ? `<button type="button" class="ch-chip${window.myTrades.isOn() ? ' ch-on' : ''}" data-act="mine" aria-pressed="${window.myTrades.isOn()}" title="Угоди бота Scope (трикутники) і решта ордерів вашого демо-рахунку Bybit — ручні й ботів Pilot (кружки)">⇅ Мої угоди</button>` : '')
             + (tool ? `<span class="lv-mu co-hint">${HINTS[tool]}</span>` : window.myTrades && window.myTrades.note(st.sym) ? `<span class="lv-mu co-hint">${esc(window.myTrades.note(st.sym))}</span>` : '');
         renderIndPanel();
@@ -424,6 +425,7 @@
             if (b.dataset.act === 'clear' && confirm(`Прибрати всі лінії ${st.sym.replace(/USDT$/, '')}?`)) S.drawings.clear(st.sym);
             if (b.dataset.act === 'auto' && card) S.autoScale(card);
             if (b.dataset.act === 'shot') { saveShot(); return; }
+            if (b.dataset.act === 'ai') { window.scopeAi.open({ symbol: st.sym, tf: st.tf }); return; }
             if (b.dataset.act === 'mine') { window.myTrades.toggle(st.sym); return; }
             if (b.dataset.act === 'ind') indOpen = !indOpen;
             if (card) S.draw(card);
