@@ -2,6 +2,8 @@
 // Лише публічні дані, нічого не торгує. Пошук плотностей — density.js, формацій — formations.js (ті самі, що на сторінці).
 // Мережа й база передаються через d, тож запуск тестується без Deno: tests/market-server.test.mjs.
 import { HOSTS, parseBybitTickers, parseBybitKlines, bybitBook } from './market.mjs';
+import { HISTORY_COINS, historyRow } from './history.mjs';
+import { mexcSizes, mexcBooks } from './mexc.mjs';
 
 export const COINS = 40;                    // без акцій, індексів і сировини (TRADFI)
 export const START_DELAY_MS = 20000;        // бот і алерти стартують на нульовій секунді й ходять до Bybit тією ж адресою: пропускаємо їх уперед
@@ -9,6 +11,7 @@ export const REQUEST_GAP_MS = 100;          // не частіше 10 запит
 export const CANDLES = 130;                 // горизонт сигналу — 60 свічок, похилі лінії дивляться на 2 × 60
 export const BOOK_LIMIT = 500;              // Bybit linear: найбільше рівнів на бік
 export const WALL_OPTS = { minUsd: 100000, minRatio: 8, maxDistPct: 5, perSide: 5 };
+export const MEXC_OPTS = { ...WALL_OPTS, minUsd: 50000, perSide: 3 };
 export const GAP_MS = 10 * 60000;           // збирач мовчав довше — скільки стоять старі заявки, вже невідомо
 export const WALL_KEEP_MS = 3 * 60000;      // книга монети не відповіла: її заявки показуємо ще 3 хв
 const CONCURRENCY = 8;
@@ -56,12 +59,12 @@ export function previousWalls(saved, now) {
     return { walls: new Map(saved.walls.map(w => [keyOf(w), w])), since: saved.since || now };
 }
 
-export function wallsStep(D, saved, books, tickers, now) {
+export function wallsStep(D, saved, books, tickers, now, opts = WALL_OPTS) {
     const prev = previousWalls(saved, now), volume = new Map(tickers.map(t => [t.symbol, t.vol24]));
     let walls = prev.walls;
     const cover = {};
     for (const [symbol, book] of books) {
-        walls = D.track(walls, symbol, D.detect(book, WALL_OPTS), now);
+        walls = D.track(walls, symbol, D.detect(book, opts), now);
         const c = D.coverage(book);
         cover[symbol] = [round(c.bidPct, 3), round(c.askPct, 3)];
     }
@@ -123,22 +126,46 @@ async function runStyle(d, api, style, tickers, walls, now, report) {
     return candles.size > 0 && !report.limited;
 }
 
+// Історія стакана: збій не заважає плотностям і формаціям
+async function saveHistory(d, books, now, report) {
+    try {
+        const x = historyRow(d.Density, books, await d.getFact('bhist'), Math.floor(now / MIN));
+        if (!Object.keys(x.row.d).length) return;
+        await d.addBook(x.row); await d.setFact('bhist', x.state);
+        report.history = Object.keys(x.row.d).length;
+    } catch (e) { report.errors.push(`історія стакана: ${String((e && e.message) || e).slice(0, 120)}`); }
+}
+
+async function runMexc(d, tickers, now, report) {
+    try {
+        const saved = await d.getFact('mexcsz'), sz = await mexcSizes(d, saved, now);
+        if (sz !== saved) await d.setFact('mexcsz', sz);
+        const books = await mexcBooks(d, tickers.map(t => t.symbol), sz.sizes, report.errors);
+        report.mexc = books.size;
+        // обсяг монети на MEXC інший, ніж на Bybit, тож «розʼїдання» не рахуємо
+        if (books.size) await d.setFact('mexc', wallsStep(d.Density, await d.getFact('mexc'), books, tickers.map(t => ({ ...t, vol24: 0 })), now, MEXC_OPTS));
+    } catch (e) { report.errors.push(`MEXC: ${String((e && e.message) || e).slice(0, 120)}`); }
+}
+
 export async function runMarket(d) {
     await d.sleep(START_DELAY_MS);
-    const now = d.now(), report = { limited: false, coins: 0, walls: 0, styles: [], added: 0, closed: 0, errors: [] };
+    const now = d.now(), report = { limited: false, coins: 0, walls: 0, styles: [], added: 0, closed: 0, history: 0, mexc: 0, errors: [] };
     const api = pacedApi(d, report), skip = new Set([...d.TRADFI, ...ALSO_SKIP]);
     const tickers = parseBybitTickers(await api('tickers?category=linear')).filter(t => USDT.test(t.symbol) && !skip.has(t.symbol)).slice(0, COINS);
     if (!tickers.length) throw new Error('Bybit не дав списку монет');
     report.coins = tickers.length;
 
-    const books = await pool(tickers.map(t => t.symbol), report.errors, async s => {
+    const mexc = runMexc(d, tickers, now, report);                        // паралельно: інша біржа, свій ліміт
+    const books = await pool([...new Set([...tickers.map(t => t.symbol), ...HISTORY_COINS])], report.errors, async s => {
         const book = d.Density.parseBook(bybitBook(await api(`orderbook?category=linear&symbol=${s}&limit=${BOOK_LIMIT}`)));
         if (!book) throw new Error('стакан порожній');
         return book;
     });
-    const dens = wallsStep(d.Density, await d.getFact('dens'), books, tickers, now);
+    const listed = new Map([...books].filter(([s]) => tickers.some(t => t.symbol === s)));
+    const dens = wallsStep(d.Density, await d.getFact('dens'), listed, tickers, now);
     await d.setFact('dens', dens);
     report.walls = dens.walls.length;
+    await saveHistory(d, books, now, report);
 
     const slots = { ...((await d.getFact('fslots')) || {}) };
     for (const style of dueStyles(d.Formations, slots, now)) {
@@ -148,5 +175,6 @@ export async function runMarket(d) {
     }
     await d.setFact('fslots', { ...slots, since: slots.since || now });
     if (report.styles.includes('mid')) await d.refreshStats();            // статистика — раз на 5 хв
+    await mexc;
     return report;
 }
