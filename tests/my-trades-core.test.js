@@ -26,3 +26,9 @@ test('час угоди потрапляє у свою свічку; поза в
     assert.equal(K.candleTime(c, T + 4.9 * 60e3), 0); assert.equal(K.candleTime(c, T + 5 * 60e3), 1); assert.equal(K.candleTime(c, T + 14 * 60e3), 2);
     assert.equal(K.candleTime(c, T - 1), null); assert.equal(K.candleTime(c, T + 15 * 60e3), null); assert.equal(K.candleTime([], T), null);
 });
+
+test('ручні ордери: лише ця монета, без ціни чи часу позначки немає', () => {
+    const r = K.fills([{ symbol: 'BTCUSDT', side: 'buy', price: '100', closing: false, t: '2026-12-30T10:00:00Z' }, { symbol: 'BTCUSDT', side: 'sell', price: 101, closing: true, t: '2026-12-30T11:00:00Z' },
+        { symbol: 'ETHUSDT', side: 'buy', price: 1, t: '2026-12-30T10:00:00Z' }, { symbol: 'BTCUSDT', side: 'buy', price: null, t: '2026-12-30T10:00:00Z' }], 'BTCUSDT');
+    assert.deepEqual(r.map(x => [x.buy, x.closing, x.p]), [[true, false, 100], [false, true, 101]]);
+});

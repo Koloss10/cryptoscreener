@@ -20,6 +20,10 @@
         return out;
     }
 
+    // ручні ордери демо-рахунку (manual_fills) → позначки: покупка чи продаж, відкриття чи закриття
+    const fills = (rows, sym) => (rows || []).filter(r => r.symbol === sym && time(r.t) !== null && num(r.price) > 0)
+        .map(r => ({ buy: r.side === 'buy', closing: !!r.closing, t: time(r.t), p: num(r.price) }));
+
     // час угоди → початок її свічки: інакше позначка стала б праворуч від своєї свічки
     function candleTime(candles, t) {
         const list = candles || [];
@@ -31,7 +35,7 @@
         return lo;
     }
 
-    const api = { marks, candleTime };
+    const api = { marks, fills, candleTime };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.MyTradesCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -697,6 +697,28 @@
             <p class="lv-note">Входи, виходи, пауза й збої за останні 30 днів.</p>
             <ol id="boEvents" class="bo-events"></ol>
         </div>
+        <section id="mrRoot" class="mr" aria-labelledby="mrTitle" hidden>
+            <div class="lv-top"><h3 id="mrTitle" class="bo-h">Копія угод на другий рахунок</h3><span id="mrState" class="lv-chip" data-s="connecting">Вимкнено</span></div>
+            <p class="lv-note">Сервер повторює угоди всіх ваших ботів Scope на другому демо-рахунку Bybit: вхід, докупівлі, часткові тейки, стоп і закриття. Із затримкою до хвилини, тому ціни трохи інші. Лише Bybit Demo; поки не ввімкнете — нічого не робить.</p>
+            <div id="mrCtl" hidden>
+                <div class="lv-filters"><label>Розмір копії (1 — такий самий, 0,5 — половина)<input id="mrShare" type="text" inputmode="decimal" value="1" autocomplete="off"></label></div>
+                <div class="lv-row"><button type="button" id="mrToggle" class="lv-btn lv-on">Увімкнути копіювання</button><button type="button" id="mrSaveShare" class="lv-btn">Зберегти розмір</button><button type="button" id="mrDel" class="lv-btn">Видалити ключ</button></div>
+                <p id="mrNote" class="lv-note"></p>
+            </div>
+            <details id="mrKeyBox"><summary>Ключ другого демо-рахунку</summary>
+                <form id="mrKeyForm" autocomplete="off">
+                    <div class="lv-filters">
+                        <label>API Key<input id="mrKey" type="password" autocomplete="new-password" data-lpignore="true" data-1p-ignore spellcheck="false"></label>
+                        <label>API Secret<input id="mrSecret" type="password" autocomplete="new-password" data-lpignore="true" data-1p-ignore spellcheck="false"></label>
+                    </div>
+                    <div class="lv-row"><button type="submit" id="mrSaveKey" class="lv-btn">Зберегти ключ</button></div>
+                    <p class="lv-note">Потрібен інший акаунт або субакаунт Bybit із власним Demo Trading. Ключ — з правом торгівлі, без права виведення. Вводьте його лише тут, ніколи в чаті.</p>
+                </form>
+            </details>
+            <p id="mrMsg" class="lv-note" role="status"></p>
+            <p id="mrSum" class="lv-note"></p>
+            <ul id="mrList" class="mr-list"></ul>
+        </section>
     </section>
 
 
@@ -862,6 +884,7 @@
     <script src="js/trade/book-history.js" defer></script>
     <script src="js/trade/den-replay.js" defer></script>
     <script src="js/trade/tick-check.js" defer></script>
+    <script src="js/trade/mirror.js" defer></script>
     <script src="js/trade/bot-report.js" defer></script>
     <script src="js/trade/bot-own.js" defer></script>
     <script src="js/trade/bot-bos.js" defer></script>

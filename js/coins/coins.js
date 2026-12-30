@@ -225,7 +225,7 @@
             + `<button type="button" class="ch-chip" data-act="auto" title="Автомасштаб шкали ціни">A</button>`
             + `<button type="button" class="ch-chip${indOpen ? ' ch-on' : ''}" data-act="ind" aria-expanded="${indOpen}" aria-controls="coInd">ƒ Індикатори${indCount() ? ' · ' + indCount() : ''}</button>`
             + '<button type="button" class="ch-chip" data-act="shot" title="Зберегти знімок графіка (клавіша S)">📷 Знімок</button>'
-            + (window.myTrades ? `<button type="button" class="ch-chip${window.myTrades.isOn() ? ' ch-on' : ''}" data-act="mine" aria-pressed="${window.myTrades.isOn()}" title="Угоди серверного бота Scope на графіку">⇅ Мої угоди</button>` : '')
+            + (window.myTrades ? `<button type="button" class="ch-chip${window.myTrades.isOn() ? ' ch-on' : ''}" data-act="mine" aria-pressed="${window.myTrades.isOn()}" title="Угоди бота (трикутники) і ручні ордери демо-рахунку Bybit (кружки) на графіку">⇅ Мої угоди</button>` : '')
             + (tool ? `<span class="lv-mu co-hint">${HINTS[tool]}</span>` : window.myTrades && window.myTrades.note(st.sym) ? `<span class="lv-mu co-hint">${esc(window.myTrades.note(st.sym))}</span>` : '');
         renderIndPanel();
     }

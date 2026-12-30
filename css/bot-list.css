@@ -29,3 +29,10 @@
 .bl-form .lv-btn { min-height: 46px; }
 .bl-field { margin-top: 14px; }
 @media (prefers-reduced-motion: reduce) { .bl-bot { transition: none; } }
+
+/* копія угод на другий рахунок */
+.mr { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--ln); }
+.mr summary { min-height: 40px; display: flex; align-items: center; cursor: pointer; color: var(--ac); }
+.mr-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.mr-list li { padding: 8px 0; border-top: 1px solid var(--ln); font-size: 14px; }
+.mr-list small { display: block; color: var(--mu); }

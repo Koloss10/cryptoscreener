@@ -78,7 +78,7 @@
     async function load() {
         const c = sb();
         try { state.auth = window.scopeAuth ? await window.scopeAuth.status() : null; } catch (e) { state.auth = null; }
-        if (!c || !state.auth || !state.auth.aal2) { if (window.botResults) window.botResults.hide(); if (window.botWatch) window.botWatch.hide(); if (window.botStop) window.botStop.hide(); if (window.botList) window.botList.hide(); render(); return; }
+        if (!c || !state.auth || !state.auth.aal2) { if (window.mirror) window.mirror.hide(); if (window.botResults) window.botResults.hide(); if (window.botWatch) window.botWatch.hide(); if (window.botStop) window.botStop.hide(); if (window.botList) window.botList.hide(); render(); return; }
         const gen = ++state.gen;
         try {
             const row = await window.botList.load(c);          // список ботів і вибраний
@@ -89,6 +89,7 @@
             const id = idNow(), mine = q => (id ? q.eq('bot_id', id) : q), other = takeOwner(id);
             if (window.botResults) window.botResults.load(c, id);          // угоди й підсумки — окремо: збій там не заважає налаштуванням
             if (window.botWatch) window.botWatch.load(c, id);
+            if (window.mirror) window.mirror.load(c);
             fillForm(state.row && state.row.settings);
             if (window.botBosFill) window.botBosFill(state.row && state.row.settings && state.row.settings.bos);
             if (window.botStratPause) window.botStratPause(state.row && state.row.strat_pause);      // автопауза збиткових стратегій

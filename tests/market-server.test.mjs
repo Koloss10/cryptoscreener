@@ -183,7 +183,7 @@ test('функція market: копії модулів, доступ лише з
     assert.doesNotMatch(sql, /grant [^;]*(insert|update|delete)[^;]* to [^;]*(anon|authenticated)/);
     assert.doesNotMatch(sql, /grant execute[^;]*(anon|authenticated)/);
     assert.match(read('supabase/migrations/20261225080100_market_schedule.sql'), /functions\/v1\/market[\s\S]*scope_market_cron/);
-    assert.match(read('.github/workflows/deploy-function.yml'), /bot\|alerts\|market\)/);
+    assert.match(read('.github/workflows/deploy-function.yml'), /bot\|alerts\|market\|mirror\)/);
 });
 
 test('історія стакана: знімок монет зі списку, зникла заявка записується нулем один раз', async () => {

@@ -1,4 +1,4 @@
-// «Мої угоди» на графіку «Монет»: угоди серверного бота Scope (bot_trades, RLS — лише свої). Лише читання; вмикає користувач.
+// «Мої угоди» на графіку «Монет»: угоди серверного бота Scope (bot_trades) і ручні ордери демо-рахунку (manual_fills), RLS — лише свої. Лише читання; вмикає користувач.
 // Логіка — my-trades-core.js, малює charts.js через window.myTrades.paint.
 (function () {
     'use strict';
@@ -16,19 +16,21 @@
         const c = cache.get(sym);
         if (!on || !sym || busy === sym || (c && Date.now() - c.at < TTL)) return;
         busy = sym;
-        let marks = c ? c.marks : [], text = '';
+        let marks = c ? c.marks : [], fills = c ? c.fills : [], text = '';
         try {
             const auth = window.scopeAuth ? await window.scopeAuth.status() : null;
-            if (!auth || !auth.aal2) { marks = []; text = 'Щоб бачити угоди, увійдіть і підтвердіть 2FA у вкладці «Торгівля».'; }
+            if (!auth || !auth.aal2) { marks = []; fills = []; text = 'Щоб бачити угоди, увійдіть і підтвердіть 2FA у вкладці «Торгівля».'; }
             else {
-                const r = await window.scopeAuth.client().from('bot_trades').select(COLS).eq('symbol', sym).in('status', ['open', 'closed'])
+                const db = window.scopeAuth.client(), r = await db.from('bot_trades').select(COLS).eq('symbol', sym).in('status', ['open', 'closed'])
                     .order('created_at', { ascending: false }).limit(LIMIT);
                 if (r.error) throw new Error(r.error.message);
                 marks = K.marks(r.data, sym);
-                text = marks.length ? '' : 'Угод бота з цією монетою немає.';
+                const f = await db.from('manual_fills').select('symbol,side,price,closing,t').eq('symbol', sym).order('t', { ascending: false }).limit(LIMIT);
+                fills = K.fills(f.data, sym);
+                text = f.error ? 'Ручні угоди не прочитано: ' + f.error.message : marks.length || fills.length ? '' : 'Угод із цією монетою немає: ні бота, ні ручних.';
             }
         } catch (e) { text = 'Не вдалося прочитати угоди: ' + (e.message || e); }
-        cache.set(sym, { at: Date.now(), marks, text });
+        cache.set(sym, { at: Date.now(), marks, fills, text });
         if (busy === sym) busy = '';
         changed();
     }
@@ -36,11 +38,18 @@
     // g: { candles, step, plotW, min, max, yOf, up, down, muted, price }
     function paint(ctx, sym, g) {
         const c = on && cache.get(sym);
-        if (!c || !c.marks.length) return;
+        if (!c || !(c.marks.length + c.fills.length)) return;
         const at = p => { const i = K.candleTime(g.candles, p.t); return i === null || p.p < g.min || p.p > g.max ? null : { x: (i + 0.5) * g.step, y: g.yOf(p.p) }; };
         ctx.save();
         ctx.beginPath(); ctx.rect(0, 0, g.plotW, ctx.canvas.height); ctx.clip();
         ctx.font = '10px "JetBrains Mono", monospace'; ctx.lineWidth = 1.5;
+        for (const f of c.fills) {                                              // ручні: кружок, порожній — закриття
+            const a = at(f), y = a && a.y + (f.buy ? 12 : -12);
+            if (!a) continue;
+            ctx.fillStyle = ctx.strokeStyle = f.buy ? g.up : g.down;
+            ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(a.x, y); ctx.stroke();
+            ctx.beginPath(); ctx.arc(a.x, y, 4, 0, Math.PI * 2); if (f.closing) ctx.stroke(); else ctx.fill();
+        }
         for (const m of c.marks) {
             const col = m.long ? g.up : g.down, a = at(m.entry), b = m.exit && at(m.exit), res = m.pnl > 0 ? g.up : m.pnl < 0 ? g.down : g.muted;
             if (a && b) { ctx.strokeStyle = res; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.setLineDash([]); }

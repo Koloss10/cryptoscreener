@@ -1463,6 +1463,41 @@ async function run(name, fn, browser) {
         assert.match(await page.textContent('#srOut'), /Перевірка по тиках, останні \d+ угод/); assert.ok(ticks.length > 0);
     }, browser);
 
+    await run('bot tab: copy to a second account is off by default, the key goes only to the server, enabling asks first', async page => {
+        await tradeSetup(page);
+        await botRoutes(page, { row: { enabled: true, settings: { exchange: 'bybit', symbols: ['ETHUSDT'], deposit: 2000, riskPct: 1 }, last_run_at: null, last_note: null } });
+        let acc = [], err = null; const rpc = [];
+        const json = (r, b, s = 200) => r.fulfill({ status: s, contentType: 'application/json', headers: CORS, body: JSON.stringify(b) });
+        await page.route(`**/${SB_HOST}/rest/v1/mirror_accounts**`, r => json(r, acc));
+        await page.route(`**/${SB_HOST}/rest/v1/mirror_trades**`, r => json(r, acc.length ? [{ id: 1, symbol: 'ETHUSDT', side: 'long', status: 'closed', pnl: 1.25, note: 'Бот закрив угоду — копію закрито.', created_at: '2026-12-30T10:00:00Z' }] : []));
+        await page.route(`**/${SB_HOST}/rest/v1/rpc/mirror_**`, r => {
+            if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 200, headers: CORS });
+            const fn = r.request().url().split('/').pop(), b = JSON.parse(r.request().postData() || '{}'); rpc.push([fn, b]);
+            if (err) return json(r, { message: err }, 400);
+            if (fn === 'mirror_save_key') acc = [{ key_hint: 'z999', status: 'ok', enabled: false, share: 1, note: 'Ключ перевірено.' }];
+            if (fn === 'mirror_set') acc = [{ ...acc[0], enabled: b.p_enabled, share: b.p_share }];
+            if (fn === 'mirror_delete') acc = [];
+            return json(r, null);
+        });
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForFunction(() => document.getElementById('mrState').textContent === 'Немає ключа');
+        assert.equal(await page.isVisible('#mrCtl'), false); assert.equal(rpc.length, 0);
+        await page.fill('#mrKey', 'abcdefghij999'); await page.fill('#mrSecret', 'secretsecretz999'); await page.click('#mrSaveKey');
+        await page.waitForFunction(() => /Ключ …z999\. Ключ перевірено/.test(document.getElementById('mrNote').textContent));
+        assert.equal(await page.inputValue('#mrSecret'), ''); assert.equal(await page.textContent('#mrState'), 'Вимкнено');
+        assert.ok(!(await page.evaluate(() => JSON.stringify(localStorage))).includes('secretsecret'));
+        let yes = false; page.on('dialog', d => (yes ? d.accept() : d.dismiss()));
+        await page.fill('#mrShare', '0,5'); await page.click('#mrToggle');
+        assert.equal(rpc.length, 1, 'без підтвердження не вмикається');
+        yes = true; await page.click('#mrToggle');
+        await page.waitForFunction(() => document.getElementById('mrState').textContent === 'Копіює');
+        assert.deepEqual(rpc[1], ['mirror_set', { p_enabled: true, p_share: 0.5 }]);
+        assert.match(await page.textContent('#mrList'), /ETH LONG.*закрита.*\+1,25 USDT/s); await shotOf(page, '#mrRoot', 'mirror');
+        err = 'mirror has trades'; await page.click('#mrDel');
+        await page.waitForFunction(() => /спершу дочекайтесь/.test(document.getElementById('mrMsg').textContent));
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+    }, browser);
+
     await run('bot tab: shows settings and journal, enabling asks for confirmation and saves once via bot_save', async page => {
         const calls = await tradeSetup(page);
         const saved = await botRoutes(page, {
