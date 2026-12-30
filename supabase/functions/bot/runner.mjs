@@ -21,7 +21,7 @@ import { decide, normalizeBot, newLink, pnlUsd, ddLimitHit, drawdownUsd, closeFu
 import { marketRows, bybitWindow } from './market.mjs';
 import { bosJob, SCAN_MS } from './bos-runner.mjs';
 import { queues, deadline, accountGate, refusal } from './account.mjs';
-import { guardState, guardsOn, btcMovePct } from './guards.mjs';
+import { guardState, guardsOn, btcMovePct, tpShort } from './guards.mjs';
 import { toColumns } from './bos-live.mjs';
 
 export const OPENING_TIMEOUT_MS = 120e3;
@@ -158,7 +158,7 @@ async function startBot(u, deps, shared) {
     if (away.length) notes.push(`${away.map(t => t.symbol).join(', ')}: угоди відкрито на іншій біржі. Поверніть її в налаштуваннях бота, щоб він їх вів і закривав.`);
     let bos = null;
     if (deps.B && deps.BC) {
-        try { bos = await bosJob(u, deps, { ex, s: gate, paused: !!stop, positions, log, notes, guard, candles: shared.candles }); }
+        try { bos = await bosJob(u, deps, { ex, s: gate, paused: !!stop, positions, log, notes, events, guard, candles: shared.candles }); }
         catch (e) { log.push('«Злам структури»: збій запуску: ' + short(e)); }
     }
     return { log, events, enter };
@@ -191,6 +191,8 @@ async function startBot(u, deps, shared) {
         if (!o) { if (acc.block && !bosLive) notes.push(acc.block.text); return; }
         if (acc.block) { notes.push(acc.block.text); return; }
         if (acc.holder(o.symbol)) { notes.push(`${o.symbol}: сигнал пропущено — монету тримає ${acc.holder(o.symbol)}.`); return; }
+        const short_ = tpShort(s, rows[o.symbol].price, o.tp);
+        if (short_) { notes.push(`${o.symbol}: сигнал пропущено — ${short_}.`); return; }
         const link = newLink(deps.rand);
         let id = null;
         try { id = await deps.insertTrade({ user_id: uid, exchange: s.exchange, symbol: o.symbol, side: o.side, notional: o.notional, lev: o.lev, sl: o.sl, tp: o.tp, entry: rows[o.symbol].price, link, status: 'opening' }); }

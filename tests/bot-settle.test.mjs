@@ -17,7 +17,7 @@ function world(trades, records, { entries = trades, now = NOW } = {}) {
 
 test('resultOf: сума за проміжок, середня ціна за кількістю, неповні записи позначено', () => {
     const list = [{ t: 5, pnl: 1, q: 1, px: 100 }, { t: 6, pnl: -3, q: 3, px: 96 }, { t: 10, pnl: 50, q: 9, px: 1 }];
-    assert.deepEqual(resultOf(list, { from: 5, to: 10, qty: 4 }), { pnl: -2, exit: 97, full: true });
+    assert.deepEqual(resultOf(list, { from: 5, to: 10, qty: 4 }), { pnl: -2, exit: 97, fee: null, full: true });
     assert.equal(resultOf(list, { from: 5, to: 6, qty: 4 }).full, false);
     assert.equal(resultOf(list, { from: 11 }), null);
     assert.equal(needQty({ qty: '2', plan: { tpQty: 5 } }), 5);
@@ -26,7 +26,7 @@ test('resultOf: сума за проміжок, середня ціна за к�
 test('угода без результату отримує його наступного запуску', async () => {
     const w = world([tr(1, 'APTUSDT', 3, 1)], { APTUSDT: [{ t: NOW - MIN + 2000, pnl: -0.14, q: 10, px: 0.34 }] });
     assert.deepEqual(await w.run(), { n: 1, sum: -0.14 });
-    assert.deepEqual(w.saved.get(1), { pnl: -0.14, exit: 0.34 });
+    assert.deepEqual(w.saved.get(1), { pnl: -0.14, exit: 0.34, fee: null });
 });
 
 test('дві угоди поспіль на одній монеті не отримують чужого результату', async () => {
@@ -61,10 +61,10 @@ test('давні угоди — раз на 15 хв; збій однієї мо�
 test('closedRange: лише передана адреса, підпис, усі сторінки; відмова біржі — виняток', async () => {
     const urls = [];
     const page = (list, cursor) => ({ ok: true, status: 200, json: async () => ({ retCode: 0, result: { list, nextPageCursor: cursor } }) });
-    const row = { updatedTime: '7', closedPnl: '-0.1', closedSize: '10', avgExitPrice: '0.34' };
+    const row = { updatedTime: '7', closedPnl: '-0.1', closedSize: '10', avgExitPrice: '0.34', openFee: '0.02', closeFee: '0.03' };
     const get = closedRange({ host: 'https://api-demo.bybit.com', key: 'k', secret: 's', now: () => 1000,
         fetchFn: async (u, o) => { urls.push(u); assert.match(o.headers['X-BAPI-SIGN'], /^[0-9a-f]{64}$/); return page([row], urls.length === 1 ? 'c%3A2' : ''); } });
-    assert.deepEqual(await get('APTUSDT', 1, 9), [1, 2].map(() => ({ t: 7, pnl: -0.1, q: 10, px: 0.34 })));
+    assert.deepEqual(await get('APTUSDT', 1, 9), [1, 2].map(() => ({ t: 7, pnl: -0.1, q: 10, px: 0.34, fee: 0.05 })));
     assert.match(urls[0], /^https:\/\/api-demo\.bybit\.com\/v5\/position\/closed-pnl\?category=linear&symbol=APTUSDT&startTime=1&endTime=9&limit=100$/);
     assert.match(urls[1], /cursor=c%3A2$/);
     const bad = closedRange({ host: 'h', key: 'k', secret: 's', fetchFn: async () => ({ ok: true, status: 200, json: async () => ({ retCode: 10006, retMsg: 'rate limit' }) }) });
@@ -76,4 +76,11 @@ test('index.ts: дочитування підключено до Bybit Demo і �
     assert.match(ts, /closedRange: closedRange\(\{ host: BYBIT,/);
     assert.match(ts, /unsettled:/); assert.match(ts, /openedAfter:/); assert.match(ts, /sleep:/);
     assert.match(ts, /\(23\):[\s\S]*settle\.mjs/);
+});
+
+test('комісія: сума за записами; хоч один без неї — null, а не нуль', () => {
+    const x = fee => ({ t: 6, pnl: -1, q: 1, px: 10, ...(fee === undefined ? {} : { fee }) });
+    assert.equal(resultOf([x(0.1), x(0.2)], { from: 5 }).fee, 0.3);
+    assert.equal(resultOf([x(0.1), x(null)], { from: 5 }).fee, null);
+    assert.equal(resultOf([x(0.1), x()], { from: 5 }).fee, null);
 });

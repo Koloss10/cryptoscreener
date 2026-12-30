@@ -299,3 +299,71 @@ test('«Де шукати» для усереднення: фільтр діє, 
     const l = SC.liveList({ dca: { p: 'mid', live: true, scan: { on: true, mode: 'market', flt: [{ m: 'natr', from: 1 }] } } });
     assert.deepEqual(l[0].scan, { on: true, flt: [{ m: 'natr', from: 1, to: null }] });
 });
+
+const losing = (n, pnl, strategy = 'lvlBreak') => Array.from({ length: n }, () => ({ strategy, pnl }));
+function withPause(w, { closed = [], mark = null } = {}) {
+    const asked = [], paused = [], list = w.deps.listUsers;
+    w.deps.listUsers = async () => (await list()).map(x => ({ ...x, settings: { ...x.settings, ...(mark ? { _stratPause: mark } : {}) } }));
+    w.deps.stratClosed = async (uid, id, from, n) => { asked.push({ id, from, n }); if (closed instanceof Error) throw closed; return closed.filter(t => t.strategy === id).slice(0, n); };
+    w.deps.pauseStrat = async (uid, id, note) => { paused.push({ id, note }); };
+    return { asked, paused };
+}
+
+test('автопауза: стратегія, що програє, не входить; подія й причина — один раз; сигнал — у «Пропусках»', async () => {
+    const w = world({ guards: { stratN: 5, stratLoss: 2 } }), p = withPause(w, { closed: losing(5, -0.5) }), setups = [];
+    w.deps.saveSetups = async (uid, l) => { setups.push(...l); };
+    await runAll(w.deps);
+    assert.equal(w.calls.orders.length, 0);
+    assert.deepEqual(p.paused.map(x => x.id), ['lvlBreak']);
+    assert.equal(w.db.events.filter(e => e.kind === 'pause').length, 1);
+    assert.match(w.db.status, /«Пробій рівня» на паузі/);
+    assert.equal(setups[0].reason, 'losing');
+});
+
+test('автопауза: поставлена діє й коли запобіжник вимкнули; після «Відновити» рахуються лише нові угоди', async () => {
+    const w = world(), p = withPause(w, { mark: { lvlBreak: { at: '2026-12-30T00:00:00Z' } } });
+    await runAll(w.deps);
+    assert.equal(w.calls.orders.length, 0); assert.equal(p.paused.length, 0);
+    assert.equal(w.db.events.filter(e => e.kind === 'pause').length, 0, 'подія лише в мить паузи');
+    const back = world({ guards: { stratN: 5, stratLoss: 2 } }), q = withPause(back, { mark: { lvlBreak: { from: '2026-12-30T01:00:00Z' } } });
+    await runAll(back.deps);
+    assert.deepEqual(q.asked, [{ id: 'lvlBreak', from: '2026-12-30T01:00:00Z', n: 5 }]);
+    assert.equal(back.calls.orders.length, 1, back.db.status);
+});
+
+test('автопауза: інша стратегія торгує далі; угоди не прочитано — входу немає, але й паузи немає', async () => {
+    const strat = { lvlBreak: { p: 'agro', live: true }, impFade: { p: 'calm', live: true } };
+    const w = world({ strat, guards: { stratN: 5, stratLoss: 2 } }), p = withPause(w, { closed: losing(5, -0.5, 'impFade') });
+    await runAll(w.deps);
+    assert.deepEqual(p.paused.map(x => x.id), ['impFade']);
+    assert.equal(w.calls.orders.length, 1, w.db.status);
+    const bad = world({ guards: { stratN: 5 } }), q = withPause(bad, { closed: new Error('db') });
+    await runAll(bad.deps);
+    assert.equal(bad.calls.orders.length, 0); assert.equal(q.paused.length, 0);
+    assert.match(bad.db.status, /останні угоди не прочитано/);
+});
+
+test('автопауза не входить в «Усереднення», але відкриту угоду стратегії бот веде далі', async () => {
+    const dca = world({ strat: { dca: { p: 'calm', live: true } } }); withPause(dca, { mark: { dca: { at: 'x' } } });
+    await runAll(dca.deps);
+    assert.equal(dca.calls.orders.length, 0);
+    const free = world({ strat: { dca: { p: 'calm', live: true } } }); withPause(free);
+    await runAll(free.deps);
+    assert.equal(free.calls.orders.length, 1, 'без паузи входить: ' + free.db.status);
+    const w = world(); await runAll(w.deps);
+    withPause(w, { mark: { lvlBreak: { at: 'x' } } }); w.setAt(SIG + 130);
+    await runAll(w.deps);
+    assert.equal(w.db.trades[0].status, 'closed');
+});
+
+test('замалий тейк: ордера немає, у «Пропусках» — причина; комісії закриття записано', async () => {
+    const w = world({ guards: { tpFeeX: 20 } }), setups = [];
+    w.deps.saveSetups = async (uid, l) => { setups.push(...l); };
+    await runAll(w.deps);
+    assert.equal(w.calls.orders.length, 0); assert.equal(w.db.trades.length, 0);
+    assert.equal(setups[0].reason, 'fee'); assert.match(w.db.status, /замалий для комісій/);
+    const c = world();
+    c.ex.closedRange = async (sym, from, to) => { assert.ok(to > from); return [{ t: from + 1, pnl: 0.3, q: 1e6, px: 102.9, fee: 0.11 }]; };
+    await runAll(c.deps); c.setAt(SIG + 130); await runAll(c.deps);
+    assert.equal(c.db.trades[0].fee, 0.11);
+});

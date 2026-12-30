@@ -7,7 +7,7 @@
     const L = window.BotListCore, R = window.BotResultsCore;
     const $ = id => document.getElementById(id);
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-    const COLS = 'bot_id,name,enabled,settings,last_run_at,last_note,paused_at,pause_note', DAYS = 30, STORE = 'okavoBot';
+    const COLS = 'bot_id,name,enabled,settings,last_run_at,last_note,paused_at,pause_note,strat_pause', DAYS = 30, STORE = 'okavoBot';
     const st = { c: null, bots: [], id: null, trades: null, acc: null, busy: false, msg: '', bad: false, form: false, ask: '', gen: 0 };
     try { st.id = +localStorage.getItem(STORE) || null; } catch (e) { /* приватний режим: вибір діє до закриття сторінки */ }
 

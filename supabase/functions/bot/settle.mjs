@@ -18,14 +18,18 @@ export const openedMs = t => ms(t.opened_at || t.created_at);
 // Кількість, яку мають покрити записи: вхід, а в усереднення — остання відома позиція
 export const needQty = t => Math.max(+t.qty || 0, +(t.plan && t.plan.tpQty) || 0);
 
-// Записи біржі в проміжку [from, to) → { pnl, exit, full } або null; exit — середня ціна за кількістю
+// Записи біржі в проміжку [from, to) → { pnl, exit, fee, full } або null; fee — комісії, USDT (null — біржа їх не віддала); exit — середня ціна за кількістю
 export function resultOf(list, { from, to = Infinity, qty = 0 }) {
     const mine = (list || []).filter(x => x.t >= from && x.t < to && Number.isFinite(x.pnl));
     if (!mine.length) return null;
     const q = mine.reduce((a, x) => a + (x.q || 0), 0);
     const exit = q > 0 ? mine.reduce((a, x) => a + (x.q || 0) * x.px, 0) / q : mine[0].px;
-    return { pnl: +mine.reduce((a, x) => a + x.pnl, 0).toFixed(8), exit: exit > 0 ? +exit.toPrecision(10) : null, full: q >= qty * 0.999 };
+    const fee = mine.every(x => Number.isFinite(x.fee)) ? +mine.reduce((a, x) => a + x.fee, 0).toFixed(8) : null;
+    return { pnl: +mine.reduce((a, x) => a + x.pnl, 0).toFixed(8), exit: exit > 0 ? +exit.toPrecision(10) : null, fee, full: q >= qty * 0.999 };
 }
+
+// Комісія запису: вхід + вихід. Немає хоч одного поля — null, а не нуль
+const feeOf = x => ([x.openFee, x.closeFee].every(v => v !== undefined && v !== null && v !== '' && Number.isFinite(+v)) ? +x.openFee + +x.closeFee : null);
 
 // Закриття монети за проміжок, усі сторінки. host — адреса біржі з exchanges.ts (лише Bybit Demo)
 export function closedRange({ host, key, secret, fetchFn, now = () => Date.now() }) {
@@ -40,7 +44,7 @@ export function closedRange({ host, key, secret, fetchFn, now = () => Date.now()
             const j = await r.json();
             if (!r.ok || !j || j.retCode !== 0) throw new Error((j && j.retMsg) || `HTTP ${r.status}`);
             const l = (j.result && j.result.list) || [];
-            out.push(...l.map(x => ({ t: +x.updatedTime, pnl: +x.closedPnl, q: +(x.closedSize || x.qty), px: +x.avgExitPrice })));
+            out.push(...l.map(x => ({ t: +x.updatedTime, pnl: +x.closedPnl, q: +(x.closedSize || x.qty), px: +x.avgExitPrice, fee: feeOf(x) })));
             cursor = decodeURIComponent((j.result && j.result.nextPageCursor) || '');   // біржа віддає його вже закодованим
             if (!cursor || !l.length) return out;
         }
@@ -72,7 +76,7 @@ export async function settle(uid, ex, deps, nowMs) {
             const from = openedMs(t), next = starts.find(x => x > from);
             const r = resultOf(list, { from, to: Math.min(ms(t.closed_at) + TAIL_MS, next || Infinity), qty: needQty(t) });
             if (!r || (!r.full && nowMs - ms(t.closed_at) < PARTIAL_MS)) continue;
-            await deps.updateTrade(t.id, { pnl: r.pnl, exit: r.exit });
+            await deps.updateTrade(t.id, { pnl: r.pnl, exit: r.exit, fee: r.fee });
             done.n++; done.sum += r.pnl;
         }
     }

@@ -39,16 +39,30 @@
     }
     const onDay = (rows, key) => closed(rows).filter(r => dayKey(r.closed_at) === key);
 
+    // Комісії угоди, USDT: записані з біржі (fee), а для давніших угод стратегій — різниця між рухом ціни й результатом.
+    // null — невідомо: результат помічника комісій не містить, а в усереднення й часткових виходів кількість міняється.
+    const FEE_MAX = 0.01;   // різниця понад 1 % суми — це вже не комісія
+    function feeOf(t) {
+        const fee = num(t.fee);
+        if (fee !== null) return fee;
+        const [p, q, a, x] = [t.pnl, t.qty, t.entry, t.exit].map(num);
+        if (!t.strategy || t.strategy === 'dca' || p === null || !(q > 0 && a > 0 && x > 0)) return null;
+        const f = q * (x - a) * (t.side === 'short' ? -1 : 1) - p;
+        return f >= 0 && f <= q * a * FEE_MAX ? +f.toFixed(8) : null;
+    }
+
     // Угода без результату з біржі — не нуль: у суму й частку в плюс не входить, рахується окремо (unknown)
     function sum(rows) {
-        const o = { n: rows.length, known: 0, unknown: 0, wins: 0, pnl: 0 };
+        const o = { n: rows.length, known: 0, unknown: 0, wins: 0, pnl: 0, fees: 0, noFee: 0, move: 0 };      // move — рух ціни без комісій (лише угоди з відомою комісією)
         for (const r of rows) {
             const p = num(r.pnl);
             if (p === null) { o.unknown++; continue; }
             o.known++; o.pnl += p;
             if (p > 0) o.wins++;
+            const f = feeOf(r);
+            if (f === null) o.noFee++; else { o.fees += f; o.move += p + f; }
         }
-        o.pnl = +o.pnl.toFixed(8);
+        for (const k of ['pnl', 'fees', 'move']) o[k] = +o[k].toFixed(8);
         return o;
     }
 
@@ -78,6 +92,13 @@
         while (cells.length % 7) cells.push(null);
         const month = cells.filter(Boolean), list = month.flatMap(c => by.get(c.key) || []);
         return { cells, total: sum(list), max: Math.max(0, ...month.map(c => Math.abs(c.pnl))) };
+    }
+
+    // «Рух ціни −1,50 · комісії −0,80 USDT» за сумою sum(); '' — комісій не знаємо в жодній угоді
+    function feeText(s) {
+        if (!s || s.known <= s.noFee) return '';
+        const part = s.noFee ? ` (без ${s.noFee} ${plural(s.noFee, 'угоди', 'угод', 'угод')}, де комісія невідома)` : '';
+        return `Рух ціни ${usd(s.move)} · комісії ${usd(-s.fees)} USDT${part}`;
     }
 
     const kUsd = v => (v >= 1000 ? `${Math.round(v / 1000)} тис. $` : `${Math.round(v)} $`);
@@ -121,7 +142,7 @@
         return m < 60 ? `${m} хв` : `${Math.floor(m / 60)} год${m % 60 ? ` ${m % 60} хв` : ''}`;
     }
 
-    const api = { NAMES, nameOf, base, price, usd, plural, dayKey, closed, opened, period, onDay, sum, group, calendar, entryText, exitText, lasted, num };
+    const api = { NAMES, nameOf, base, price, usd, plural, dayKey, closed, opened, period, onDay, sum, feeOf, feeText, group, calendar, entryText, exitText, lasted, num };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.BotResultsCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

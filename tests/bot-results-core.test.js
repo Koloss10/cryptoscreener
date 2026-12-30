@@ -9,7 +9,7 @@ const at = (d, h = 12, m = 0) => new Date(2026, 11, d, h, m).toISOString();     
 const deal = (d, pnl, o = {}) => ({ status: 'closed', symbol: 'APTUSDT', side: 'long', strategy: 'denBounce', opened_at: at(d, 11), closed_at: at(d), pnl, ...o });
 
 test('підсумок: угода без результату не нуль, а окремий рахунок; частка в плюс — лише з відомих', () => {
-    assert.deepEqual(R.sum([deal(1, '0.1'), deal(1, '0.2'), deal(1, -1), deal(1, null)]), { n: 4, known: 3, unknown: 1, wins: 2, pnl: -0.7 });
+    assert.deepEqual(R.sum([deal(1, '0.1'), deal(1, '0.2'), deal(1, -1), deal(1, null)]), { n: 4, known: 3, unknown: 1, wins: 2, pnl: -0.7, fees: 0, noFee: 3, move: 0 });
 });
 
 test('період: 7 днів — сьогодні й шість попередніх, від півночі; відкриті не входять', () => {
@@ -22,7 +22,7 @@ test('період: 7 днів — сьогодні й шість поперед
 test('календар: тижні з понеділка, сума дня й місяця, день лише без результату видно', () => {
     const c = R.calendar([deal(1, 2), deal(1, -0.5), deal(5, null), deal(31, -3)], 2026, 11);
     assert.equal(c.cells.length, 35); assert.equal(c.cells[0], null);                  // 1 грудня 2026 — вівторок
-    assert.deepEqual(c.cells[1], { key: '2026-12-01', day: 1, n: 2, known: 2, unknown: 0, wins: 1, pnl: 1.5 });
+    assert.deepEqual(c.cells[1], { key: '2026-12-01', day: 1, n: 2, known: 2, unknown: 0, wins: 1, pnl: 1.5, fees: 0, noFee: 2, move: 0 });
     assert.equal(c.cells[5].known, 0); assert.equal(c.cells[5].n, 1);
     assert.equal(c.total.pnl, -1.5); assert.equal(c.max, 3);
     assert.equal(R.calendar([], 2027, 1).cells.length, 28);                            // лютий 2027 — рівно чотири тижні
@@ -65,4 +65,17 @@ test('усі коди причин сервера мають переклад; �
 test('числа: знак завжди видно, нуль без знака; тривалість', () => {
     assert.equal(R.usd(1.234), '+1,23'); assert.equal(R.usd(-0.456), '−0,46'); assert.equal(R.usd(-0.001), '0,00');
     assert.equal(R.lasted({ opened_at: at(1, 10), closed_at: at(1, 13, 5) }), '3 год 5 хв'); assert.equal(R.lasted({ opened_at: at(1, 10), closed_at: at(1, 10) }), '1 хв');
+});
+
+test('комісії: з біржі, для давніших угод — різниця руху ціни й результату; де не порахувати — null, а не нуль', () => {
+    const t = { strategy: 'denBreak', side: 'long', status: 'closed', qty: 2, entry: 100, exit: 101, pnl: 1.78 };
+    assert.equal(R.feeOf({ ...t, fee: '0.3' }), 0.3);
+    assert.equal(R.feeOf(t), 0.22);
+    assert.equal(R.feeOf({ ...t, side: 'short', pnl: -2.22 }), 0.22);
+    for (const bad of [{ strategy: null }, { strategy: 'dca' }, { pnl: null }, { qty: null }, { exit: null }, { pnl: 3 }, { pnl: -5 }]) assert.equal(R.feeOf({ ...t, ...bad }), null, JSON.stringify(bad));
+    assert.equal(R.feeOf({ ...t, strategy: 'dca', fee: 0.1 }), 0.1);
+    const s = R.sum([t, { ...t, pnl: -5 }]);
+    assert.deepEqual([s.fees, s.move, s.noFee, s.known], [0.22, 2, 1, 2]);
+    assert.equal(R.feeText(s), 'Рух ціни +2,00 · комісії −0,22 USDT (без 1 угоди, де комісія невідома)');
+    assert.equal(R.feeText(R.sum([{ ...t, strategy: null }])), '');
 });

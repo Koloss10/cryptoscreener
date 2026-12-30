@@ -109,6 +109,13 @@ Deno.serve(async (req: Request) => {
         must(await db.from("bot_events").insert(list.map((e) => ({ ...e, user_id: uid, bot_id: id }))));
         must(await db.from("bot_events").delete().eq("bot_id", id).lt("created_at", new Date(Date.now() - 30 * 864e5).toISOString()));
       },
+      // автопауза збиткової стратегії (міграція 20261230040000_bot_losses.sql): її останні n угод із результатом, закриті після from
+      stratClosed: async (uid: string, strategy: string, from: string | null, n: number) => {
+        let q = db.from("bot_trades").select("pnl,closed_at").eq("bot_id", id).eq("strategy", strategy).eq("status", "closed").not("pnl", "is", null);
+        if (from) q = q.gte("closed_at", from);
+        return must(await q.order("closed_at", { ascending: false }).limit(n)) ?? [];
+      },
+      pauseStrat: async (uid: string, strategy: string, note: string) => { must(await db.rpc("bot_strat_pause", { p_uid: uid, p_bot: id, p_strategy: strategy, p_note: note })); },
       closedSince: async (uid: string, since: string) => must(await db.from("bot_trades").select("pnl,closed_at").eq("bot_id", id).eq("status", "closed").gte("closed_at", since)) ?? [],
       pauseBot: async (uid: string, note: string) => { must(await db.rpc("bot_pause", { p_uid: uid, p_note: note, p_bot: id })); },
       // Пам'ять заявок для «Пробою плотності» (міграція 20261220210000_bot_density.sql): пише лише сервер, bot_save її не чіпає

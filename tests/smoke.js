@@ -1491,6 +1491,33 @@ async function run(name, fn, browser) {
         assert.deepEqual(saved, [{ resume: true }]);
     }, browser);
 
+    await run('bot tab: losing strategy on auto-pause shows the reason and «Відновити» once; fees are split from price move', async page => {
+        await page.setViewportSize({ width: 360, height: 800 });
+        await tradeSetup(page);
+        const at = new Date().toISOString(), row = { enabled: true, last_run_at: null, last_note: null, settings: { exchange: 'bybit', symbols: ['ETHUSDT'], deposit: 1000, stratN: 20, strat: { denBreak: { p: 'calm', live: true } } },
+            strat_pause: { denBreak: { at, note: '«Пробій плотності» на паузі: <b>останні 20 угод</b>.' }, impFade: { from: at } } };
+        await botRoutes(page, { row, trades: [{ id: 1, strategy: 'denBreak', status: 'closed', symbol: 'BNBUSDT', side: 'long', qty: 1, entry: 100, exit: 100.1, pnl: -0.01, fee: 0.11, lev: 3, notional: 100, created_at: at, opened_at: at, closed_at: at }] });
+        const sent = [];
+        await page.route(`**/${SB_HOST}/rest/v1/rpc/bot_strat_resume`, r => {
+            if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 200, headers: CORS });
+            sent.push(JSON.parse(r.request().postData())); row.strat_pause = { denBreak: { from: at } };
+            return r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: 'null' });
+        });
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForSelector('[data-id="denBreak"] [data-strat-resume]');
+        assert.equal(await page.$$eval('[data-strat-resume]', e => e.length), 1);
+        assert.match(await page.textContent('[data-id="denBreak"] .bo-pause'), /<b>останні 20 угод<\/b>/);          // текст екранується
+        await page.waitForFunction(() => /комісії −0,11/.test(document.querySelector('[data-id="denBreak"] .st-live-res').textContent));
+        assert.equal(await page.textContent('.br-fee'), 'Рух ціни +0,10 · комісії −0,11 USDT');
+        assert.equal(await page.inputValue('#bo_stratN'), '20'); assert.equal(await page.inputValue('#bo_stratLoss'), '2'); assert.equal(await page.inputValue('#bo_tpFeeX'), '0');
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+        if (process.env.SHOTS) { await page.locator('[data-id="denBreak"]').screenshot({ path: process.env.SHOTS + '/pause.png' }); await page.locator('#brRoot').screenshot({ path: process.env.SHOTS + '/fees.png' }); await page.click('.bo-guards > summary'); await page.locator('.bo-guards').screenshot({ path: process.env.SHOTS + '/guards.png' }); }
+        page.once('dialog', d => d.accept());
+        await page.click('[data-strat-resume]');
+        await page.waitForFunction(() => !document.querySelector('[data-strat-resume]') && /відновлено/.test(document.getElementById('bsMsg').textContent));
+        assert.deepEqual(sent, [{ p_strategy: 'denBreak', p_bot: 1 }]);
+    }, browser);
+
     await run('bot tab: catalogue strategy can be switched to live trading — confirm, bot_save once with settings.strat, bos kept', async page => {
         await tradeSetup(page);
         const saved = await botRoutes(page, {

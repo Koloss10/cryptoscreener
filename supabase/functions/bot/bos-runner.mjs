@@ -22,9 +22,10 @@ import { BOS_MAX_USD, BOS_HOLD_MIN, liveIssues, pickUniverse, toColumns, tradeCt
 import { bybitWindow, bybitTickers } from './market.mjs';
 import { newLink, closeFully } from './core.mjs';
 import { refusal } from './account.mjs';
+import { tpShort, stratLosing } from './guards.mjs';
 import { manageDca, dropOrders, dcaEntrySize, dcaNewPlan, dcaBudgetOf } from './dca-live.mjs';
 import * as DN from './den-live.mjs';
-import { resultOf, settle, needQty } from './settle.mjs';
+import { resultOf, settle, needQty, KEEP_MS } from './settle.mjs';
 import { createWatch } from './watch.mjs';
 import { crowdReader } from './crowd.mjs';
 
@@ -88,6 +89,7 @@ export async function bosJob(u, deps, ctx) {
     const crowdOf = crowdReader({ C: deps.C, fetchJson: deps.fetchJson, nowMs });
     const watch = createWatch({ uid, deps, nowMs, bookIds: (deps.SC && deps.SC.BOOK_IDS) || [], crowdOf: deps.C ? crowdOf : null });
     let hold = null;                // { code, text } — нових входів цього запуску вже не буде
+    const off = new Map();          // стратегія на паузі через збитки → текст причини (stratPauses)
     const holdOn = (code, text) => { hold = { code, text }; };
     let sent = null;                // чим закінчився останній open(): null — увійшов, { code, text } — ні
     for (const t of rows.filter(r => r.status === 'open')) {
@@ -107,7 +109,28 @@ export async function bosJob(u, deps, ctx) {
             await watch.flush();
             return;
         }
+        await stratPauses();
         try { await search(); } finally { if (hold) watch.hold(hold.code, hold.text); await watch.flush(); }
+    }
+
+    // Автопауза збиткових стратегій (guards.mjs, stratN / stratLoss). Поставлена пауза діє, доки власник її не зніме.
+    // Угоди не прочитано — у сумніві ця стратегія цього запуску не входить.
+    async function stratPauses() {
+        const marks = (u.settings && u.settings._stratPause) || {};
+        for (const id of [...(bosOn ? ['bos'] : []), ...allLive.map(x => x.id)]) {
+            const m = (Object.hasOwn(marks, id) && marks[id]) || {}, name = id === 'bos' ? 'Злам структури' : nameOf(id);
+            if (m.at) { off.set(id, `«${name}» на паузі через збитки, доки ви не натиснете «Відновити» на її картці.`); continue; }
+            if (!(s.stratN > 0) || !deps.stratClosed) continue;
+            let why;
+            try { why = stratLosing(s, await deps.stratClosed(uid, id, m.from || null, s.stratN)); }
+            catch (e) { off.set(id, `«${name}»: останні угоди не прочитано (${short(e)}), нових входів цього запуску немає.`); continue; }
+            if (!why) continue;
+            const text = `«${name}» на паузі: ${why}.`;
+            off.set(id, text + ' Нових угод немає, доки ви не натиснете «Відновити».');
+            try { await deps.pauseStrat(uid, id, text); ctx.events.push({ kind: 'pause', symbol: null, text: text + ' Решта стратегій торгує далі.' }); }
+            catch (e) { console.error('bot strat pause failed:', short(e)); }      // не записалось — цього запуску не входимо, спробуємо ще раз за хвилину
+        }
+        notes.push(...off.values());
     }
 
     async function search() {
@@ -119,11 +142,12 @@ export async function bosJob(u, deps, ctx) {
             const issues = liveIssues(eng, s.exchange);
             await explained('bos', async () => {
                 if (issues.length) notes.push('«Злам структури» не торгує: ' + issues.join('; ') + '.');
+                else if (off.has('bos')) return;
                 else if (!hold && await tryEntry()) afterEntry();
             });
         }
         if (lives.length) await tryStrats();
-        if (dcaLive) await explained(deps.SC.DCA_ID, async () => { if (!hold) await tryDca(); });
+        if (dcaLive) await explained(deps.SC.DCA_ID, async () => { if (!hold && !off.has(deps.SC.DCA_ID)) await tryDca(); });
     }
     // Щонайбільше один вхід за запуск: далі лише облік сигналів
     function afterEntry() { if (!hold) holdOn(activeCount() + 1 >= s.maxOpen ? 'slots' : 'one', 'Щойно відкрито угоду: наступний вхід — не раніше ніж за хвилину.'); }
@@ -131,7 +155,7 @@ export async function bosJob(u, deps, ctx) {
     async function explained(id, fn) {
         const n = notes.length;
         await fn();
-        watch.item(id, null, { k: 'text', t: (hold ? hold.text : notes[n] || 'Шукає вхід.').slice(0, 200) });
+        watch.item(id, null, { k: 'text', t: (off.get(id) || (hold ? hold.text : notes[n] || 'Шукає вхід.')).slice(0, 200) });
     }
 
     function activeCount() { return rows.filter(r => r.status === 'open' || r.status === 'opening').length; }
@@ -248,8 +272,8 @@ export async function bosJob(u, deps, ctx) {
         for (const k of (t.plan && t.plan.legs) || []) {
             try { await ex.cancel(t.symbol, legLink(t.link, k)); } catch (e) { log.push(`${t.symbol}: тейк ${k + 1} не знято (${short(e)})`); }
         }
-        const { pnl, exit } = await resultNow(t);
-        await deps.updateTrade(t.id, { status: 'closed', reason, exit, pnl, plan: t.plan, closed_at: new Date(nowMs).toISOString() });
+        const { pnl, exit, fee } = await resultNow(t);
+        await deps.updateTrade(t.id, { status: 'closed', reason, exit, pnl, ...(fee === null ? {} : { fee }), plan: t.plan, closed_at: new Date(nowMs).toISOString() });
         log.push(`${t.symbol}: ${text}`);
     }
 
@@ -259,12 +283,14 @@ export async function bosJob(u, deps, ctx) {
         try {
             for (let i = 0; i < RESULT_TRIES; i++) {
                 if (i && deps.sleep) await deps.sleep(RESULT_WAIT_MS);
-                const r = resultOf(await ex.closedPnl(t.symbol, from), { from, qty: needQty(t) });
+                const r = resultOf(await closedNow(t.symbol, from), { from, qty: needQty(t) });
                 if (r && r.full) return r;
             }
         } catch (e) { log.push(`${t.symbol}: результат з біржі не прочитано (${short(e)}), дочитаю пізніше`); }
-        return { pnl: null, exit: null };
+        return { pnl: null, exit: null, fee: null };
     }
+    // closedRange (settle.mjs) віддає й комісії; без нього — закриття, як їх читає exchanges.ts
+    function closedNow(sym, from) { return ex.closedRange ? ex.closedRange(sym, Math.max(from, nowMs - KEEP_MS), deps.now() + MIN) : ex.closedPnl(sym, from); }
 
     async function settleOld() {
         try {
@@ -329,7 +355,7 @@ export async function bosJob(u, deps, ctx) {
             coinsBy.set(x.id, list);
             if (!list.length) watch.item(x.id, null, { k: 'text', t: (notes[n] || 'Монет не вибрано.').slice(0, 200) });
         }
-        const all = lives.flatMap(x => coinsBy.get(x.id).map(sym => ({ x, sym, shut: acc.holder(sym) ? { code: 'other', text: `монету тримає ${acc.holder(sym)}` } : busy.has(sym) ? { code: 'busy', text: 'на цій монеті вже є відкрита угода' }
+        const all = lives.flatMap(x => coinsBy.get(x.id).map(sym => ({ x, sym, shut: off.has(x.id) ? { code: 'losing', text: 'стратегія на паузі через збитки' } : acc.holder(sym) ? { code: 'other', text: `монету тримає ${acc.holder(sym)}` } : busy.has(sym) ? { code: 'busy', text: 'на цій монеті вже є відкрита угода' }
             : blocked(sym) ? { code: 'guard', text: guard.coinBlock(sym) } : null })));
         const turn = list => { const off = list.length ? nowMin % list.length : 0; return [...list.slice(off), ...list.slice(0, off)]; };
         // спершу монети, де можна увійти; зайняті — наприкінці й лише для обліку сигналів
@@ -378,7 +404,7 @@ export async function bosJob(u, deps, ctx) {
             if (done) { entered = true; busy.add(sym); afterEntry(); }
         }
         if (entered || wasHold) return entered;
-        notes.push(free.length ? `Стратегії каталогу: сигналу немає (${lives.length} стратегій, ${checked} перевірок монет).` : [...coinsBy.values()].some(l => l.length) ? 'Стратегії: усі вибрані монети зайняті.' : 'Стратегії каталогу: зараз немає монет для пошуку.');
+        notes.push(free.length ? `Стратегії каталогу: сигналу немає (${lives.length} стратегій, ${checked} перевірок монет).` : [...coinsBy.values()].some(l => l.length) ? `Стратегії: усі вибрані монети зайняті${off.size ? ' або стратегії на паузі' : ''}.` : 'Стратегії каталогу: зараз немає монет для пошуку.');
         return false;
     }
 
@@ -444,10 +470,16 @@ export async function bosJob(u, deps, ctx) {
         return false;
     }
 
-    // false — вхід не надсилали (стеля маржі); true — спробували (навіть якщо біржа відхилила: один вхід за запуск)
+    // false — вхід не надсилали (стеля маржі, замалий тейк); true — спробували (навіть якщо біржа відхилила: один вхід за запуск)
     async function open(sym, plan, price, { strategy, notional, label, budget, loss, over }) {
         const lev = s.lev;
         sent = null;
+        const near = tpShort(s, price, plan.target);
+        if (near) {
+            sent = { code: 'fee', text: near };
+            notes.push(`${sym}: «${label}» пропущено — ${near}.`);
+            return false;
+        }
         const margin = (budget || notional) / Math.max(1, lev || 1);
         if (margin > guard.marginLeft) {
             const text = `маржа ${margin.toFixed(0)} USDT більша за вільну до стелі (${guard.marginLeft.toFixed(0)} USDT)`;

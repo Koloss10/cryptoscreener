@@ -14,6 +14,7 @@
 .br-hero.dn b::after { background: var(--dn); }
 .br-hero span { color: var(--mu); font-size: 14px; }
 .br-sub { margin: 8px 0 0; font-size: 14px; }
+.br-fee { margin: 6px 0 0; font-size: 13px; font-variant-numeric: tabular-nums; }
 .br-miss { margin: 4px 0 0; font-size: 13px; color: var(--mu); }
 .br-split { display: grid; gap: 22px; margin-top: 20px; }
 @media (min-width: 860px) { .br-split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; } }

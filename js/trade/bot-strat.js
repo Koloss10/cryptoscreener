@@ -37,6 +37,7 @@
     let saved = {};                        // що збережено на сервері: { id: { p, live, syms } }
     const msgs = {};
     let stats = null;                      // підсумки угод стратегій на Bybit Demo (bot.js → botStratStats), null — ще не прочитано
+    let pauses = {};                       // автопауза збиткових стратегій (bot_settings.strat_pause): { id: { at, note } }
     const profOf = id => S.normProfile(saved[id] && saved[id].live ? saved[id].p : prof[id]);   // для «Свого» — основа
     const isLive = id => !!(saved[id] && saved[id].live);
     const ownOf = id => (isLive(id) ? saved[id].own || null : owns[id] && owns[id].on ? S.normOwn(id, profOf(id), owns[id].v) : null);
@@ -108,17 +109,21 @@
 <span class="st-seg" role="radiogroup" aria-label="Профіль ризику">${seg}</span>
 <ul class="st-facts">${facts}</ul>
 <details class="st-how"><summary>Як працює</summary><ol>${t.how.map(h => `<li>${esc(h)}</li>`).join('')}</ol></details>
-${act}${stopHtml(x.id, isLive(x.id))}${statsHtml(x.id)}<div class="st-out">${resHtml(results[x.id], p)}</div></article>`;
+${act}${pauseHtml(x.id)}${stopHtml(x.id, isLive(x.id))}${statsHtml(x.id)}<div class="st-out">${resHtml(results[x.id], p)}</div></article>`;
     }
 
     // «Зупинити й чекати» / «Закрити зараз» цієї стратегії (bot-stop.js)
     const stopHtml = (id, live) => (window.botStop ? window.botStop.card(id, live) : '');
 
+    // Стратегію зупинила автопауза: причина й «Відновити» (bot.js)
+    const pauseHtml = id => (Object.hasOwn(pauses, id) && pauses[id] && pauses[id].at
+        ? `<div class="bo-pause" role="status"><p>${esc(pauses[id].note || 'Стратегія на паузі через збитки.')} Нових угод вона не відкриває, відкриті бот веде далі.</p><button type="button" class="lv-btn lv-on" data-strat-resume="${esc(id)}">Відновити</button></div>` : '');
+
     // Результат стратегії на Bybit Demo за 30 днів: показуємо, якщо стратегія торгує або вже мала угоди
     function statsHtml(id) {
         const x = stats && stats[id];
         if (!St || !stats || (!x && !isLive(id))) return '';
-        return `<p class="st-live-res ${St.sign(x)}" role="status"><b>На Bybit Demo за 30 днів:</b> ${esc(St.line(x))}</p>`;
+        return `<p class="st-live-res ${St.sign(x)}" role="status"><b>На Bybit Demo за 30 днів:</b> ${esc(St.line(x))}${x && St.fees(x) ? `<br>${esc(St.fees(x))}` : ''}</p>`;
     }
 
     // «Свої виходи»: стоп, тейк, сітка й частка позиції, беззбиток, трейлінг, таймер — у %, × NATR або тіках
@@ -274,7 +279,7 @@ ${l.length ? `<ul class="st-chips">${chips}</ul>` : ''}<span class="st-add"><inp
         box.innerHTML = S.LIST.map(card).join('') + `<article class="st-card" data-fam="bos">
 <header><span class="st-fam"><span aria-hidden="true">🏗️</span> Структура</span><span class="st-badge" data-k="check">Конструктор нижче</span></header>
 <h4>Злам структури</h4><p class="st-short">Каскад рівнів і вхід на підході до першого з них. Повний конструктор з усіма налаштуваннями — нижче.</p>
-<button type="button" class="lv-btn" data-bos>Відкрити конструктор</button>${stopHtml('bos', !!(window.botBosLive && window.botBosLive()))}${statsHtml('bos')}</article>`;
+<button type="button" class="lv-btn" data-bos>Відкрити конструктор</button>${pauseHtml('bos')}${stopHtml('bos', !!(window.botBosLive && window.botBosLive()))}${statsHtml('bos')}</article>`;
     }
 
     function sym(v) {
@@ -436,6 +441,7 @@ ${l.length ? `<ul class="st-chips">${chips}</ul>` : ''}<span class="st-add"><inp
     }
 
     // bot.js викликає після читання угод стратегій (за 30 днів і відкриті)
+    window.botStratPause = p => { pauses = p && typeof p === 'object' ? p : {}; render(); };
     window.botStratStats = rows => { stats = St && rows ? St.byStrategy(rows) : null; render(); };
 
     // bot.js викликає після читання налаштувань із бази. other — це інший бот: налаштування попереднього, що лишились у браузері,

@@ -5,18 +5,25 @@
 // - stopsN / stopsWinMin / stopsPauseMin: N збиткових угод за stopsWinMin хв → нових входів немає stopsPauseMin хв.
 // - coinStopsN / coinBlockMin: N збиткових угод на монеті за coinBlockMin хв → монета заблокована.
 // - btcMovePct / btcWinMin: BTC змінився на ≥ btcMovePct % за btcWinMin хв → нових входів немає; ціну BTC не прочитали → теж немає.
+// - tpFeeX: тейк ближчий за tpFeeX повних комісій (FEE_PCT — вхід і вихід разом) → угоду пропускаємо: комісія з'їсть прибуток.
+// - stratN / stratLoss: останні stratN угод стратегії разом у мінусі на stratLoss USDT і більше → ця стратегія на паузі, доки власник
+//   не натисне «Відновити» (стан — bot_settings.strat_pause; перевіряє bos-runner.mjs). Решта стратегій торгує далі.
 // - marginCap: усі відкриті угоди разом займають маржі (сума / плече) не більше marginCap USDT; угода DCA — увесь бюджет (plan.budget).
 
 const MIN = 60e3;
 export const GUARD_BOUNDS = {
     coinDayMax: [0, 20], stopsN: [0, 10], stopsWinMin: [5, 1440], stopsPauseMin: [5, 1440],
-    coinStopsN: [0, 10], coinBlockMin: [5, 1440], btcMovePct: [0, 20], btcWinMin: [1, 240], marginCap: [0, 5000]
+    coinStopsN: [0, 10], coinBlockMin: [5, 1440], btcMovePct: [0, 20], btcWinMin: [1, 240], marginCap: [0, 5000],
+    tpFeeX: [0, 20], stratN: [0, 100], stratLoss: [0, 1000]
 };
 export const GUARD_DEFAULTS = {
     coinDayMax: 0, stopsN: 0, stopsWinMin: 60, stopsPauseMin: 60,
-    coinStopsN: 0, coinBlockMin: 240, btcMovePct: 0, btcWinMin: 15, marginCap: 0
+    coinStopsN: 0, coinBlockMin: 240, btcMovePct: 0, btcWinMin: 15, marginCap: 0,
+    tpFeeX: 0, stratN: 0, stratLoss: 2
 };
-const INT = new Set(['coinDayMax', 'stopsN', 'stopsWinMin', 'stopsPauseMin', 'coinStopsN', 'coinBlockMin', 'btcWinMin']);
+const INT = new Set(['coinDayMax', 'stopsN', 'stopsWinMin', 'stopsPauseMin', 'coinStopsN', 'coinBlockMin', 'btcWinMin', 'stratN']);
+export const FEE_PCT = 0.11;      // комісія входу й виходу за ринком на Bybit, % від суми угоди
+const STRAT_MIN = 5;              // за меншою кількістю угод стратегію не судимо
 // Скільки після збитку, що запустив паузу, ще писати подію в журнал (запуск раз на хвилину → рівно один запуск)
 const EVENT_MS = 90e3;
 
@@ -31,6 +38,7 @@ export function normalizeGuards(raw) {
         if (INT.has(k)) x = Math.round(x);
         out[k] = x;
     }
+    if (out.stratN > 0) out.stratN = Math.max(STRAT_MIN, out.stratN);
     return out;
 }
 
@@ -41,6 +49,21 @@ export function btcMovePct(closes, win) {
     const n = closes ? closes.length : 0;
     if (n <= win || !(closes[n - 1 - win] > 0)) return null;
     return (closes[n - 1] - closes[n - 1 - win]) / closes[n - 1 - win] * 100;
+}
+
+// Тейк замалий для комісій? Текст причини або null (вимкнено, тейка немає або його досить)
+export function tpShort(g, price, target) {
+    if (!(g.tpFeeX > 0) || !(price > 0) || !(target > 0) || !Number.isFinite(target)) return null;
+    const far = Math.abs(target - price) / price * 100, need = g.tpFeeX * FEE_PCT;
+    return far < need ? `тейк ${far.toFixed(2)} % замалий для комісій (треба від ${need.toFixed(2)} %)` : null;
+}
+
+// Стратегія програє? trades — її останні закриті угоди з результатом (не більше stratN). Текст для паузи або null
+export function stratLosing(g, trades) {
+    if (!(g.stratN > 0) || trades.length < g.stratN) return null;
+    const sum = trades.reduce((a, t) => a + (num(t.pnl) || 0), 0);
+    if (!(sum < 0) || sum > -g.stratLoss) return null;
+    return `останні ${trades.length} ${plural(trades.length, 'угода', 'угоди', 'угод')} разом дали ${sum.toFixed(2)} USDT (межа −${g.stratLoss})`;
 }
 
 const lossesOf = trades => trades.filter(t => t.status === 'closed' && t.closed_at && (num(t.pnl) || 0) < 0)

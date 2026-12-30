@@ -7,7 +7,7 @@
     const $ = id => document.getElementById(id);
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
     // план угоди великий (до 16 КБ), тож беремо з нього лише потрібні поля
-    const COLS = 'id,symbol,side,status,strategy,notional,lev,entry,sl,tp,exit,pnl,reason,created_at,opened_at,closed_at,'
+    const COLS = 'id,symbol,side,status,strategy,notional,lev,qty,fee,entry,sl,tp,exit,pnl,reason,created_at,opened_at,closed_at,'
         + 'level:plan->level,wall:plan->wall,eaten:plan->eaten,target:plan->target,sl_now:plan->slEx';
     const PAGE = 1000, PAGES = 10, STEP = 10;
     const WD = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'];
@@ -24,6 +24,7 @@
         const s = R.sum(list), pct = s.known ? Math.round(s.wins / s.known * 100) : 0;
         $('brSum').innerHTML = `<p class="br-hero ${s.known ? cls(s.pnl) : ''}"><b>${money(s)}</b><span>USDT</span></p>
 <p class="br-sub">${deals(s.n)}${s.known ? ` · у плюс ${s.wins} з ${s.known} (${pct}%)` : ''}</p>`
+            + (R.feeText(s) ? `<p class="br-fee">${esc(R.feeText(s))}</p>` : '')
             + (s.unknown ? `<p class="br-miss">${deals(s.unknown)} без результату з біржі: у суму не входять.</p>` : '');
     }
 
@@ -46,7 +47,7 @@
         const g = R.group(list, st.by), max = Math.max(0, ...g.map(x => Math.abs(x.pnl)));
         document.querySelectorAll('#brBy [data-by]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.by === st.by)));
         $('brHour').hidden = st.by !== 'hour';
-        $('brBars').innerHTML = g.length ? g.map(x => `<li class="br-row"><span class="br-name">${esc(x.label)}<small>${deals(x.n)}${x.known ? `, у плюс ${x.wins}` : ''}${x.unknown ? `, без результату ${x.unknown}` : ''}</small></span>
+        $('brBars').innerHTML = g.length ? g.map(x => `<li class="br-row"><span class="br-name">${esc(x.label)}<small>${deals(x.n)}${x.known ? `, у плюс ${x.wins}` : ''}${x.unknown ? `, без результату ${x.unknown}` : ''}${x.known > x.noFee ? `, комісії ${R.usd(-x.fees)}` : ''}</small></span>
 <span class="br-axis" aria-hidden="true"><i class="${cls(x.pnl)}" style="--w:${max > 0 ? (Math.abs(x.pnl) / max * 50).toFixed(1) : 0}%"></i></span><b class="br-val">${money(x)}</b></li>`).join('')
             : '<li class="lv-empty">За цей час угод не було.</li>';
     }
@@ -57,7 +58,7 @@
 <strong class="${p === null ? '' : cls(p)}">${live ? 'відкрита' : p === null ? 'без результату' : R.usd(p) + ' USDT'}</strong></div>
 <p class="br-meta">${esc(R.nameOf(t.strategy))} · ${esc(time(t.opened_at || t.created_at))}${live ? '' : ` · ${R.lasted(t)}`} · ${esc(R.price(t.notional))}\u00a0USDT,\u00a0${esc(t.lev)}×</p>
 <dl><dt>Вхід</dt><dd>${t.entry ? `<span class="br-px">${esc(R.price(t.entry))}</span> ` : ''}${esc(R.entryText(t))}</dd>
-${live ? '' : `<dt>Вихід</dt><dd>${t.exit ? `<span class="br-px">${esc(R.price(t.exit))}</span> ` : ''}${esc(R.exitText(t))}</dd>`}</dl></li>`;
+${live ? '' : `<dt>Вихід</dt><dd>${t.exit ? `<span class="br-px">${esc(R.price(t.exit))}</span> ` : ''}${esc(R.exitText(t))}</dd>${R.feeOf(t) === null ? '' : `<dt>Комісії</dt><dd>${R.usd(-R.feeOf(t))} USDT</dd>`}`}</dl></li>`;
     };
 
     function drawList(list) {

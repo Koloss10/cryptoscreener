@@ -663,7 +663,7 @@
             </div>
             <details class="bo-guards">
                 <summary>Запобіжники (0 — вимкнено)</summary>
-                <p class="lv-note">Діють для бота й усіх стратегій. Пауза знімається сама, коли мине час.</p>
+                <p class="lv-note">Діють для бота й усіх стратегій. Пауза знімається сама, коли мине час. Винятком є автопауза стратегії: її знімаєте ви кнопкою «Відновити» на картці. Для неї можна почати з 20 угод і 2 USDT. Комісія за вхід і вихід разом — близько 0,11 % суми угоди, тож «Тейк не менше, комісій: 3» означає тейк від 0,33 %.</p>
                 <div class="lv-filters">
                     <label>Входів на монету за добу<input id="bo_coinDayMax" type="number" min="0" max="20" step="1" inputmode="numeric"></label>
                     <label>Пауза після збитків: скільки угод<input id="bo_stopsN" type="number" min="0" max="10" step="1" inputmode="numeric"></label>
@@ -673,6 +673,9 @@
                     <label>…за хвилин<input id="bo_coinBlockMin" type="number" min="5" max="1440" step="5" inputmode="numeric"></label>
                     <label>Пауза на русі BTC, %<input id="bo_btcMovePct" type="number" min="0" max="20" step="0.1" inputmode="decimal"></label>
                     <label>…за хвилин<input id="bo_btcWinMin" type="number" min="1" max="240" step="1" inputmode="numeric"></label>
+                    <label>Тейк не менше, комісій<input id="bo_tpFeeX" type="number" min="0" max="20" step="0.5" inputmode="decimal"></label>
+                    <label>Автопауза стратегії: останніх угод<input id="bo_stratN" type="number" min="0" max="100" step="1" inputmode="numeric"></label>
+                    <label>…разом у мінусі на, USDT<input id="bo_stratLoss" type="number" min="0" max="1000" step="0.5" inputmode="decimal"></label>
                     <label>Маржа всіх угод до, USDT<input id="bo_marginCap" type="number" min="0" max="5000" step="10" inputmode="decimal"></label>
                 </div>
             </details>

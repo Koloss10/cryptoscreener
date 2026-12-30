@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { normalizeGuards, guardState, btcMovePct, GUARD_DEFAULTS } from '../supabase/functions/bot/guards.mjs';
+import { normalizeGuards, guardState, btcMovePct, tpShort, stratLosing, GUARD_DEFAULTS } from '../supabase/functions/bot/guards.mjs';
 
 const NOW = Date.parse('2026-12-21T12:00:00Z');
 const ago = min => new Date(NOW - min * 60e3).toISOString();
@@ -103,4 +103,22 @@ test('функція bot: guards.mjs у переліку файлів, числ�
     const src = fs.readFileSync(new URL('index.ts', dir), 'utf8');
     const n = fs.readdirSync(dir).filter(f => !f.startsWith('.')).length;
     assert.match(src, new RegExp(`Розгортати ВСІ файли теки разом \\(${n}\\):[^\\n]*guards\\.mjs`));
+});
+
+test('тейк проти комісій: замалий — причина; вимкнено, досить або тейка немає — null', () => {
+    const g = normalizeGuards({ tpFeeX: 3 });
+    assert.match(tpShort(g, 100, 100.3), /тейк 0\.30 % замалий для комісій \(треба від 0\.33 %\)/);
+    assert.ok(tpShort(g, 100, 99.8), 'SHORT');
+    for (const [q, p, t] of [[g, 100, 100.4], [g, 100, null], [g, 100, Infinity], [normalizeGuards({}), 100, 100.01]]) assert.equal(tpShort(q, p, t), null);
+});
+
+test('автопауза: лише повна кількість угод і мінус не менший за межу', () => {
+    const g = normalizeGuards({ stratN: 5, stratLoss: 2 }), T = (n, pnl) => Array.from({ length: n }, () => ({ pnl }));
+    assert.match(stratLosing(g, T(5, -0.4)), /останні 5 угод разом дали -2\.00 USDT/);
+    assert.equal(stratLosing(g, T(4, -5)), null);
+    assert.equal(stratLosing(g, T(5, -0.39)), null);
+    assert.equal(stratLosing(normalizeGuards({ stratN: 5, stratLoss: 0 }), T(5, 0)), null, 'нуль — не збиток');
+    assert.equal(stratLosing(normalizeGuards({}), T(50, -5)), null);
+    assert.equal(normalizeGuards({ stratN: 1 }).stratN, 5);
+    assert.equal(normalizeGuards({ stratN: 0 }).stratN, 0);
 });

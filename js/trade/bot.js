@@ -8,7 +8,8 @@
     const $ = id => document.getElementById(id);
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
     // Запобіжники (supabase/functions/bot/guards.mjs): 0 — вимкнено; межі однаково обрізає сервер
-    const GUARDS = { coinDayMax: 0, stopsN: 0, stopsWinMin: 60, stopsPauseMin: 60, coinStopsN: 0, coinBlockMin: 240, btcMovePct: 0, btcWinMin: 15, marginCap: 0 };
+    const GUARDS = { coinDayMax: 0, stopsN: 0, stopsWinMin: 60, stopsPauseMin: 60, coinStopsN: 0, coinBlockMin: 240, btcMovePct: 0, btcWinMin: 15, marginCap: 0,
+        tpFeeX: 0, stratN: 0, stratLoss: 2 };
     const FIELDS = ['deposit', 'riskPct', 'slNatr', 'rr', 'lev', 'maxOpen', 'dailyLossPct', 'ddPausePct', 'cooldownMin', 'maxHoldH', ...Object.keys(GUARDS)];
     const DEF = { exchange: 'bybit', symbols: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'], maxOpen: 1, dailyLossPct: 3, ddPausePct: 10, cooldownMin: 15, maxHoldH: 24, ...GUARDS, ...A.DEFAULTS };
     const STATS_DAYS = 30;
@@ -90,12 +91,13 @@
             if (window.botWatch) window.botWatch.load(c, id);
             fillForm(state.row && state.row.settings);
             if (window.botBosFill) window.botBosFill(state.row && state.row.settings && state.row.settings.bos);
+            if (window.botStratPause) window.botStratPause(state.row && state.row.strat_pause);      // автопауза збиткових стратегій
             if (window.botStratFill) window.botStratFill(state.row && state.row.settings && state.row.settings.strat, other);
             if (window.botStop) window.botStop.load(c, state.row);          // одразу: кнопки «Зупинити / Закрити» мають стосуватися показаного бота
             state.msg = ''; render();          // стан вибраного бота видно одразу, не чекаючи журналу
             // підсумки стратегій на картках (strat-stats.js): угоди зі стратегією за останні 30 днів і всі відкриті
             if (window.botStratStats) {
-                const st = await mine(c.from('bot_trades').select('strategy,status,pnl,symbol')).not('strategy', 'is', null)
+                const st = await mine(c.from('bot_trades').select('strategy,status,pnl,symbol,side,qty,entry,exit,fee')).not('strategy', 'is', null)
                     .gte('created_at', new Date(Date.now() - STATS_DAYS * 864e5).toISOString()).order('created_at', { ascending: false }).limit(1000);
                 if (st.error) throw new Error(st.error.message);
                 if (gen !== state.gen) return;
@@ -202,6 +204,22 @@
         state.msg = msg; render();
     }
 
+    // «Відновити» на картці стратегії, яку зупинила автопауза: збитки рахуються з цієї хвилини
+    async function resumeStrat(id) {
+        const c = sb(), name = window.BotResultsCore.nameOf(id);
+        if (!c || state.busy) return;
+        if (!confirm(`Відновити «${name}»? Вона знову відкриватиме угоди, її збитки рахуватимуться з цієї хвилини.`)) return;
+        state.busy = true;
+        let msg = `«${name}» відновлено.`, bad = false;
+        try {
+            const r = await c.rpc('bot_strat_resume', { p_strategy: id, p_bot: idNow() });
+            if (r.error) throw new Error(rpcMsg(r.error));
+        } catch (e) { msg = `«${name}» не відновлено: ${e.message || e}`; bad = true; }
+        finally { state.busy = false; }
+        await load();
+        if (window.botStop) window.botStop.say(msg, bad);
+    }
+
     // «Увімкнути знову» (bot-stop.js): налаштування — як збережено на сервері, незбережена форма не враховується
     async function turnOn() {
         const c = sb();
@@ -225,6 +243,7 @@
         $('boSave').addEventListener('click', save);
         $('boResume').addEventListener('click', resume);
         $('boReload').addEventListener('click', load);
+        $('view-bot').addEventListener('click', e => { const b = e.target.closest('[data-strat-resume]'); if (b) resumeStrat(b.dataset.stratResume); });
         $('boForm').addEventListener('input', () => { state.dirty = true; render(); });
         document.querySelectorAll('[data-go-trade]').forEach(b => b.addEventListener('click', () => window.openTab('trade', $('nav-trade'))));
     }
