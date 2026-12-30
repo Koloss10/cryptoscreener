@@ -456,7 +456,7 @@
 
     // ---------- індикатори графіка монети (indicators-core.js): одні налаштування для всіх монет, у цьому браузері ----------
     const IND_KEY = 'okavo_scope_indicators_v1';
-    const IND_C = { own1: '#F97316', own2: '#14B8A6', sma: '#F59E0B', ema: '#8B5CF6', bbU: '#06B6D4', bbM: '#06B6D4', bbL: '#06B6D4', vwap: '#EC4899',
+    const IND_C = { own1: '#F97316', own2: '#14B8A6', own3: '#A3E635', own4: '#F472B6', own5: '#60A5FA', own6: '#FACC15', sma: '#F59E0B', ema: '#8B5CF6', bbU: '#06B6D4', bbM: '#06B6D4', bbL: '#06B6D4', vwap: '#EC4899',
         wma: '#84CC16', keltU: '#A3A3F5', keltM: '#A3A3F5', keltL: '#A3A3F5', donchU: '#FB923C', donchM: '#FB923C', donchL: '#FB923C',
         stU: '#34D399', stD: '#FB7185', sar: '#FBBF24', ichiT: '#22D3EE', ichiK: '#F472B6', ichiA: '#34D399', ichiB: '#FB7185',
         rsi: '#8B5CF6', macd: '#06B6D4', macdS: '#F59E0B', atr: '#EC4899', stochK: '#06B6D4', stochD: '#F59E0B', cci: '#84CC16',

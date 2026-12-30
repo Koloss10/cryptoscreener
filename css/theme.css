@@ -238,7 +238,7 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 .co-draw { margin: 0 0 6px; flex-wrap: wrap; align-items: center; }
 .co-draw .co-hint { font-size: 12px; margin-left: 4px; }
 .co-draw [disabled] { opacity: .4; cursor: default; }
-.co-ind { padding: 8px 10px; margin: 0 0 8px; display: grid; gap: 4px; max-height: 210px; overflow: auto; }
+.co-ind { grid-template-columns: minmax(0, 1fr); padding: 8px 10px; margin: 0 0 8px; display: grid; gap: 4px; max-height: 210px; overflow: auto; }
 .co-ind[hidden] { display: none; }
 .co-ind-cap { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--mu); margin: 4px 0 0; }
 .co-ind-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; }
@@ -246,7 +246,7 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 .co-ind-on input:disabled + * , .co-ind-on:has(input:disabled) { opacity: .5; }
 .co-ind-p { display: inline-flex; align-items: center; gap: 4px; color: var(--mu); font-size: 12px; }
 .co-ind-p input { width: 64px; background: var(--pan2); border: 1px solid var(--ln); border-radius: 8px; color: var(--tx); padding: 2px 6px; }
-.co-ind-row select, .co-ind-f { background: var(--pan2); border: 1px solid var(--ln); border-radius: 8px; color: var(--tx); padding: 4px 6px; }
+.co-ind-row select, .co-ind-f { max-width: 100%; background: var(--pan2); border: 1px solid var(--ln); border-radius: 8px; color: var(--tx); padding: 4px 6px; }
 .co-ind-f { flex: 1 1 190px; min-width: 0; font: 13px "JetBrains Mono", monospace; }
 .co-ind-err { flex-basis: 100%; color: var(--dn); font-size: 12px; }
 .co-ind-help { font-size: 12px; color: var(--mu); }
@@ -520,3 +520,5 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
     #chGrid .ch-stats { position: static; flex-direction: row; flex-wrap: wrap; gap: 0 10px; border-radius: 0; background: transparent; padding: 4px 8px 0; }
     #chGrid .ch-canvas { height: 290px; }
 }
+.co-ind-msg { margin: 0; font-size: 12px; color: var(--mu); }
+.co-ind-msg:empty { display: none; }

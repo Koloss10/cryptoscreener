@@ -30,7 +30,11 @@
         delta: { name: 'Дельта', kind: 'pane', params: {} },
         // свої формули: де малювати (на графіку чи панеллю), вибирає користувач — kindOf
         own1: { name: 'Формула 1', kind: 'own', params: {} },
-        own2: { name: 'Формула 2', kind: 'own', params: {} }
+        own2: { name: 'Формула 2', kind: 'own', params: {} },
+        own3: { name: 'Формула 3', kind: 'own', params: {} },
+        own4: { name: 'Формула 4', kind: 'own', params: {} },
+        own5: { name: 'Формула 5', kind: 'own', params: {} },
+        own6: { name: 'Формула 6', kind: 'own', params: {} }
     };
     const kindOf = (id, item) => (DEFS[id].kind !== 'own' ? DEFS[id].kind : item && item.where === 'overlay' ? 'overlay' : 'pane');
     const ORDER = Object.keys(DEFS);
@@ -272,7 +276,7 @@
     // Дельта свічки, $: ринкові покупки мінус продажі. Поле buy (покупки, $) дає лише Binance; без нього — null
     const delta = candles => candles.map(c => (fin(c.buy) && fin(c.quote) ? 2 * c.buy - c.quote : null));
 
-    const LIB = { sma, ema, wma, rsi, atr, vwap };       // чим користуються формули
+    const LIB = { sma, ema, wma, rsi, atr, vwap, cci, adx, mfi, stochastic, obv, delta };       // чим користуються формули
 
     // Усі ввімкнені індикатори для свічок; повертає { overlays: [{id, lines:[{key, values}]}], panes: [{id, ...}] }
     function compute(candles, settings) {
@@ -324,7 +328,7 @@
             const d = delta(c);
             panes.push({ id: 'delta', label: d.some(v => v !== null) ? 'Дельта, $' : 'Дельта: немає даних (лише Binance)', guides: [0], hist: d, lines: [{ key: 'delta', hidden: true, values: d }] });
         }
-        for (const id of ['own1', 'own2']) {
+        for (const id of ORDER.filter(k => DEFS[k].kind === 'own')) {
             if (!s[id].on) continue;
             const { text, where } = s[id], short = text.length > 30 ? text.slice(0, 29) + '…' : text;
             const error = F.check(text), values = error ? new Array(c.length).fill(null) : F.evaluate(F.parse(text), c, LIB);

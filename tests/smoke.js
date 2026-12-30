@@ -654,6 +654,15 @@ async function run(name, fn, browser) {
         assert.equal(await page.locator('#coInd .co-ind-err').count(), 0);
         assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('okavo_scope_indicators_v1')).own1), { on: true, text: 'highest(high, 20)', where: 'overlay' });
         assert.match(await page.textContent('#coDraw [data-act="ind"]'), /4/);
+        // готовий індикатор стає у вільну формулу, код іншого — вставляється, пошкоджений відхиляється
+        await page.selectOption('#coIndTpl', { label: 'Середня Галла (HMA 20)' });
+        assert.match(await page.textContent('#coInd .co-ind-msg'), /Формула 2: додано\./);
+        await page.fill('#coIndCode', 'scope1|pane|volume / sma(volume, 20)'); await page.click('#coInd [data-act="indadd"]');
+        assert.match(await page.textContent('#coInd .co-ind-msg'), /Формула 3: додано, але не ввімкнено/);
+        await page.fill('#coIndCode', 'scope1|pane|alert(1)'); await page.click('#coInd [data-act="indadd"]');
+        assert.match(await page.textContent('#coInd .co-ind-msg'), /Не додано: невідоме слово «alert»/);
+        await page.click('#coInd [data-act="indcode"][data-id="own3"]');
+        assert.equal(await page.inputValue('#coIndCode'), 'scope1|pane|volume / sma(volume, 20)');
         if (process.env.SHOTS) { const vp = page.viewportSize(); await page.setViewportSize({ width: 360, height: 800 }); await page.locator('#coInd .co-ind-help').scrollIntoViewIfNeeded(); await page.waitForTimeout(300); await page.screenshot({ path: `${process.env.SHOTS}/formula.png` }); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await page.setViewportSize(vp); await page.waitForTimeout(300); }
         // алерт з графіка: заповнює серверну форму «ціна перетне» для ETH і відкриває «Алерти», нічого не зберігає
         await page.click('#coDraw [data-tool="alert"]');
@@ -1597,7 +1606,7 @@ async function run(name, fn, browser) {
         await page.waitForSelector('[data-id="denBreak"] [data-strat-resume]');
         assert.equal(await page.$$eval('[data-strat-resume]', e => e.length), 1);
         assert.match(await page.textContent('[data-id="denBreak"] .bo-pause'), /<b>останні 20 угод<\/b>/);          // текст екранується
-        await page.waitForFunction(() => /комісії −0,11/.test(document.querySelector('[data-id="denBreak"] .st-live-res').textContent));
+        await page.waitForFunction(() => /комісії −0,11/.test((document.querySelector('[data-id="denBreak"] .st-live-res') || {}).textContent));
         assert.equal(await page.textContent('.br-fee'), 'Рух ціни +0,10 · комісії −0,11 USDT');
         assert.equal(await page.inputValue('#bo_stratN'), '20'); assert.equal(await page.inputValue('#bo_stratLoss'), '2'); assert.equal(await page.inputValue('#bo_tpFeeX'), '0');
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));

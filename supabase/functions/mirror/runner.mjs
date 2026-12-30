@@ -139,7 +139,7 @@ export async function runAccount(acc, deps) {
 }
 
 // ---------- ручні угоди ----------
-// Виконання → ордери; ордери бота (угода бота на цій монеті в той самий час) відкидаються
+// Виконання → ордери демо-рахунку поза ботом Scope: ручні й ботів Okavo Pilot (торгують на тому самому рахунку). Ордери бота Scope (угода бота на цій монеті в той самий час) відкидаються
 export function manualFills(execs, trades) {
     const by = new Map();
     for (const e of execs) {

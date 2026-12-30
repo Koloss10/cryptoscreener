@@ -225,7 +225,7 @@
             + `<button type="button" class="ch-chip" data-act="auto" title="Автомасштаб шкали ціни">A</button>`
             + `<button type="button" class="ch-chip${indOpen ? ' ch-on' : ''}" data-act="ind" aria-expanded="${indOpen}" aria-controls="coInd">ƒ Індикатори${indCount() ? ' · ' + indCount() : ''}</button>`
             + '<button type="button" class="ch-chip" data-act="shot" title="Зберегти знімок графіка (клавіша S)">📷 Знімок</button>'
-            + (window.myTrades ? `<button type="button" class="ch-chip${window.myTrades.isOn() ? ' ch-on' : ''}" data-act="mine" aria-pressed="${window.myTrades.isOn()}" title="Угоди бота (трикутники) і ручні ордери демо-рахунку Bybit (кружки) на графіку">⇅ Мої угоди</button>` : '')
+            + (window.myTrades ? `<button type="button" class="ch-chip${window.myTrades.isOn() ? ' ch-on' : ''}" data-act="mine" aria-pressed="${window.myTrades.isOn()}" title="Угоди бота Scope (трикутники) і решта ордерів вашого демо-рахунку Bybit — ручні й ботів Pilot (кружки)">⇅ Мої угоди</button>` : '')
             + (tool ? `<span class="lv-mu co-hint">${HINTS[tool]}</span>` : window.myTrades && window.myTrades.note(st.sym) ? `<span class="lv-mu co-hint">${esc(window.myTrades.note(st.sym))}</span>` : '');
         renderIndPanel();
     }
@@ -257,25 +257,56 @@
             const full = !it.on && it.where === 'pane' && panes >= I.MAX_PANES;
             return `<div class="co-ind-row"><label class="co-ind-on"><input type="checkbox" data-ind="${id}" data-k="on"${it.on ? ' checked' : ''}${full ? ' disabled' : ''}> ${I.DEFS[id].name}</label>
 <input class="co-ind-f" type="text" data-ind="${id}" data-k="text" maxlength="${window.FormulaCore.MAX_TEXT}" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ema(close, 9) - ema(close, 21)" aria-label="${I.DEFS[id].name}" value="${esc(it.text)}">
-<select data-ind="${id}" data-k="where" aria-label="Де малювати"><option value="pane"${it.where === 'pane' ? ' selected' : ''}>панель</option><option value="overlay"${it.where === 'overlay' ? ' selected' : ''}>на графіку</option></select>${err ? `<span class="co-ind-err" role="alert">${esc(err)}</span>` : ''}</div>`;
+<select data-ind="${id}" data-k="where" aria-label="Де малювати"><option value="pane"${it.where === 'pane' ? ' selected' : ''}>панель</option><option value="overlay"${it.where === 'overlay' ? ' selected' : ''}>на графіку</option></select>${it.text.trim() && !err ? `<button type="button" class="ch-chip" data-act="indcode" data-id="${id}">Код</button>` : ''}${err ? `<span class="co-ind-err" role="alert">${esc(err)}</span>` : ''}</div>`;
         };
         box.innerHTML = `<p class="co-ind-cap">На графіку</p>${I.ORDER.filter(id => I.DEFS[id].kind === 'overlay').map(row).join('')}
 <p class="co-ind-cap">Панелі під графіком <span class="lv-mu">(до ${I.MAX_PANES})</span></p>${I.ORDER.filter(id => I.DEFS[id].kind === 'pane').map(row).join('')}
-<p class="co-ind-cap">Свої формули</p>${I.ORDER.filter(id => I.DEFS[id].kind === 'own').map(own).join('')}
+<p class="co-ind-cap">Свої формули</p><div class="co-ind-row"><select id="coIndTpl" aria-label="Готовий індикатор"><option value="">Готові індикатори (${window.FormulaLib.TEMPLATES.length})…</option>${window.FormulaLib.TEMPLATES.map((t, i) => `<option value="${i}">${esc(t.name)}</option>`).join('')}</select>
+<input class="co-ind-f" id="coIndCode" type="text" maxlength="230" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Вставте код індикатора" aria-label="Код індикатора"><button type="button" class="ch-chip" data-act="indadd">Додати</button></div>
+<p class="co-ind-msg" role="status">${esc(indMsg)}</p>${own1st(I, s).map(own).join('')}
 <details class="co-ind-help"><summary>Як писати формулу</summary><p>Ряди: ${window.FormulaCore.SERIES.join(', ')}. Дії: + − * / &gt; &lt; і дужки (порівняння дає 1 або 0).</p>
 <p>Функції з періодом: sma, ema, wma, rsi, highest, lowest, stdev, prev, change — наприклад rsi(close, 14); atr(14); vwap(); abs(x), sqrt(x), max(a, b), min(a, b).</p>
+<p>Ще: sum(x, n) — сума; roc(x, n) — зміна у %; crossup(a, b) і crossdown(a, b) — момент перетину; when(умова, a, b); cci(20), adx(14), mfi(14), stoch(14), obv(), delta().</p>
 <p>Приклади: (close - sma(close, 50)) / sma(close, 50) * 100 — відхилення від середньої, %; volume / sma(volume, 20) — сплеск обсягу; highest(high, 20) — на графіку.</p></details>`;
+    }
+    // порожні формули не займають місця: показуємо заповнені й одну вільну
+    let indMsg = '';
+    function own1st(I, s) {
+        const ids = I.ORDER.filter(id => I.DEFS[id].kind === 'own'), free = ids.find(id => !s[id].text.trim());
+        return ids.filter(id => s[id].text.trim() || id === free);
+    }
+    function addInd(raw) {
+        const S = window.ScopeCharts, I = window.IndicatorsCore, s = JSON.parse(JSON.stringify(S.indicators.get()));
+        const id = I.ORDER.find(k => I.DEFS[k].kind === 'own' && !s[k].text.trim());
+        try {
+            if (!id) throw new Error('усі формули зайняті: зітріть одну');
+            const it = raw.text ? raw : window.FormulaLib.decode(raw), full = it.where === 'pane' && I.activePanes(s).length >= I.MAX_PANES;
+            s[id] = { on: !full, text: it.text, where: it.where };
+            S.indicators.set(s);
+            indMsg = `${I.DEFS[id].name}: додано${full ? ', але не ввімкнено — дві панелі вже зайняті' : ''}.`;
+        } catch (e) { indMsg = 'Не додано: ' + e.message + '.'; }
+        redrawInd();
+    }
+    function showIndCode(id) {
+        const code = window.FormulaLib.encode(window.ScopeCharts.indicators.get()[id]);
+        indMsg = 'Код індикатора — у полі «Вставте код»; скопіюйте й надішліть.';
+        renderIndPanel(); $('coIndCode').value = code; $('coIndCode').select();
+        if (navigator.clipboard) navigator.clipboard.writeText(code).then(() => { const m = $('coInd').querySelector('.co-ind-msg'); if (m) m.textContent = indMsg = 'Код індикатора скопійовано.'; }, () => {});
     }
     function onIndChange(e) {
         const el = e.target, S = window.ScopeCharts;
+        if (el.id === 'coIndTpl') { if (el.value !== '') addInd(window.FormulaLib.TEMPLATES[+el.value]); return; }
         if (!el.dataset || !el.dataset.ind || !S) return;
         const s = JSON.parse(JSON.stringify(S.indicators.get()));
         s[el.dataset.ind][el.dataset.k] = el.dataset.k === 'on' ? el.checked : ['text', 'where'].includes(el.dataset.k) ? el.value : Number(el.value);
-        S.indicators.set(s);
-        const card = bigCard();
+        S.indicators.set(s); indMsg = '';
+        redrawInd(el.dataset.k === 'on' || e.type === 'change');
+    }
+    function redrawInd(bar = true) {
+        const S = window.ScopeCharts, card = bigCard();
         if (card) S.draw(card);
         // розкладка панелей могла змінитися (галочки «до 2 панелей»); поле, у якому вводять число, не перемальовуємо
-        if (el.dataset.k === 'on' || e.type === 'change') renderDrawBar();
+        if (bar) renderDrawBar();
         const cv = card && card.querySelector('canvas');
         if (cv && cv.classList.contains('co-has-panes') !== hasPanes()) { cv.classList.toggle('co-has-panes', hasPanes()); S.draw(card); }
     }
@@ -399,6 +430,11 @@
             renderDrawBar();
         });
         $('coInd').addEventListener('change', onIndChange);
+        $('coInd').addEventListener('click', e => {
+            const b = e.target.closest('[data-act]');
+            if (!b) return;
+            if (b.dataset.act === 'indadd') addInd($('coIndCode').value); else if (b.dataset.act === 'indcode') showIndCode(b.dataset.id);
+        });
         $('coCharts').addEventListener('scope:tool-done', () => { tool = ''; const c = bigCard(); if (c) delete c.dataset.tool; renderDrawBar(); });
         window.addEventListener('scope:rows', e => { setRows(Array.isArray(e.detail) ? e.detail : []); render(); });
         window.addEventListener('scope:my-trades', () => { if (visible()) { renderCharts(); renderDrawBar(); } });

@@ -13,6 +13,7 @@
     // Функція → типи аргументів: s — ряд або вираз, n — ціле число (період)
     const FUNCS = {
         sma: 'sn', ema: 'sn', wma: 'sn', rsi: 'sn', atr: 'n', highest: 'sn', lowest: 'sn', stdev: 'sn', prev: 'sn', change: 'sn',
+        sum: 'sn', roc: 'sn', crossup: 'ss', crossdown: 'ss', when: 'sss', cci: 'n', adx: 'n', mfi: 'n', stoch: 'n', obv: '', delta: '',
         vwap: '', abs: 's', sqrt: 's', max: 'ss', min: 'ss'
     };
 
@@ -97,6 +98,19 @@
                 case 'stdev': return windowed(run(x), n, w => { const m = w.reduce((s, v) => s + v, 0) / n; return Math.sqrt(w.reduce((s, v) => s + (v - m) ** 2, 0) / n); });
                 case 'prev': { const a = run(x); return a.map((_, i) => (i >= n ? a[i - n] : null)); }
                 case 'change': { const a = run(x); return a.map((v, i) => (i >= n && fin(v) && fin(a[i - n]) ? v - a[i - n] : null)); }
+                case 'sum': return windowed(run(x), n, w => w.reduce((s, v) => s + v, 0));
+                case 'roc': { const a = run(x); return a.map((v, i) => { const r = i >= n && fin(v) && fin(a[i - n]) ? (v / a[i - n] - 1) * 100 : null; return fin(r) ? r : null; }); }
+                case 'crossup': case 'crossdown': {
+                    const a = run(x), b = run(n), k = t.fn === 'crossup' ? 1 : -1;
+                    return a.map((v, i) => (i && [v, b[i], a[i - 1], b[i - 1]].every(fin) ? ((v - b[i]) * k > 0 && (a[i - 1] - b[i - 1]) * k <= 0 ? 1 : 0) : null));
+                }
+                case 'when': { const c = run(x), a = run(n), b = run(t.args[2]); return c.map((v, i) => (fin(v) ? (v ? a[i] : b[i]) : null)); }
+                case 'cci': return lib.cci(candles, x);
+                case 'adx': return lib.adx(candles, x).adx;
+                case 'mfi': return lib.mfi(candles, x);
+                case 'stoch': return lib.stochastic(candles, x, 1).k;
+                case 'obv': return lib.obv(candles);
+                case 'delta': return lib.delta(candles);
                 case 'abs': return each(run(x), Math.abs);
                 case 'sqrt': return each(run(x), v => Math.sqrt(v));
                 case 'max': return zip(run(x), run(n), Math.max);

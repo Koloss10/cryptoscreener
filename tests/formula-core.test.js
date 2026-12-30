@@ -4,6 +4,8 @@ const assert = require('node:assert/strict');
 const F = require('../js/charts/formula-core.js');
 const I = require('../js/charts/indicators-core.js');
 
+const L = require('../js/charts/formula-lib.js');
+
 const cs = Array.from({ length: 60 }, (_, i) => { const close = 100 + Math.sin(i / 3) * 5 + i / 10; return { time: i * 60000, open: close - 1, high: close + 2, low: close - 3, close, vol: 10 + (i % 7) }; });
 const run = (t, c = cs) => F.evaluate(F.parse(t), c, I);
 const last = t => run(t).at(-1), C = cs.at(-1);
@@ -53,4 +55,24 @@ test('індикатор: лінія на графіку чи панель, ме
     const bad = I.compute(cs, { own1: { on: true, text: 'foo(' } }).panes[0];
     assert.match(bad.label, /Формула 1: невідоме слово «foo»/); assert.equal(I.paneRange(bad, 0, 60), null);
     assert.deepEqual(I.normalize({ own1: { on: true, text: 5, where: 'x' } }).own1, { on: true, text: '', where: 'pane' });
+});
+
+test('нові функції: сума, ROC, перетин, умова, готові індикатори', () => {
+    const cl = cs.map(c => c.close);
+    near(last('sum(close, 3)'), cl.slice(-3).reduce((a, b) => a + b)); near(last('roc(close, 5)'), (cl.at(-1) / cl.at(-6) - 1) * 100);
+    near(last('when(3 > 2, 5, 7)'), 5); near(last('when(3 < 2, 5, 7)'), 7);
+    const up = run('crossup(close, sma(close, 10))'), ma = I.sma(cl, 10), at = up.indexOf(1);
+    assert.ok(at > 0 && cl[at] > ma[at] && cl[at - 1] <= ma[at - 1]); assert.equal(run('crossdown(close, sma(close, 10))')[at], 0);
+    assert.deepEqual(run('cci(20)'), I.cci(cs, 20)); assert.deepEqual(run('adx(14)'), I.adx(cs, 14).adx); assert.deepEqual(run('mfi(14)'), I.mfi(cs, 14)); assert.deepEqual(run('obv()'), I.obv(cs));
+});
+
+test('готові індикатори рахуються, коди обмінюються туди й назад', () => {
+    const long = Array.from({ length: 200 }, (_, i) => ({ ...cs[i % 60], time: i * 60000 }));
+    assert.equal(new Set(L.TEMPLATES.map(t => t.name)).size, L.TEMPLATES.length);
+    for (const t of L.TEMPLATES) {
+        assert.equal(F.check(t.text), '', t.name); assert.ok(run(t.text, long).slice(-30).some(Number.isFinite), t.name);
+        assert.deepEqual(L.decode(L.encode(t)), { where: t.where, text: t.text });
+    }
+    assert.deepEqual(L.decode(' close - open '), { where: 'pane', text: 'close - open' });
+    assert.throws(() => L.decode('scope1|x|close'), /пошкоджено/); assert.throws(() => L.decode('scope1|pane|alert(1)'), /невідоме слово/); assert.throws(() => L.decode(''), /порожня/);
 });

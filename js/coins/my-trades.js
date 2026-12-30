@@ -1,4 +1,4 @@
-// «Мої угоди» на графіку «Монет»: угоди серверного бота Scope (bot_trades) і ручні ордери демо-рахунку (manual_fills), RLS — лише свої. Лише читання; вмикає користувач.
+// «Мої угоди» на графіку «Монет»: угоди серверного бота Scope (bot_trades) і решта ордерів демо-рахунку — ручні й ботів Pilot (manual_fills), RLS — лише свої. Лише читання; вмикає користувач.
 // Логіка — my-trades-core.js, малює charts.js через window.myTrades.paint.
 (function () {
     'use strict';
@@ -27,7 +27,7 @@
                 marks = K.marks(r.data, sym);
                 const f = await db.from('manual_fills').select('symbol,side,price,closing,t').eq('symbol', sym).order('t', { ascending: false }).limit(LIMIT);
                 fills = K.fills(f.data, sym);
-                text = f.error ? 'Ручні угоди не прочитано: ' + f.error.message : marks.length || fills.length ? '' : 'Угод із цією монетою немає: ні бота, ні ручних.';
+                text = f.error ? 'Ручні угоди не прочитано: ' + f.error.message : marks.length || fills.length ? '' : 'Угод із цією монетою на демо-рахунку немає.';
             }
         } catch (e) { text = 'Не вдалося прочитати угоди: ' + (e.message || e); }
         cache.set(sym, { at: Date.now(), marks, fills, text });
