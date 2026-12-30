@@ -2816,8 +2816,7 @@ async function run(name, fn, browser) {
         await page.waitForTimeout(200);
         assert.equal(depth, 0);
         await page.click('#arGo');
-        await page.waitForFunction(() => /після комісій/.test(document.getElementById('arBest').textContent));
-        assert.match(await page.textContent('#arBest'), /продати на Bybit/);
+        await page.waitForFunction(() => /продати на Bybit/.test(document.getElementById('arBest').textContent));     // «після комісій» є і в тексті до розрахунку
         assert.match(await page.textContent('#arState'), /4 з 7 бірж/);
         assert.match(await page.textContent('#arNote'), /Монети немає: Gate, Hyperliquid/);
         assert.match(await page.textContent('#arNote'), /OKX \(HTTP 503\)/);
