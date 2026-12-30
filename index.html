@@ -25,6 +25,7 @@
     <link rel="stylesheet" href="css/bot-own.css">
     <link rel="stylesheet" href="css/bot-watch.css">
     <link rel="stylesheet" href="css/bot-stop.css">
+    <link rel="stylesheet" href="css/bot-list.css">
     <link rel="stylesheet" href="css/crowd.css">
 </head>
 <body class="min-h-screen p-2 sm:p-3 pb-16">
@@ -487,6 +488,37 @@
         </div>
         <p id="boGate" class="lv-note lv-warn">Увійдіть в акаунт Scope у вкладці «Торгівля», щоб налаштувати бота.</p>
         <button type="button" id="boGo" class="lv-btn" data-go-trade>Перейти до входу й ключів</button>
+        <section id="blRoot" class="bl" aria-label="Ваші боти" hidden>
+            <div id="blTabs" class="bl-bots" role="radiogroup" aria-label="Який бот показати"></div>
+            <div class="bl-act">
+                <button type="button" id="blCopy" class="lv-btn">Копія бота</button>
+                <button type="button" id="blName" class="lv-btn">Перейменувати</button>
+                <button type="button" id="blDrop" class="lv-btn">Прибрати</button>
+            </div>
+            <p id="blHint" class="lv-note" hidden></p>
+            <div class="bl-all">
+                <p><small>Усі боти разом</small><span id="blAll"></span></p>
+                <button type="button" id="blEdit" class="lv-btn" aria-expanded="false" aria-controls="blForm">Спільні ліміти</button>
+            </div>
+            <p id="blStop" class="bl-stop" role="status" hidden></p>
+            <form id="blForm" class="bl-form" novalidate hidden>
+                <label>Угод одночасно в усіх<input id="blMax" type="number" inputmode="numeric" min="1" max="10" step="1"></label>
+                <label>Стоп на день, % найменшого депозиту<input id="blLoss" type="number" inputmode="decimal" min="0.5" max="10" step="any"></label>
+                <button type="submit" id="blSave" class="lv-btn lv-on">Зберегти ліміти</button>
+            </form>
+            <p id="blMsg" class="lv-note" role="status" hidden></p>
+        </section>
+        <dialog id="blDlg" class="bs-dlg" aria-labelledby="blTitle">
+            <form id="blAsk">
+                <h3 id="blTitle"></h3>
+                <p id="blWhat"></p>
+                <label id="blField" class="bl-field">Назва<input id="blIn" type="text" maxlength="40" autocomplete="off"></label>
+                <div class="bs-btns">
+                    <button type="button" id="blNo" class="lv-btn">Скасувати</button>
+                    <button type="submit" id="blYes" class="lv-btn lv-on"></button>
+                </div>
+            </form>
+        </dialog>
         <section id="bsRoot" class="bs" aria-label="Зупинити бота або закрити угоди" hidden>
             <p id="bsHead" class="bs-head"></p>
             <p id="bsNote" class="lv-note"></p>
@@ -827,6 +859,8 @@
     <script src="js/trade/bot-bos.js" defer></script>
     <script src="js/trade/bot-results-core.js" defer></script>
     <script src="js/trade/bot-results.js" defer></script>
+    <script src="js/trade/bot-list-core.js" defer></script>
+    <script src="js/trade/bot-list.js" defer></script>
     <script src="js/trade/bot-stop-core.js" defer></script>
     <script src="js/trade/bot-stop.js" defer></script>
     <script src="js/trade/bot-watch-core.js" defer></script>

@@ -20,7 +20,8 @@
 import { BOS_MAX_USD, BOS_HOLD_MIN, liveIssues, pickUniverse, toColumns, tradeCtx, seriesPausedUntil, entryFor,
     takeLegs, legLink, exitLink, manage, roundTick, REASON_UA } from './bos-live.mjs';
 import { bybitWindow, bybitTickers } from './market.mjs';
-import { newLink, closeFully, isStopped } from './core.mjs';
+import { newLink, closeFully } from './core.mjs';
+import { refusal } from './account.mjs';
 import { manageDca, dropOrders, dcaEntrySize, dcaNewPlan, dcaBudgetOf } from './dca-live.mjs';
 import * as DN from './den-live.mjs';
 import { resultOf, settle, needQty } from './settle.mjs';
@@ -40,7 +41,9 @@ const MG_KEYS = ['fakeNatr', 'fakeMin', 'timerMin', 'trailNatr', 'trailFrom', 't
 export const packOpt = o => Object.fromEntries(MG_KEYS.filter(k => o[k] !== undefined).map(k => [k, o[k] === Infinity ? 'Inf' : o[k] === -Infinity ? '-Inf' : o[k]]));
 export const unpackOpt = o => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, v === 'Inf' ? Infinity : v === '-Inf' ? -Infinity : v]));
 
-export async function runBos(u, deps, ctx) {
+// Угоди стратегій одного бота: спершу супровід відкритих, повертає { enter(acc, until) } — пошук входів.
+// acc — спільний стан рахунку (account.mjs); until — до якого часу шукати (час запуску ділиться між ботами).
+export async function bosJob(u, deps, ctx) {
     const { B, BC, now } = deps;
     const { ex, s, positions, log, notes } = ctx;
     const guard = ctx.guard || { coinBlock: () => null, marginLeft: Infinity };
@@ -60,7 +63,8 @@ export async function runBos(u, deps, ctx) {
     const lives = allLive.filter(x => x.id !== (deps.SC && deps.SC.DCA_ID));
     const dcaLive = allLive.find(x => x.id === (deps.SC && deps.SC.DCA_ID)) || null;
     const posBy = new Map(positions.map(p => [p.symbol, p]));
-    const candles = new Map();
+    const candles = ctx.candles || new Map();      // закриті свічки спільні для всіх ботів користувача; ключ — монета й хвилина
+    let acc = { block: null, holder: () => null }, until = nowMs + SCAN_MS;
     let tickCache = null;
     const books = new Map();
     const bookOf = async sym => {
@@ -70,37 +74,45 @@ export async function runBos(u, deps, ctx) {
     const coinsBy = new Map();      // стратегія → монети цього запуску (coinsFor)
     let walls = null, wallsDirty = false, wallsBad = false;
     const win = async sym => {
-        if (!candles.has(sym)) candles.set(sym, toColumns(await bybitWindow(sym, deps.fetchJson), nowMs));
-        return candles.get(sym);
+        const key = sym + '@' + nowMin;
+        if (!candles.has(key)) candles.set(key, toColumns(await bybitWindow(sym, deps.fetchJson), nowMs));
+        return candles.get(key);
     };
 
     if (s.exchange !== 'bybit') {
         if (rows.some(r => r.status === 'open')) notes.push('«Злам структури»: угоди відкрито на Bybit Demo — поверніть біржу Bybit, щоб бот їх супроводжував.');
         if (eng && eng.live) notes.push('«Злам структури» не торгує: стратегія торгує лише на Bybit Demo.');
         if (allLive.length) notes.push('Стратегії каталогу не торгують: вони працюють лише на Bybit Demo.');
-        return;
+        return { enter: async () => {} };
     }
     const crowdOf = crowdReader({ C: deps.C, fetchJson: deps.fetchJson, nowMs });
     const watch = createWatch({ uid, deps, nowMs, bookIds: (deps.SC && deps.SC.BOOK_IDS) || [], crowdOf: deps.C ? crowdOf : null });
     let hold = null;                // { code, text } — нових входів цього запуску вже не буде
     const holdOn = (code, text) => { hold = { code, text }; };
-    let sent = null;                // чим закінчився останній enter(): null — увійшов, { code, text } — ні
+    let sent = null;                // чим закінчився останній open(): null — увійшов, { code, text } — ні
     for (const t of rows.filter(r => r.status === 'open')) {
         try { await manageOne(t); } catch (e) { log.push(`${t.symbol}: супровід не вдався (${short(e)}), повторю наступного запуску`); }
     }
     await settleOld();          // до перевірки денного ліміту: він має бачити справжні збитки
     const bosOn = !!(eng && eng.live);
-    if (!bosOn && !allLive.length) return;
-    if (!s.enabled) {
-        if (!ctx.paused) notes.push('Стратегії: бот вимкнено, нових угод немає.');
-        watch.hold(ctx.paused ? 'pause' : 'off', ctx.paused ? notes[0] : 'Бот вимкнено.');
-        await watch.flush();
-        return;
+    return { enter };
+
+    async function enter(account, end) {
+        if (!bosOn && !allLive.length) return;
+        if (account) acc = account;
+        if (end !== undefined) until = end;
+        if (!s.enabled) {
+            if (!ctx.paused) notes.push('Стратегії: бот вимкнено, нових угод немає.');
+            watch.hold(ctx.paused ? 'pause' : 'off', ctx.paused ? notes[0] : 'Бот вимкнено.');
+            await watch.flush();
+            return;
+        }
+        try { await search(); } finally { if (hold) watch.hold(hold.code, hold.text); await watch.flush(); }
     }
-    try { await search(); } finally { if (hold) watch.hold(hold.code, hold.text); await watch.flush(); }
 
     async function search() {
         if (activeCount() >= s.maxOpen) holdOn('slots', `Стратегії: відкрито ${activeCount()} з ${s.maxOpen} угод.`);
+        else if (acc.block) holdOn(acc.block.code, acc.block.text);
         else if (await lossHit()) holdOn('loss', `Денний ліміт збитку ${s.dailyLossPct}% досягнуто: нових угод до кінця доби немає.`);
         if (hold) notes.push(hold.text);
         if (bosOn) {
@@ -273,7 +285,7 @@ export async function runBos(u, deps, ctx) {
 
         const tick = await tickers();
         const busy = new Set([...posBy.keys(), ...active.map(r => r.symbol)]);
-        const universe = pickUniverse([...tick.values()], eng, deps.BC.TRADFI).filter(x => !busy.has(x) && !guard.coinBlock(x));
+        const universe = pickUniverse([...tick.values()], eng, deps.BC.TRADFI).filter(x => !busy.has(x) && !acc.holder(x) && !guard.coinBlock(x));
         if (!universe.length) { notes.push('«Злам структури»: немає монет, що проходять фільтри.'); return false; }
         for (const sym of universe) {
             let c;
@@ -288,7 +300,7 @@ export async function runBos(u, deps, ctx) {
             if (e.skip) { notes.push(`${sym}: сигнал пропущено — ${e.skip}`); watch.setup('bos', sym, { sig: lastT, price: +tk.lastPrice }, { code: 'price', text: e.skip }); continue; }
             const p = { ...e.plan, i: 0 };
             const plan = { ...e.plan, opt: packOpt(eng.opt), shares: deps.B.openTrade(p, Object.assign({}, deps.B.DEFAULTS, eng.opt)).shares };
-            const done = await enter(sym, plan, +tk.lastPrice, { strategy: 'bos', notional: Math.min(eng.stake, BOS_MAX_USD), label: 'Злам структури' });
+            const done = await open(sym, plan, +tk.lastPrice, { strategy: 'bos', notional: Math.min(eng.stake, BOS_MAX_USD), label: 'Злам структури' });
             watch.setup('bos', sym, { dir: plan.dir, sig: lastT, price: +tk.lastPrice, level: plan.level }, sent);
             if (done) return true;
         }
@@ -317,7 +329,7 @@ export async function runBos(u, deps, ctx) {
             coinsBy.set(x.id, list);
             if (!list.length) watch.item(x.id, null, { k: 'text', t: (notes[n] || 'Монет не вибрано.').slice(0, 200) });
         }
-        const all = lives.flatMap(x => coinsBy.get(x.id).map(sym => ({ x, sym, shut: busy.has(sym) ? { code: 'busy', text: 'на цій монеті вже є відкрита угода' }
+        const all = lives.flatMap(x => coinsBy.get(x.id).map(sym => ({ x, sym, shut: acc.holder(sym) ? { code: 'other', text: `монету тримає ${acc.holder(sym)}` } : busy.has(sym) ? { code: 'busy', text: 'на цій монеті вже є відкрита угода' }
             : blocked(sym) ? { code: 'guard', text: guard.coinBlock(sym) } : null })));
         const turn = list => { const off = list.length ? nowMin % list.length : 0; return [...list.slice(off), ...list.slice(0, off)]; };
         // спершу монети, де можна увійти; зайняті — наприкінці й лише для обліку сигналів
@@ -326,7 +338,7 @@ export async function runBos(u, deps, ctx) {
         let checked = 0, entered = false;
         for (const { x, sym, shut } of queue) {
             const { id, p } = x, pr = SC.profile(id, x), name = nameOf(id);        // x.own — числа профілю «Свій»
-            if (deps.now() - nowMs > SCAN_MS) {
+            if (deps.now() > until) {
                 if (checked >= free.length) break;
                 notes.push(`Стратегії: за цей запуск перевірено ${checked} з ${free.length} монет, решта — наступних запусків.`); return entered;
             }
@@ -361,7 +373,7 @@ export async function runBos(u, deps, ctx) {
             const plan = { v: 1, t: lastT + 1, sig: lastT, dir: pl.dir, entry: pl.entry, stop: pl.stop, target: pl.target, takes: pl.takes,
                 level: pl.level, cas: [], natr: pl.natr, u: pl.u, opt: packOpt(opt), shares: deps.B.openTrade(pl, opt).shares, strat: id, prof: x.own ? 'own' : p,
                 ...(L.sig.wall ? { wall: L.sig.wall } : {}), ...(L.sig.eaten ? { eaten: L.sig.eaten } : {}), ...(exits ? { exits: true } : {}) };
-            const done = await enter(sym, plan, price, { strategy: id, notional, label: name });
+            const done = await open(sym, plan, price, { strategy: id, notional, label: name });
             watch.setup(id, sym, fact, sent);
             if (done) { entered = true; busy.add(sym); afterEntry(); }
         }
@@ -406,7 +418,7 @@ export async function runBos(u, deps, ctx) {
         const busy = new Set([...posBy.keys(), ...active.map(r => r.symbol)]);
         const tick = await tickers();
         const small = [];
-        for (const sym of (await coinsFor(dcaLive)).filter(x => !busy.has(x) && !blocked(x))) {
+        for (const sym of (await coinsFor(dcaLive)).filter(x => !busy.has(x) && !acc.holder(x) && !blocked(x))) {
             const mine = rows.filter(r => r.symbol === sym && r.strategy === SC.DCA_ID);
             const lastExit = Math.max(-Infinity, ...mine.map(r => Date.parse(r.closed_at || r.created_at)));
             if (nowMs - lastExit < pr.pause * MIN) continue;
@@ -425,7 +437,7 @@ export async function runBos(u, deps, ctx) {
                 const miss = deps.X.failed(dcaLive.scan, 'candle', deps.X.candleMetrics(c, plan.dir));
                 if (miss) { small.push(`${sym}: ${miss}`); continue; }
             }
-            if (await enter(sym, { ...plan, budget: z.budget, stop: price * (1 - plan.dir * plan.slPct / 100), target: price * (1 + plan.dir * plan.tpPct / 100) }, price,
+            if (await open(sym, { ...plan, budget: z.budget, stop: price * (1 - plan.dir * plan.slPct / 100), target: price * (1 + plan.dir * plan.tpPct / 100) }, price,
                 { strategy: SC.DCA_ID, notional: z.first, label: 'Усереднення', budget: z.budget, loss: z.loss, over: z.over })) return true;
         }
         notes.push(small.length ? `«Усереднення» не входить — ${small.join('; ')}.` : '«Усереднення»: вільної пари немає або триває пауза після угоди.');
@@ -433,7 +445,7 @@ export async function runBos(u, deps, ctx) {
     }
 
     // false — вхід не надсилали (стеля маржі); true — спробували (навіть якщо біржа відхилила: один вхід за запуск)
-    async function enter(sym, plan, price, { strategy, notional, label, budget, loss, over }) {
+    async function open(sym, plan, price, { strategy, notional, label, budget, loss, over }) {
         const lev = s.lev;
         sent = null;
         const margin = (budget || notional) / Math.max(1, lev || 1);
@@ -449,9 +461,10 @@ export async function runBos(u, deps, ctx) {
             id = await deps.insertTrade({ user_id: uid, exchange: 'bybit', symbol: sym, side, notional, lev, sl: plan.stop, tp: plan.target,
                 entry: price, link, status: 'opening', strategy, plan });
         } catch (e) {
-            if (!isStopped(e)) throw e;
-            sent = { code: 'off', text: `«${label}» щойно зупинено, входу немає` };
-            holdOn('off', sent.text + '.'); notes.push(hold.text);
+            const no = refusal(e);
+            if (!no) throw e;
+            sent = { code: no.code, text: `«${label}»: входу немає — ${no.text}` };
+            holdOn(no.code, sent.text + '.'); notes.push(hold.text);
             return true;
         }
         let f;

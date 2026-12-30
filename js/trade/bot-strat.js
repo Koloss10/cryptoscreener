@@ -436,11 +436,17 @@ ${l.length ? `<ul class="st-chips">${chips}</ul>` : ''}<span class="st-add"><inp
     }
 
     // bot.js викликає після читання угод стратегій (за 30 днів і відкриті)
-    window.botStratStats = rows => { stats = St ? St.byStrategy(rows) : null; render(); };
+    window.botStratStats = rows => { stats = St && rows ? St.byStrategy(rows) : null; render(); };
 
-    // bot.js викликає після читання налаштувань із бази
-    window.botStratFill = raw => {
+    // bot.js викликає після читання налаштувань із бази. other — це інший бот: налаштування попереднього, що лишились у браузері,
+    // не мають потрапити до нього, тож беремо лише збережене на сервері
+    window.botStratFill = (raw, other) => {
         saved = S.normLive(raw);
+        if (other) {
+            prof = Object.fromEntries(Object.entries(saved).map(([id, x]) => [id, x.p])); coins = {}; xs = {}; owns = {}; ws = {};
+            for (const id of Object.keys(drafts)) delete drafts[id];
+            for (const id of Object.keys(msgs)) delete msgs[id];
+        }
         for (const [id, x] of Object.entries(saved)) {
             if (x.live || x.syms) coins = { ...coins, [id]: x.syms || [] };   // сервер головний
             // стратегія торгує — головний сервер; вимкнена — із сервера, якщо в цьому браузері своїх налаштувань ще немає
@@ -450,8 +456,9 @@ ${l.length ? `<ul class="st-chips">${chips}</ul>` : ''}<span class="st-add"><inp
             if (take(ws, x.scan)) { ws = { ...ws, [id]: x.scan || null }; delete drafts[id]; }
             if (take(xs, x.exits) && hasExits(id)) xs = { ...xs, [id]: x.exits ? fromExits(x.exits, true) : { ...formOf(id), on: false } };
         }
+        if (other) for (const [k, v] of [[STORE, prof], [SYMS_STORE, coins], [EXITS_STORE, xs], [OWN_STORE, owns], [SCAN_STORE, ws]]) keep(k, v);
         render();
-        if (window.botOwnSync) window.botOwnSync();
+        if (window.botOwnSync) window.botOwnSync(!!other);
     };
 
     window.addEventListener('DOMContentLoaded', () => { if ($('stGrid') && S && T && X) bind(); });

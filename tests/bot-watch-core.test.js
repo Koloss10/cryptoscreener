@@ -15,7 +15,7 @@ test('рядок: рівень, лінія, заявка, імпульс, спо
     assert.equal(t({ k: 'нове' }).text, 'Шукає вхід'); assert.equal(t({ k: 'constructor' }).text, 'Шукає вхід'); assert.equal(t({ k: 'nolevel', b: 'pause' }).block, 'пауза після угоди');
 });
 test('усі коди сервера мають текст', () => {
-    const d = path.join(__dirname, '../supabase/functions/bot'), src = ['bos-runner.mjs'].map(f => fs.readFileSync(path.join(d, f), 'utf8')).join('');
+    const d = path.join(__dirname, '../supabase/functions/bot'), src = ['bos-runner.mjs', 'account.mjs'].map(f => fs.readFileSync(path.join(d, f), 'utf8')).join('');
     const codes = new Set([...src.matchAll(/(?:skip\(|code: |holdOn\([^,]*\? )'([a-z]+)'/g)].map(m => m[1]));
     for (const c of ['slots', 'one', 'loss', 'busy', 'guard', 'pause', 'filter', 'price', 'tick', 'small', 'margin', 'exchange', 'unknown']) codes.add(c);
     for (const c of codes) assert.ok(W.REASONS[c], c);

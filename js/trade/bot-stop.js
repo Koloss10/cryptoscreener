@@ -12,6 +12,7 @@
     const st = { c: null, row: null, trades: null, pos: null, busy: false, msg: '', bad: false, timer: 0, ask: undefined, gen: 0 };
 
     const list = strat => K.rows(st.trades, st.pos, strat);
+    const botId = () => (st.row && st.row.bot_id) || null, mine = q => (botId() ? q.eq('bot_id', botId()) : q);   // угоди лише цього бота
     const exNow = () => (st.row && st.row.settings && st.row.settings.exchange === 'binance' ? 'binance' : 'bybit');
     const cls = v => (v > 0 ? 'up' : v < 0 ? 'dn' : '');
     const btn = (act, strat, text, off) => `<button type="button" class="lv-btn${act === 'close' ? ' lv-sell' : ''}" data-stop="${act}"${strat ? ` data-strat="${esc(strat)}"` : ''}${off || st.busy ? ' disabled' : ''}>${text}</button>`;
@@ -42,7 +43,7 @@
     }
 
     async function readTrades() {
-        const r = await st.c.from('bot_trades').select('id,symbol,side,status,strategy,exchange,close_req,created_at').in('status', ['open', 'opening']).order('id', { ascending: false }).limit(200);
+        const r = await mine(st.c.from('bot_trades').select('id,symbol,side,status,strategy,exchange,close_req,created_at')).in('status', ['open', 'opening']).order('id', { ascending: false }).limit(200);
         if (r.error) throw new Error(r.error.message);
         return r.data || [];
     }
@@ -74,13 +75,14 @@
         await refresh();
         if (st.trades && list().filter(x => x.closing).length < was) {
             const left = list().some(x => x.closing);
-            if (window.botResults) window.botResults.load(st.c);
+            if (window.botResults) window.botResults.load(st.c, botId());
             if (!left) { st.msg = 'Закрито. Результат — у «Результатах» нижче.'; st.bad = false; draw(); }
         }
     }
 
     async function load(c, row) {
-        Object.assign(st, { c, row: row || null });
+        const other = !st.row || !row || st.row.bot_id !== row.bot_id;      // інший бот: угоди попереднього не показуємо
+        Object.assign(st, { c, row: row || null, ...(other ? { trades: null, pos: null, msg: '' } : {}) });
         draw();
         if (st.row) await refresh();
     }
@@ -91,7 +93,7 @@
         st.busy = true; st.msg = 'Надсилаю…'; st.bad = false; draw();
         let msg = '', bad = false;
         try {
-            const r = await st.c.rpc('bot_stop', { p_close: close, p_strategy: strat || null });
+            const r = await st.c.rpc('bot_stop', { p_close: close, p_strategy: strat || null, p_bot: botId() });
             if (r.error) throw new Error(window.botRpcMsg ? window.botRpcMsg(r.error) : r.error.message);
             msg = `Зупинено ${nameOf(strat)}: нових угод не буде.${close ? '' : ' Відкриті бот веде далі.'}`;
         } catch (e) { msg = `Не вдалося зупинити ${nameOf(strat)}: ${e.message || e}`; bad = true; }

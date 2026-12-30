@@ -61,6 +61,11 @@
 - Пари з іншою позицією на біржі (ручною) бот не чіпає.
 - **Пауза на просадці** (`ddPausePct`, 2–50 %, за замовчуванням 10 %): якщо сукупний результат закритих угод бота з моменту `dd_from` просів від свого піку на цю частку депозиту, сервер ставить паузу (`bot_pause`): нових угод немає ні в помічника, ні в «Зламі структури», відкриті супроводжуються. Зняти паузу може лише власник кнопкою «Відновити» (`bot_resume`, 2FA); просадка тоді рахується заново. Рахуються лише закриті угоди (відкрита в мінусі угода паузу не ставить).
 - **«Зупинити й чекати» / «Закрити зараз»** (25.12, `js/trade/bot-stop.js`, `bot-stop-core.js`; увесь бот або одна стратегія): сторінка викликає RPC `bot_stop(p_close, p_strategy)` (2FA). Він вимикає бота чи стратегію, а для «Закрити зараз» ставить `bot_trades.close_req` на відкриті угоди. Закриває бот найближчим запуском: в усереднення спершу знімає всі ордери, тоді закриває позицію ринком (reduceOnly), перевіряє, що її немає, і пише причину `manual`. Збій або залишок — повтор щохвилини новим ордером. Біржа тримає одну позицію на монету: закривається й те, що власник докупив сам. Угоди іншої біржі, ніж у налаштуваннях, бот не чіпає й пише про це.
+- **Кілька ботів** (30.12, `account.mjs`, `js/trade/bot-list.js`): до 3 ботів на користувача, рядок `bot_settings` на кожного (`bot_id`, `name`, `removed_at`). Угоди, журнал і сигнали мають `bot_id`; пауза, запобіжники й ліміти з налаштувань — окремі в кожного.
+  - «Копія бота» (`bot_copy`) бере всі налаштування без угод і завжди вимкнена. Прибрати (`bot_remove`) можна лише зупиненого бота без відкритих угод і не останнього; його угоди лишаються в базі й рахуються в сьогоднішньому спільному збитку.
+  - Рахунок один, тому монету тримає лише один бот (індекс `bot_trades_one_coin`); інший пропускає сигнал із причиною `other`.
+  - Спільні ліміти (`bot_account`, `bot_limits`): угод одночасно в усіх ботів (3) і збиток за добу UTC (3 % найменшого депозиту серед увімкнених); причина пропуску — `account`. Кількість угод перевіряє ще й база (`bot_trade_guard`), збиток — лише функція.
+  - Один запуск: спершу всі боти ведуть відкриті угоди, потім по черзі шукають входи; щохвилини починає інший. Збій одного не зупиняє решту.
 - **Запобіжники** (`guards.mjs`, 21.12; кожен вимкнений, поки значення 0; блок «Запобіжники» у вкладці «Бот»). Діють для помічника й усіх стратегій:
   - «Входів на монету за добу» — не більше N входів на одну монету за добу UTC (невдалі входи не рахуються);
   - «Пауза після збитків» — N збиткових угод за M хв → нових входів немає X хв; пауза знімається сама, у журналі — одна подія ⏸;
@@ -76,10 +81,12 @@
 ## Файли
 
 - Міграції `20261219190000_bot_strat.sql`, `20261220090000_bot_dca.sql`: дозволені значення `bot_trades.strategy`.
-- `supabase/functions/bot/` (22 файли): `index.ts` (Deno, звʼязки), `runner.mjs`, `core.mjs`, `guards.mjs`, `market.mjs`, `bos-runner.mjs`, `bos-live.mjs`, `dca-live.mjs`, `den-live.mjs`, `settle.mjs`, `watch.mjs`, `crowd.mjs` (логіка, тести без Deno), копія `density.js` (з `js/density/`), копії `exchanges.ts`, `sign.js` (з функції `exchange`), `assist-core.js`, `metrics.js`, `bos-core.js`, `bos-config.js`, `scan-core.js`, `strat-core.js` (з `js/trade/`). Тест звіряє копії побайтно.
+- `supabase/functions/bot/` (23 файли): `index.ts` (Deno, звʼязки), `runner.mjs`, `account.mjs`, `core.mjs`, `guards.mjs`, `market.mjs`, `bos-runner.mjs`, `bos-live.mjs`, `dca-live.mjs`, `den-live.mjs`, `settle.mjs`, `watch.mjs`, `crowd.mjs` (логіка, тести без Deno), копія `density.js` (з `js/density/`), копії `exchanges.ts`, `sign.js` (з функції `exchange`), `assist-core.js`, `metrics.js`, `bos-core.js`, `bos-config.js`, `scan-core.js`, `strat-core.js` (з `js/trade/`). Тест звіряє копії побайтно.
 - `supabase/migrations/20261219120000_bot_bos.sql`: колонки `bot_trades.strategy` і `plan`.
 - `supabase/migrations/20261219150000_bot_events_pause.sql`: журнал `bot_events`, пауза (`paused_at`, `pause_note`, `dd_from`), RPC `bot_pause` (сервер), `bot_resume` (2FA), `bot_due_users` з паузою.
 - `supabase/migrations/20261225030000_bot_stop.sql`: `bot_trades.close_req`, RPC `bot_stop` (2FA), тригер `bot_trade_guard` (після зупинки база не приймає нову угоду, тож і ордера не буде), `bot_due_users` ще 2 години дочитує результати в зупиненого бота.
+- `supabase/migrations/20261230020000_bots.sql`: кілька ботів — `bot_account`, `bot_id`, RPC `bot_copy`, `bot_rename`, `bot_remove`, `bot_limits`; наявні RPC отримали `p_bot`. `20261230030000_bots_cleanup.sql` прибирає тимчасове для старої версії функції: застосовувати після її розгортання.
+- `bot-list-core.js`, `bot-list.js`: перемикач ботів, копія, спільні ліміти. Тести: `tests/bot-list-core.test.js`, `tests/bots.test.mjs`.
 - `supabase/migrations/20261216190000_bot.sql`: таблиці `bot_settings`, `bot_trades`, RPC `bot_save` (2FA), `bot_due_users`, `bot_cron_ok`, секрет розкладу у Vault.
 - `supabase/migrations/20261216190100_bot_schedule.sql`: розклад раз на хвилину.
 - `supabase/migrations/20261217060000_bot_run_lock.sql`: оренда користувача на запуск (колонка `run_lock_until`, RPC `bot_lock_user`, `bot_unlock_user`, лише для сервера).

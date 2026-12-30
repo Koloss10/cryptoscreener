@@ -12,7 +12,18 @@
     const FIELDS = ['deposit', 'riskPct', 'slNatr', 'rr', 'lev', 'maxOpen', 'dailyLossPct', 'ddPausePct', 'cooldownMin', 'maxHoldH', ...Object.keys(GUARDS)];
     const DEF = { exchange: 'bybit', symbols: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'], maxOpen: 1, dailyLossPct: 3, ddPausePct: 10, cooldownMin: 15, maxHoldH: 24, ...GUARDS, ...A.DEFAULTS };
     const STATS_DAYS = 30;
-    const state = { auth: null, row: null, events: [], busy: false, msg: '' };
+    const state = { auth: null, row: null, events: [], busy: false, msg: '', dirty: false, gen: 0 };
+    const idNow = () => (state.row && state.row.bot_id) || null;        // null — бота ще немає (перше збереження його створить)
+    // Чиї налаштування стратегій лежать у цьому браузері (bot-strat.js): інший бот → беремо лише збережене на сервері
+    const OWNER = 'okavoBotDrafts';
+    let owner = null;
+    try { owner = +localStorage.getItem(OWNER) || null; } catch (e) { /* приватний режим: памʼятаємо до закриття сторінки */ }
+    function takeOwner(id) {
+        const other = !!(owner && id && owner !== id);
+        owner = id || owner;
+        try { if (id) localStorage.setItem(OWNER, String(id)); } catch (e) { /* див. вище */ }
+        return other;
+    }
     const sb = () => window.scopeAuth && window.scopeAuth.client && window.scopeAuth.client();
 
     // Форма → налаштування для bot_save (сервер однаково обрізає до безпечних меж)
@@ -66,29 +77,36 @@
     async function load() {
         const c = sb();
         try { state.auth = window.scopeAuth ? await window.scopeAuth.status() : null; } catch (e) { state.auth = null; }
-        if (!c || !state.auth || !state.auth.aal2) { if (window.botResults) window.botResults.hide(); if (window.botWatch) window.botWatch.hide(); if (window.botStop) window.botStop.hide(); render(); return; }
-        if (window.botResults) window.botResults.load(c);          // угоди й підсумки — окремо: збій там не заважає налаштуванням
-        if (window.botWatch) window.botWatch.load(c);
+        if (!c || !state.auth || !state.auth.aal2) { if (window.botResults) window.botResults.hide(); if (window.botWatch) window.botWatch.hide(); if (window.botStop) window.botStop.hide(); if (window.botList) window.botList.hide(); render(); return; }
+        const gen = ++state.gen;
         try {
-            const r = await c.from('bot_settings').select('enabled,settings,last_run_at,last_note,paused_at,pause_note').limit(1);
-            if (r.error) throw new Error(r.error.message);
-            state.row = (r.data && r.data[0]) || null;
+            const row = await window.botList.load(c);          // список ботів і вибраний
+            if (gen !== state.gen) return;
+            const moved = !!(state.row && row && state.row.bot_id !== row.bot_id);
+            state.row = row; state.dirty = false;
+            if (moved) { state.events = []; if (window.botStratStats) window.botStratStats(null); }      // журнал і підсумки карток попереднього бота
+            const id = idNow(), mine = q => (id ? q.eq('bot_id', id) : q), other = takeOwner(id);
+            if (window.botResults) window.botResults.load(c, id);          // угоди й підсумки — окремо: збій там не заважає налаштуванням
+            if (window.botWatch) window.botWatch.load(c, id);
             fillForm(state.row && state.row.settings);
             if (window.botBosFill) window.botBosFill(state.row && state.row.settings && state.row.settings.bos);
-            if (window.botStratFill) window.botStratFill(state.row && state.row.settings && state.row.settings.strat, true);
+            if (window.botStratFill) window.botStratFill(state.row && state.row.settings && state.row.settings.strat, other);
+            if (window.botStop) window.botStop.load(c, state.row);          // одразу: кнопки «Зупинити / Закрити» мають стосуватися показаного бота
+            state.msg = ''; render();          // стан вибраного бота видно одразу, не чекаючи журналу
             // підсумки стратегій на картках (strat-stats.js): угоди зі стратегією за останні 30 днів і всі відкриті
             if (window.botStratStats) {
-                const st = await c.from('bot_trades').select('strategy,status,pnl,symbol').not('strategy', 'is', null)
+                const st = await mine(c.from('bot_trades').select('strategy,status,pnl,symbol')).not('strategy', 'is', null)
                     .gte('created_at', new Date(Date.now() - STATS_DAYS * 864e5).toISOString()).order('created_at', { ascending: false }).limit(1000);
                 if (st.error) throw new Error(st.error.message);
+                if (gen !== state.gen) return;
                 window.botStratStats(st.data || []);
             }
-            const ev = await c.from('bot_events').select('kind,symbol,text,created_at').order('created_at', { ascending: false }).limit(30);
+            const ev = await mine(c.from('bot_events').select('kind,symbol,text,created_at')).order('created_at', { ascending: false }).limit(30);
             if (ev.error) throw new Error(ev.error.message);
+            if (gen !== state.gen) return;
             state.events = ev.data || [];
             state.msg = '';
-            if (window.botStop) window.botStop.load(c, state.row);
-        } catch (e) { state.msg = 'Не вдалося прочитати бота: ' + (e.message || e); }
+        } catch (e) { if (gen !== state.gen) return; state.msg = 'Не вдалося прочитати бота: ' + (e.message || e); }
         render();
     }
 
@@ -96,7 +114,7 @@
         if (state.busy) return;
         const c = sb(); if (!c) return;
         const enabled = $('boOn').checked;
-        const wasOn = !!(state.row && state.row.enabled);
+        const wasOn = !!(state.row && state.row.enabled), id = idNow();
         const settings = withBos(readForm());
         if (!settings.symbols.length) { state.msg = 'Вкажіть хоча б одну пару, наприклад BTC, ETH.'; render(); return; }
         if (enabled && !wasOn) {
@@ -106,13 +124,21 @@
         }
         state.busy = true; $('boSave').disabled = true; state.msg = 'Зберігаю…'; render();
         try {
-            const r = await c.rpc('bot_save', { p_enabled: enabled, p_settings: settings });
+            const r = await c.rpc('bot_save', { p_enabled: enabled, p_settings: settings, p_bot: id });
             if (r.error) throw new Error(rpcMsg(r.error));
-            state.row = { ...(state.row || {}), enabled, settings };
+            saved(id, enabled, settings); state.dirty = false;
             if (window.botStop) window.botStop.load(c, state.row);
             state.msg = enabled ? 'Збережено. Бот увімкнено.' : 'Збережено. Бот вимкнено: нових угод не буде, відкриті супроводжуються до стопа або тейку.';
         } catch (e) { state.msg = 'Не збережено: ' + (e.message || e); $('boOn').checked = wasOn; }
         finally { state.busy = false; $('boSave').disabled = false; render(); }
+        if (!id && !state.dirty) { const msg = state.msg; await load(); state.msg = msg; render(); }      // перше збереження створило бота: дізнаємось його номер
+    }
+
+    // Збережено на сервері: оновити рядок і перемикач ботів
+    // (id — бот, якого зберігали: поки сервер відповідав, могли перемкнути на іншого)
+    function saved(id, enabled, settings) {
+        if (idNow() === id) state.row = { ...(state.row || {}), enabled, settings };
+        if (window.botList && id) window.botList.patch(id, { enabled, settings });
     }
 
     // Збережені стратегії («Злам структури» — bot-bos.js, каталог — bot-strat.js) не губляться, коли зберігають основні налаштування
@@ -128,6 +154,8 @@
     function rpcMsg(e) {
         const m = (e && e.message) || String(e);
         if (/mfa/i.test(m)) return 'потрібна 2FA: ' + NEED_MFA;
+        const known = window.BotListCore && window.BotListCore.errText(m);
+        if (known) return known + '.';
         if (/bad settings/i.test(m)) return 'налаштувань забагато для сервера: скоротіть списки монет або фільтри на картках стратегій.';
         if ((e && (e.code === '42501' || e.code === 'PGRST301')) || /permission denied|not authenticated|jwt/i.test(m)) return NEED_SIGNIN;
         return m;
@@ -146,12 +174,12 @@
         if (!state.auth || !state.auth.aal2) { await load(); throw new Error('налаштування бота щойно прочитано з сервера, увімкніть ще раз.'); }
         const enabled = !!(state.row && state.row.enabled);
         const base = state.row && state.row.settings ? state.row.settings : readForm();
-        const settings = { ...base, [key]: cfg };
+        const settings = { ...base, [key]: cfg }, id = idNow();
         state.busy = true;
         try {
-            const r = await c.rpc('bot_save', { p_enabled: enabled, p_settings: settings });
+            const r = await c.rpc('bot_save', { p_enabled: enabled, p_settings: settings, p_bot: id });
             if (r.error) throw new Error(rpcMsg(r.error));
-            state.row = { ...(state.row || {}), enabled, settings };
+            saved(id, enabled, settings);
         } finally { state.busy = false; }
     };
     window.botSaveBos = savePart('bos');
@@ -165,7 +193,7 @@
         state.busy = true; $('boResume').disabled = true;
         let msg;
         try {
-            const r = await c.rpc('bot_resume');
+            const r = await c.rpc('bot_resume', { p_bot: idNow() });
             if (r.error) throw new Error(rpcMsg(r.error));
             msg = 'Паузу знято.';
         } catch (e) { msg = 'Паузу не знято: ' + (e.message || e); }
@@ -183,7 +211,7 @@
         state.busy = true;
         let msg = 'Бота увімкнено.', bad = false;
         try {
-            const r = await c.rpc('bot_save', { p_enabled: true, p_settings: state.row.settings || {} });
+            const r = await c.rpc('bot_save', { p_enabled: true, p_settings: state.row.settings || {}, p_bot: idNow() });
             if (r.error) throw new Error(rpcMsg(r.error));
         } catch (e) { msg = 'Не ввімкнено: ' + (e.message || e); bad = true; }
         finally { state.busy = false; }
@@ -197,10 +225,11 @@
         $('boSave').addEventListener('click', save);
         $('boResume').addEventListener('click', resume);
         $('boReload').addEventListener('click', load);
-        $('boForm').addEventListener('input', () => render());
+        $('boForm').addEventListener('input', () => { state.dirty = true; render(); });
         document.querySelectorAll('[data-go-trade]').forEach(b => b.addEventListener('click', () => window.openTab('trade', $('nav-trade'))));
     }
 
+    window.botDirty = () => state.dirty || !!(window.botOwnDirty && window.botOwnDirty());
     window.renderBot = load;
     window.addEventListener('DOMContentLoaded', () => { if ($('view-bot')) { bind(); fillForm(null); } });
 })();

@@ -1045,6 +1045,8 @@ async function run(name, fn, browser) {
     // --- вкладка «Бот»: серверний бот Scope; запити до Supabase підроблено, біржі не викликаються ---
     async function botRoutes(page, { row = null, trades = [], events = [], setups = [], facts = false } = {}) {
         const saved = [];
+        if (row) { row.bot_id = row.bot_id || 1; row.name = row.name || 'Бот 1'; }
+        await page.route(`**/${SB_HOST}/rest/v1/bot_account**`, r => r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify([{ max_open: 3, loss_pct: 3 }]) }));
         if (!facts) await page.route(`**/${SB_HOST}/rest/v1/market_facts**`, r => r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: '[]' }));
         await page.route(`**/${SB_HOST}/rest/v1/bot_setups**`, r => r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(setups) }));
         await page.route(`**/${SB_HOST}/rest/v1/bot_events**`, r => r.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify(events) }));
@@ -1159,13 +1161,13 @@ async function run(name, fn, browser) {
         await page.click('[data-bs="dca"] [data-stop="close"]'); await shot('stop-dialog');
         await page.evaluate(() => { const b = document.getElementById('bsYes'); b.click(); b.click(); });
         await page.waitForFunction(() => /Закривається: BTC/.test(document.getElementById('bsWait').textContent));
-        assert.deepEqual(sent, [{ p_close: true, p_strategy: 'dca' }]);
+        assert.deepEqual(sent, [{ p_close: true, p_strategy: 'dca', p_bot: 1 }]);
         assert.equal(await page.isChecked('.st-card[data-id="dca"] [data-live]'), false);
         assert.equal(await page.isDisabled('[data-bs="dca"] [data-stop="close"]'), true);
         // увесь бот: зупинити й чекати, потім увімкнути знову
         await page.click('#bsBtns [data-stop="wait"]');
         await page.waitForSelector('#bsBtns [data-stop="on"]');
-        assert.deepEqual(sent[1], { p_close: false, p_strategy: null });
+        assert.deepEqual(sent[1], { p_close: false, p_strategy: null, p_bot: 1 });
         assert.equal(await page.textContent('#boState'), 'Вимкнено');
         assert.equal(await page.isEnabled('#bsBtns [data-stop="close"]'), true); await shot('stop-off');
         for (const width of [320, 1024]) {
@@ -1174,6 +1176,71 @@ async function run(name, fn, browser) {
             assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'ширина ' + width); await shot('stop-' + width);
         }
         await page.locator('.st-card[data-id="dca"]').scrollIntoViewIfNeeded(); await shot('stop-card');
+    }, browser);
+
+    await run('bots: switch shows only that bot, copy is off, rename, remove, shared limits; saving goes to the chosen bot; 320 px', async page => {
+        const mk = (id, name, enabled, over = {}) => ({ bot_id: id, name, enabled, settings: { exchange: 'bybit', symbols: [id === 1 ? 'BTCUSDT' : 'HYPEUSDT'], deposit: id * 1000, strat: { lvlBreak: { p: id === 1 ? 'calm' : 'agro', live: true, syms: [id === 1 ? 'ETHUSDT' : 'SOLUSDT'] } }, ...over }, last_run_at: null, last_note: null, watch: null });
+        let bots = [mk(1, 'Бот 1', true), mk(2, 'Для <b>HYPE</b>', false)], err = null;
+        const now = Date.now(), iso = d => new Date(now - d).toISOString(), t = (id, bot_id, status, pnl, symbol) => ({ id, bot_id, status, pnl, symbol, side: 'long', strategy: 'lvlBreak', notional: 100, lev: 3, entry: 100, exit: 101, reason: 'tp', exchange: 'bybit', created_at: iso(9e5), opened_at: iso(9e5), closed_at: status === 'closed' ? iso(1000) : null });
+        const trades = [t(1, 1, 'closed', -12.5, 'ETHUSDT'), t(2, 1, 'open', null, 'BTCUSDT'), t(3, 2, 'closed', 4, 'SOLUSDT')], rpc = [];
+        await tradeSetup(page); await botRoutes(page);
+        const byId = u => { const m = /bot_id=eq\.(\d+)/.exec(decodeURIComponent(u)); return m ? +m[1] : null; };
+        const json = (r, b, status = 200) => r.fulfill({ status, contentType: 'application/json', headers: CORS, body: JSON.stringify(b) });
+        await page.route(`**/${SB_HOST}/rest/v1/bot_settings**`, r => { const id = byId(r.request().url()); return json(r, bots.filter(b => !id || b.bot_id === id)); });
+        await page.route(`**/${SB_HOST}/rest/v1/bot_trades**`, r => { const id = byId(r.request().url()); return json(r, trades.filter(x => !id || x.bot_id === id)); });
+        await page.route(`**/${SB_HOST}/rest/v1/rpc/bot_*`, r => {
+            if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 200, headers: CORS });
+            const fn = r.request().url().split('/').pop(), b = JSON.parse(r.request().postData()); rpc.push([fn, b]);
+            if (err) return json(r, { message: err }, 400);
+            if (fn === 'bot_copy') { bots = [...bots, { ...bots.find(x => x.bot_id === b.p_bot), bot_id: 3, name: b.p_name, enabled: false }]; return json(r, 3); }
+            if (fn === 'bot_rename') bots = bots.map(x => (x.bot_id === b.p_bot ? { ...x, name: b.p_name } : x));
+            if (fn === 'bot_remove') bots = bots.filter(x => x.bot_id !== b.p_bot);
+            if (fn === 'bot_save') bots = bots.map(x => (x.bot_id === b.p_bot ? { ...x, enabled: b.p_enabled, settings: b.p_settings } : x));
+            return json(r, null);
+        });
+        const shot = async n => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${n}.png` }); };
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForFunction(() => /Відкрито 1 з 3/.test(document.getElementById('blAll').textContent));
+        assert.match(await page.textContent('#blAll'), /сьогодні −8,50 USDT, стоп після −30,00/);
+        assert.equal(await page.locator('#blTabs b b').count(), 0); assert.match(await page.textContent('#blTabs'), /Для <b>HYPE<\/b>/);
+        assert.equal(await page.inputValue('#boSyms'), 'BTC'); await page.waitForFunction(() => /ETH/.test(document.getElementById('brList').textContent));
+        assert.ok(!/SOL/.test(await page.textContent('#brList'))); await shot('bots');
+        assert.equal(await page.isDisabled('#blDrop'), true); assert.match(await page.textContent('#blHint'), /Спершу зупиніть бота/);
+        // незбережене: питаємо; відмова лишає бота, згода перемикає
+        await page.fill('#boSyms', 'XRP');
+        page.once('dialog', d => d.dismiss()); await page.click('#blTabs [data-bot="2"]'); await page.waitForTimeout(150);
+        assert.equal(await page.getAttribute('#blTabs [data-bot="1"]', 'aria-checked'), 'true'); assert.equal(await page.inputValue('#boSyms'), 'XRP');
+        page.once('dialog', d => d.accept());
+        const gone = await page.evaluate(() => { document.querySelector('#blTabs [data-bot="2"]').click(); return document.getElementById('bsRoot').hidden; });
+        assert.equal(gone, true, 'кнопки попереднього бота зникають одразу');
+        await page.waitForFunction(() => document.getElementById('boSyms').value === 'HYPE' && /SOL/.test(document.getElementById('brList').textContent));
+        assert.ok(!/ETH/.test(await page.textContent('#brList'))); assert.equal(await page.textContent('#boState'), 'Вимкнено'); await page.waitForFunction(() => /Відкритих угод немає/.test(document.getElementById('bsHead').textContent) && !document.getElementById('bsRoot').hidden);
+        assert.match(await page.textContent('.st-card[data-id="lvlBreak"]'), /SOL/);
+        // збереження — вибраному боту
+        await page.fill('#bo_deposit', '1500'); await page.click('#boSave'); await page.waitForFunction(() => /Збережено/.test(document.getElementById('boMsg').textContent));
+        assert.equal(rpc.at(-1)[1].p_bot, 2); assert.equal(bots[0].settings.deposit, 1000);
+        // копія: назву підказано, нічого не вмикається, показано копію
+        await page.click('#blCopy'); assert.equal(await page.inputValue('#blIn'), 'Бот 2'); await shot('bots-copy');
+        await page.fill('#blIn', ' Третій '); await page.evaluate(() => { const b = document.getElementById('blYes'); b.click(); b.click(); });
+        await page.waitForFunction(() => document.querySelector('#blTabs [data-bot="3"]')?.getAttribute('aria-checked') === 'true');
+        assert.deepEqual(rpc.filter(x => x[0] === 'bot_copy'), [['bot_copy', { p_bot: 2, p_name: 'Третій' }]]);
+        await page.waitForFunction(() => document.getElementById('boState').textContent === 'Вимкнено'); assert.equal(await page.isDisabled('#blCopy'), true);
+        assert.match(await page.textContent('#blMsg'), /Бот вимкнений/);
+        await page.click('#blName'); await page.fill('#blIn', 'Тест'); await page.click('#blYes'); await page.waitForFunction(() => /Тест/.test(document.getElementById('blTabs').textContent));
+        // прибрати: відмова сервера видна, потім прибрано й показано іншого
+        err = 'bot has trades'; await page.click('#blDrop'); await page.click('#blYes'); await page.waitForFunction(() => /ще є відкриті угоди/.test(document.getElementById('blMsg').textContent));
+        assert.equal(bots.length, 3); err = null; await page.click('#blDrop'); await page.click('#blYes');
+        await page.waitForFunction(() => document.querySelectorAll('#blTabs [data-bot]').length === 2 && document.getElementById('boSyms').value === 'BTC');
+        // спільні ліміти
+        await page.click('#blEdit'); await page.fill('#blMax', '1'); await page.fill('#blLoss', '0.5'); await shot('bots-limits'); await page.click('#blSave');
+        await page.waitForFunction(() => /Відкрито 1 з 1/.test(document.getElementById('blAll').textContent));
+        assert.deepEqual(rpc.at(-1), ['bot_limits', { p_max_open: 1, p_loss_pct: 0.5 }]); assert.match(await page.textContent('#blStop'), /ліміт збитку досягнуто/);
+        for (const width of [320, 1024]) {
+            await page.setViewportSize({ width, height: 800 });
+            if (width > 400) await page.evaluate(() => Object.assign(document.documentElement.dataset, { theme: 'light', tone: 'light' }));
+            await page.evaluate(() => document.getElementById('blRoot').scrollIntoView());
+            assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'ширина ' + width); await shot('bots-' + width);
+        }
     }, browser);
 
     await run('bot tab: highlighted button in the top menu and in the phone bottom menu', async page => {
@@ -1412,6 +1479,7 @@ async function run(name, fn, browser) {
         assert.equal(await page.isVisible('#boPause'), true);
         assert.match(await page.textContent('#boPauseText'), /Просадка 85\.00 USDT/);
         assert.equal(await page.inputValue('#bo_ddPausePct'), '8');
+        await page.waitForFunction(() => document.querySelectorAll('#boEvents .bo-ev').length);          // журнал читається після стану бота
         assert.equal(await page.$$eval('#boEvents .bo-ev', els => els.length), 3);
         assert.deepEqual(await page.$$eval('#boEvents .bo-ev', els => els.map(e => e.dataset.k)), ['pause', 'trade', 'error']);
         assert.equal(await page.$$eval('#boEvents b', els => els.length), 0);              // текст подій екранується

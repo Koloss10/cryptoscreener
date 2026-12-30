@@ -96,7 +96,9 @@ ${can ? '' : '<p class="lv-note">Перевірити на історії не �
         $('bcTitle').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
     };
     // bot-strat.js: налаштування прочитано з бази або змінено на картці
-    window.botOwnSync = () => { if ($('ocForm') && cur !== 'bos' && !dirty) { const keep = res, id = d.id; load(id); res = keep; draw(); } };
+    window.botOwnDirty = () => dirty && cur !== 'bos';
+    // force — показано іншого бота: незбережені числа попереднього не лишаємо
+    window.botOwnSync = force => { if ($('ocForm') && cur !== 'bos' && (force || !dirty)) { const keep = res, id = d.id; load(id); res = keep; draw(); } };
 
     function bind() {
         $('ocPick').innerHTML = '<option value="bos">Злам структури</option>' + S.LIST.filter(x => S.SAVE_IDS.includes(x.id)).map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('');

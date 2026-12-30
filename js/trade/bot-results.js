@@ -1,5 +1,5 @@
 // Розділ «Результати» вкладки «Бот»: підсумок, календар, розбивка й угоди з причинами. Лише читає bot_trades (RLS), нічого не торгує.
-// Логіка — bot-results-core.js. Викликає bot.js: window.botResults.load(client) після входу з 2FA, hide() — без нього.
+// Логіка — bot-results-core.js. Викликає bot.js: window.botResults.load(client, номер бота) після входу з 2FA, hide() — без нього.
 (function () {
     'use strict';
 
@@ -12,7 +12,7 @@
     const PAGE = 1000, PAGES = 10, STEP = 10;
     const WD = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'];
     const today = new Date();
-    const st = { rows: null, days: 30, by: 'coin', y: today.getFullYear(), m: today.getMonth(), day: null, show: STEP, cut: false, err: '' };
+    const st = { id: null, gen: 0, rows: null, days: 30, by: 'coin', y: today.getFullYear(), m: today.getMonth(), day: null, show: STEP, cut: false, err: '' };
 
     const cls = v => (v > 0 ? 'up' : v < 0 ? 'dn' : '');
     const deals = n => `${n} ${R.plural(n, 'угода', 'угоди', 'угод')}`;
@@ -82,19 +82,24 @@ ${live ? '' : `<dt>Вихід</dt><dd>${t.exit ? `<span class="br-px">${esc(R.pr
         drawSum(list); drawCal(); drawBy(list); drawList(list);
     }
 
-    async function load(c) {
+    async function load(c, id) {
         $('brRoot').hidden = false;
+        const gen = ++st.gen;
+        if (st.id !== id) { Object.assign(st, { id, rows: null, day: null, show: STEP, err: '' }); draw(); }
         try {
             const rows = [];
             let full = true;
             for (let i = 0; i < PAGES && full; i++) {
-                const r = await c.from('bot_trades').select(COLS).in('status', ['open', 'opening', 'closed']).order('id', { ascending: false }).range(i * PAGE, (i + 1) * PAGE - 1);
+                let q = c.from('bot_trades').select(COLS);
+                if (id) q = q.eq('bot_id', id);
+                const r = await q.in('status', ['open', 'opening', 'closed']).order('id', { ascending: false }).range(i * PAGE, (i + 1) * PAGE - 1);
                 if (r.error) throw new Error(r.error.message);
                 rows.push(...(r.data || []));
                 full = (r.data || []).length === PAGE;
             }
+            if (gen !== st.gen) return;
             Object.assign(st, { rows, cut: full, err: '' });
-        } catch (e) { st.err = 'Не вдалося прочитати угоди: ' + (e.message || e); }
+        } catch (e) { if (gen !== st.gen) return; st.err = 'Не вдалося прочитати угоди: ' + (e.message || e); }
         draw();
     }
 
@@ -121,6 +126,6 @@ ${live ? '' : `<dt>Вихід</dt><dd>${t.exit ? `<span class="br-px">${esc(R.pr
         $('brMore').addEventListener('click', () => { st.show += STEP * 2; draw(); });
     }
 
-    window.botResults = { load, hide: () => { st.rows = null; if ($('brRoot')) $('brRoot').hidden = true; } };
+    window.botResults = { load, hide: () => { st.gen++; st.rows = null; if ($('brRoot')) $('brRoot').hidden = true; } };
     window.addEventListener('DOMContentLoaded', () => { if ($('brRoot')) bind(); });
 })();

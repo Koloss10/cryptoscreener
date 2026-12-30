@@ -1,0 +1,31 @@
+/* Вкладка «Бот»: перемикач ботів, копія, спільні ліміти (js/trade/bot-list.js) */
+.bl { margin: 10px 0 18px; }
+.bl-bots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 8px; }
+.bl-bot { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; align-items: baseline; min-height: 64px; padding: 10px 14px; text-align: left; border: 1px solid var(--ln); border-radius: 14px; background: transparent; color: var(--tx); font: 400 13px/1.4 Inter, sans-serif; cursor: pointer; transition: background-color 160ms, border-color 160ms; }
+.bl-bot strong { font: 600 17px/1.3 'Space Grotesk', Inter, sans-serif; overflow-wrap: anywhere; }
+.bl-bot:hover:not(:disabled) { background: var(--pan2); }
+.bl-bot[aria-checked="true"] { border-color: var(--ac); background: color-mix(in srgb, var(--ac) 9%, transparent); }
+.bl-bot:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
+.bl-st { color: var(--mu); white-space: nowrap; }
+.bl-st[data-s="on"] { color: var(--tx); font-weight: 600; }
+.bl-st[data-s="on"]::before { content: '● '; color: var(--up); }
+.bl-st[data-s="pause"]::before { content: '❚❚ '; color: var(--warn); font-size: 9px; }
+.bl-sum { grid-column: 1 / -1; color: var(--mu); }
+.bl b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--tx); }
+.bl b.up { color: var(--up); }
+.bl b.dn { color: var(--dn); }
+.bl-act { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.bl-act .lv-btn { min-height: 44px; }
+.bl-all { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 14px; margin-top: 14px; font-size: 14px; }
+.bl-all p { margin: 0; line-height: 1.45; }
+.bl-all small { display: block; color: var(--mu); font-size: 12px; }
+.bl-stop { margin: 8px 0 0; padding: 10px 12px; border-left: 3px solid var(--warn); background: var(--pan2); border-radius: 0 10px 10px 0; font-size: 14px; line-height: 1.45; }
+.bl-form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-top: 10px; }
+.bl-form[hidden] { display: none; }
+.bl-form label, .bl-field { display: grid; gap: 5px; flex: 1 1 150px; font-size: 13px; color: var(--mu); }
+.bl-field[hidden] { display: none; }
+.bl-form input, .bl-field input { width: 100%; min-height: 46px; padding: 0 12px; border: 1px solid var(--ln); border-radius: 12px; background: var(--pan2); color: var(--tx); font: 500 16px Inter, sans-serif; }
+.bl-form input:focus-visible, .bl-field input:focus-visible { outline: 2px solid var(--ac); outline-offset: 1px; }
+.bl-form .lv-btn { min-height: 46px; }
+.bl-field { margin-top: 14px; }
+@media (prefers-reduced-motion: reduce) { .bl-bot { transition: none; } }

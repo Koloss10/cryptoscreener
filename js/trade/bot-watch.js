@@ -1,5 +1,5 @@
 // Розділ «Що робить бот» вкладки «Бот»: три вкладки — «Сторожить», «Сетапи», «Пропуски». Лише читає (RLS), нічого не торгує.
-// Логіка — bot-watch-core.js. Викликає bot.js: window.botWatch.load(client) після входу з 2FA, hide() — без нього.
+// Логіка — bot-watch-core.js. Викликає bot.js: window.botWatch.load(client, номер бота) після входу з 2FA, hide() — без нього.
 (function () {
     'use strict';
 
@@ -7,7 +7,7 @@
     const $ = id => document.getElementById(id);
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
     const TABS = ['now', 'all', 'miss'], STEP = 15, DAYS = 7, MAX = 1000, EVERY_MS = 60e3;
-    const st = { c: null, row: null, rows: null, tab: 'now', show: STEP, err: '' };
+    const st = { c: null, id: null, row: null, rows: null, tab: 'now', show: STEP, err: '' };
     const time = v => new Date(v).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
     const empty = t => `<li class="lv-empty">${esc(t)}</li>`;
 
@@ -51,19 +51,20 @@ ${ok ? '' : `<p>${esc(W.reasonOf(x.reason))}${x.note && !['slots', 'one', 'busy'
     }
 
     async function read() {
-        const c = st.c; if (!c) return;
+        const { c, id } = st; if (!c) return;
+        const mine = q => (id ? q.eq('bot_id', id) : q);
         try {
             const [a, b] = await Promise.all([
-                c.from('bot_settings').select('enabled,watch,symbols:settings->symbols').limit(1),
-                c.from('bot_setups').select('id,strategy,symbol,side,price,level,outcome,reason,note,created_at,crowd,top').gte('created_at', new Date(Date.now() - DAYS * 864e5).toISOString())
+                mine(c.from('bot_settings').select('enabled,watch,symbols:settings->symbols')).limit(1),
+                mine(c.from('bot_setups').select('id,strategy,symbol,side,price,level,outcome,reason,note,created_at,crowd,top')).gte('created_at', new Date(Date.now() - DAYS * 864e5).toISOString())
                     .order('created_at', { ascending: false }).limit(MAX),
             ]);
             if (a.error || b.error) throw new Error((a.error || b.error).message);
-            if (st.c !== c) return;
+            if (st.c !== c || st.id !== id) return;
             Object.assign(st, { row: (a.data && a.data[0]) || null, rows: b.data || [], err: '' });
             if (window.optPanel) window.optPanel.sync();
             if (window.crowdPanel) window.crowdPanel.sync(c, window.CrowdCore.coinsOf(st.row && st.row.enabled ? st.row.watch : null, st.row && st.row.symbols));
-        } catch (e) { st.err = 'Не вдалося прочитати, що робить бот: ' + (e.message || e); }
+        } catch (e) { if (st.id !== id) return; st.err = 'Не вдалося прочитати, що робить бот: ' + (e.message || e); }
         draw();
     }
 
@@ -80,7 +81,7 @@ ${ok ? '' : `<p>${esc(W.reasonOf(x.reason))}${x.note && !['slots', 'one', 'busy'
     }
 
     window.botWatch = {
-        load: c => { st.c = c; $('bwRoot').hidden = false; return read(); },
+        load: (c, id) => { if (st.id !== id) { Object.assign(st, { row: null, rows: null, show: STEP }); $('bwBody').innerHTML = ''; } Object.assign(st, { c, id }); $('bwRoot').hidden = false; return read(); },
         hide: () => { Object.assign(st, { c: null, row: null, rows: null }); if ($('bwRoot')) { $('bwRoot').hidden = true; $('bwBody').innerHTML = ''; } if (window.crowdPanel) window.crowdPanel.hide(); if (window.optPanel) window.optPanel.hide(); },
     };
     window.addEventListener('DOMContentLoaded', () => { if ($('bwRoot')) bind(); });

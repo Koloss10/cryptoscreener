@@ -15,9 +15,12 @@
 // відкриті супроводжуються); зняти паузу може лише власник («Відновити», bot_resume з 2FA). Входи, виходи й збої → bot_events.
 // Запобіжники (guards.mjs, за замовчуванням вимкнені): серія збитків, різкий рух BTC — без нових входів (як пауза, але знімаються самі);
 // ліміт входів на монету за добу, блок монети після збитків, стеля маржі — для помічника й усіх стратегій.
-import { decide, normalizeBot, newLink, pnlUsd, ddLimitHit, drawdownUsd, closeFully, isStopped } from './core.mjs';
+// Кілька ботів (account.mjs): у кожного користувача спершу ВСІ боти ведуть відкриті угоди, потім по черзі шукають входи;
+// рахунок біржі один, тож є спільні ліміти, а монету тримає лише один бот. deps.forBot(рядок) — читання й запис одного бота.
+import { decide, normalizeBot, newLink, pnlUsd, ddLimitHit, drawdownUsd, closeFully } from './core.mjs';
 import { marketRows, bybitWindow } from './market.mjs';
-import { runBos } from './bos-runner.mjs';
+import { bosJob, SCAN_MS } from './bos-runner.mjs';
+import { queues, deadline, accountGate, refusal } from './account.mjs';
 import { guardState, guardsOn, btcMovePct } from './guards.mjs';
 import { toColumns } from './bos-live.mjs';
 
@@ -39,30 +42,48 @@ async function emit(deps, uid, list) {
 const asEvents = lines => lines.map(text => { const m = SYM_HEAD.exec(text); return { kind: 'trade', symbol: m ? m[1] : null, text }; });
 
 export async function runAll(deps) {
-    const users = await deps.listUsers();
+    const users = queues(await deps.listUsers(), deps.now());
     const out = [];
-    for (const u of users) {
+    for (const bots of users) {
+        const uid = bots[0].user_id;
         // Запуски розкладу можуть накластися: користувача обробляє лише той, хто взяв оренду.
         // Не вдалося взяти (зайнято або помилка бази) — пропускаємо: у сумніві нічого не торгуємо.
         let locked = false;
-        try { locked = await deps.lockUser(u.user_id, LOCK_MS); }
-        catch (e) { console.error('bot lock failed:', short(e)); out.push({ uid: u.user_id, skipped: 'lock' }); continue; }
-        if (!locked) { out.push({ uid: u.user_id, skipped: 'busy' }); continue; }
-        try { out.push(await runUser(u, deps)); }
-        catch (e) {
-            console.error('bot user failed:', short(e));
-            out.push({ uid: u.user_id, error: true });
-            try { await deps.setStatus(u.user_id, 'Помилка запуску: ' + short(e)); } catch { /* журнал не критичний */ }
-            await emit(deps, u.user_id, [{ kind: 'error', symbol: null, text: 'Помилка запуску: ' + short(e) }]);
-        }
+        try { locked = await deps.lockUser(uid, LOCK_MS); }
+        catch (e) { console.error('bot lock failed:', short(e)); out.push({ uid, skipped: 'lock' }); continue; }
+        if (!locked) { out.push({ uid, skipped: 'busy' }); continue; }
+        try { out.push(...await runBots(bots, deps)); }
         finally {
-            try { await deps.unlockUser(u.user_id); } catch (e) { console.error('bot unlock failed:', short(e)); /* звільниться сама через LOCK_MS */ }
+            try { await deps.unlockUser(uid); } catch (e) { console.error('bot unlock failed:', short(e)); /* звільниться сама через LOCK_MS */ }
         }
     }
     return out;
 }
 
-export async function runUser(u, deps) {
+// Боти одного користувача: спершу всі ведуть відкриті угоди, потім кожен шукає вхід. Збій одного бота інших не зупиняє.
+async function runBots(bots, deps) {
+    const end = deps.now() + SCAN_MS, out = [], jobs = [], candles = new Map();
+    const failed = async (u, d, e, job) => {
+        console.error('bot user failed:', short(e));
+        out.push({ uid: u.user_id, error: true });
+        try { await d.setStatus(u.user_id, 'Помилка запуску: ' + short(e)); } catch { /* журнал не критичний */ }
+        await emit(d, u.user_id, [...(job ? [...job.events, ...asEvents(job.log)] : []), { kind: 'error', symbol: null, text: 'Помилка запуску: ' + short(e) }]);
+    };
+    for (const u of bots) {
+        const d = deps.forBot ? { ...deps, ...deps.forBot(u) } : deps;
+        try { jobs.push({ u, d, job: await startBot(u, d, { bots, candles }) }); } catch (e) { await failed(u, d, e, null); }
+    }
+    for (const [i, { u, d, job }] of jobs.entries()) {
+        try { out.push(await job.enter(jobs.length > 1 ? deadline(deps.now(), end, jobs.length - i) : undefined)); } catch (e) { await failed(u, d, e, job); }
+    }
+    return out;
+}
+
+// Один бот від початку до кінця
+export async function runUser(u, deps) { return (await startBot(u, deps, { bots: [u], candles: new Map() })).enter(); }
+
+// Супровід відкритих угод. Повертає { log, events, enter(until) }: enter шукає входи (до часу until), пише журнал і стан.
+async function startBot(u, deps, shared) {
     const { A, Metrics } = deps;
     const uid = u.user_id;
     const s = normalizeBot(u.settings, A);
@@ -75,7 +96,7 @@ export async function runUser(u, deps) {
     const keys = await deps.secretsFor(uid, s.exchange);
     if (!keys || keys.status !== 'active') {
         await deps.setStatus(uid, `Немає перевіреного ключа ${s.exchange === 'bybit' ? 'Bybit Demo' : 'Binance Testnet'}: додайте й перевірте його у «Торгівлі».`);
-        return { uid, skipped: 'keys' };
+        return { log: [], events: [], enter: async () => ({ uid, skipped: 'keys' }) };
     }
     const ex = deps.makeExchange(s.exchange, keys.key, keys.secret);
     const log = [], events = [];
@@ -122,7 +143,7 @@ export async function runUser(u, deps) {
         closedToday: await deps.closedToday(uid), lastOpenAt: await deps.lastOpenAt(uid), now,
         coinBlock: guard.coinBlock, marginLeft: guard.marginLeft
     }, A);
-    const actions = dec.actions, notes = stop ? [stop] : bosLive ? [] : dec.notes;
+    const actions = dec.actions, notes = stop ? [stop] : bosLive ? [] : [...dec.notes];
 
     for (const a of actions.filter(a => a.type === 'close')) {
         const t = live.find(x => x.symbol === a.symbol);
@@ -134,13 +155,46 @@ export async function runUser(u, deps) {
         } catch (e) { log.push(`${a.symbol}: не вдалося закрити: ${short(e)}`); }
     }
 
-    // 5) щонайбільше один вхід за запуск
-    const o = actions.find(a => a.type === 'open');
-    if (o) {
+    if (away.length) notes.push(`${away.map(t => t.symbol).join(', ')}: угоди відкрито на іншій біржі. Поверніть її в налаштуваннях бота, щоб він їх вів і закривав.`);
+    let bos = null;
+    if (deps.B && deps.BC) {
+        try { bos = await bosJob(u, deps, { ex, s: gate, paused: !!stop, positions, log, notes, guard, candles: shared.candles }); }
+        catch (e) { log.push('«Злам структури»: збій запуску: ' + short(e)); }
+    }
+    return { log, events, enter };
+
+    async function enter(until) {
+        const acc = await accountNow();
+        await tryOpen(actions.find(a => a.type === 'open'), acc);
+        // 6) стратегії: «Злам структури» і каталог
+        if (bos) {
+            try { await bos.enter(acc, until); }
+            catch (e) { log.push('«Злам структури»: збій запуску: ' + short(e)); }
+        }
+        await emit(deps, uid, [...events, ...asEvents(log)]);
+        await deps.setStatus(uid, [...log, ...notes, ...errors.map(x => 'Дані: ' + x)].join(' · ').slice(0, 1000) || 'Без змін.');
+        return { uid, actions: actions.length, log };
+    }
+
+    // Спільні ліміти й монети інших ботів — саме перед пошуком: попередній бот міг щойно ввійти. Не прочитано — нових входів немає
+    async function accountNow() {
+        if (!gate.enabled || !deps.accountState) return { block: null, holder: () => null };
+        try { return accountGate(u, shared.bots.map(b => ({ bot_id: b.bot_id, name: b.name, ...normalizeBot(b.settings, A) })), await deps.accountState(uid), s.exchange); }
+        catch (e) {
+            console.error('bot account failed:', short(e));
+            return { block: { code: 'account', text: 'Спільні ліміти не перевірено (угоди не прочитано): нових входів немає цього запуску.' }, holder: () => null };
+        }
+    }
+
+    // 5) щонайбільше один вхід помічника за запуск
+    async function tryOpen(o, acc) {
+        if (!o) { if (acc.block && !bosLive) notes.push(acc.block.text); return; }
+        if (acc.block) { notes.push(acc.block.text); return; }
+        if (acc.holder(o.symbol)) { notes.push(`${o.symbol}: сигнал пропущено — монету тримає ${acc.holder(o.symbol)}.`); return; }
         const link = newLink(deps.rand);
         let id = null;
         try { id = await deps.insertTrade({ user_id: uid, exchange: s.exchange, symbol: o.symbol, side: o.side, notional: o.notional, lev: o.lev, sl: o.sl, tp: o.tp, entry: rows[o.symbol].price, link, status: 'opening' }); }
-        catch (e) { if (!isStopped(e)) throw e; notes.push('Бота щойно зупинено: нових угод немає.'); }
+        catch (e) { const no = refusal(e); if (!no) throw e; notes.push(no.code === 'off' ? 'Бота щойно зупинено: нових угод немає.' : `${o.symbol}: входу немає — ${no.text}.`); }
         if (id !== null) try {
             const f = await deps.marketNotional(ex, o.symbol, o.side === 'long' ? 'BUY' : 'SELL', o.notional, o.lev, link);
             const entry = f.price || rows[o.symbol].price;
@@ -158,18 +212,6 @@ export async function runUser(u, deps) {
             else log.push(`${o.symbol}: відповідь біржі не отримано, перевірю наступного запуску`);
         }
     }
-
-    if (away.length) notes.push(`${away.map(t => t.symbol).join(', ')}: угоди відкрито на іншій біржі. Поверніть її в налаштуваннях бота, щоб він їх вів і закривав.`);
-
-    // 6) стратегії: «Злам структури» і каталог
-    if (deps.B && deps.BC) {
-        try { await runBos(u, deps, { ex, s: gate, paused: !!stop, positions, log, notes, guard }); }
-        catch (e) { log.push('«Злам структури»: збій запуску: ' + short(e)); }
-    }
-
-    await emit(deps, uid, [...events, ...asEvents(log)]);
-    await deps.setStatus(uid, [...log, ...notes, ...errors.map(x => 'Дані: ' + x)].join(' · ').slice(0, 1000) || 'Без змін.');
-    return { uid, actions: actions.length, log };
 }
 
 // Закрити угоду помічника на прохання власника; збій або залишок — повторимо наступного запуску
