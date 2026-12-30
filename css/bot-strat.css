@@ -124,3 +124,6 @@
 .sr-tbl thead th { border-top: 0; color: var(--mu); font-weight: 500; }
 .sr-tbl .up { color: var(--up); }
 .sr-tbl .dn { color: var(--dn); }
+.sr-rank tbody th { min-width: 9.5rem; white-space: normal; line-height: 1.35; }
+.sr-rank tbody th .st-sm { display: block; }
+.sr-rank tbody th .lv-btn { margin-top: 6px; }

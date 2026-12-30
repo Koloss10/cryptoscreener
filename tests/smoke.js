@@ -39,6 +39,7 @@ async function goTab(page, id) {
     await page.click(`#moreSheet [data-tab="${id}"]`);
 }
 
+const shotOf = async (page, sel, name) => { if (process.env.SHOTS) await page.locator(sel).screenshot({ path: `${process.env.SHOTS}/${name}.png` }); };
 const SHARD = process.env.SHARD ? process.env.SHARD.split('/').map(Number) : null;
 let seen = 0;
 async function run(name, fn, browser) {
@@ -60,7 +61,7 @@ async function run(name, fn, browser) {
     // Сторінка через http, а не file://: інакше маніфест недоступний, а Chromium інколи губить localStorage після перезавантаження
     const server = http.createServer((req, res) => {
         const f = path.join(__dirname, '..', req.url === '/' ? 'index.html' : req.url.split('?')[0]);
-        fs.readFile(f, (err, data) => { if (err) { res.writeHead(404); res.end(); } else { res.writeHead(200); res.end(data); } });
+        fs.readFile(f, (err, data) => { if (err) { res.writeHead(404); res.end(); } else { res.writeHead(200, /\.mjs$/.test(f) ? { 'content-type': 'text/javascript' } : {}); res.end(data); } });
     }).listen(0);
     const port = server.address().port;
 
@@ -566,6 +567,7 @@ async function run(name, fn, browser) {
         await page.route('**/api.hyperliquid.xyz/**', r => send(r, null));
         await page.route('**/www.okx.com/**', r => send(r, {}, 503));
         await page.route('**/futures/usdt/tickers', r => send(r, []));
+        await page.route('**/rest/v1/market_public**', r => send(r, /key=eq\.mexc/.test(r.request().url()) ? [{ updated_at: new Date().toISOString(), data: { at: Date.now(), coins: 28, walls: [{ symbol: 'BTCUSDT', side: 'bid', price: 79900, usd: 900000, ratio: 40, distPct: 0.2, eatMin: null, firstSeen: Date.now() - 120000, seenAt: Date.now() }] } }] : []));
     }
 
     await run('density tab: all exchanges at once, one column says whose wall it is, a failed exchange is named', async page => {
@@ -580,6 +582,8 @@ async function run(name, fn, browser) {
         await page.selectOption('#dsEx', 'bybit');
         assert.doesNotMatch(await page.textContent('#dsBody'), /Binance/);
         assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('cs_dens_v1')).ex), 'bybit');
+        await page.selectOption('#dsEx', 'mexc');
+        await page.waitForFunction(() => [...document.querySelectorAll('#dsBody tr')].some(t => /MEXC/.test(t.textContent)), null, { timeout: 5000 });
     }, browser);
 
     await run('density tab: size and distance filters narrow the list and are remembered', async page => {
@@ -1340,7 +1344,7 @@ async function run(name, fn, browser) {
         await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
         await page.waitForTimeout(300);
         assert.equal(await page.locator('#stGrid .st-card').count(), 10);
-        assert.match(await page.textContent('#stGrid [data-id="denBounce"]'), /Лише наживо.*На історії не перевірити/s);
+        assert.match(await page.textContent('#stGrid [data-id="denBounce"]'), /Перевірка й торгівля.*Перевірити на історії стакана/s);
         assert.equal(await page.locator('#stGrid [data-id="denBounce"] [data-test]').count(), 0);
         assert.equal(await page.locator('#stGrid [data-test]').count(), 7);
         // профіль: вибір видно одразу й пам'ятається після перезавантаження
@@ -1386,7 +1390,7 @@ async function run(name, fn, browser) {
         });
         await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
         await page.waitForTimeout(300);
-        assert.equal(await page.locator('#srPick option').count(), 7);
+        assert.equal(await page.locator('#srPick option').count(), 10);
         await page.click('#stGrid [data-id="dca"] [data-report]');
         assert.equal(await page.inputValue('#srPick'), 'dca');
         assert.equal(await page.inputValue('#srSyms'), 'BTC, ETH, SOL');
@@ -1406,6 +1410,57 @@ async function run(name, fn, browser) {
         await page.waitForFunction(() => document.getElementById('srMsg').textContent === 'Зупинено.');
         assert.equal(await page.isEnabled('#srGo'), true); assert.equal(await page.locator('#srOut .sr-res').count(), 0);
         if (process.env.SHOT) { hold = false; await page.selectOption('#srDays', '30'); await page.fill('#srSyms', 'btc, eth'); await page.click('#srGo'); await page.waitForSelector('#srOut .sr-res'); await page.locator('.sr').screenshot({ path: process.env.SHOT + '/sr-m.png' }); }
+    }, browser);
+
+    // Свічки 1 хв для звітів: щодві години — різкий рух із обсягом і відкат
+    const minuteBars = async (route, asked) => {
+        const u = new URL(route.request().url()), q = u.searchParams, bn = /fapi/.test(u.host), list = [];
+        if (asked) asked.push(u.host + '|' + q.get('symbol'));
+        const from = +(q.get('start') || q.get('startTime')), to = +(q.get('end') || q.get('endTime'));
+        for (let t = to + 1 - 60000; t >= from; t -= 60000) { const k = t / 60000, x = k % 120, c = 100 + 0.2 * Math.sin(k / 7) + (x < 4 ? x * 0.8 : x < 20 ? 3.2 - (x - 4) * 0.2 : 0), v = x < 5 ? 9000 : 1000;
+            const row = [t, String(c), String(c + 0.15), String(c - 0.15), String(c + 0.02), '10', String(v)]; list.push(bn ? [...row.slice(0, 6), t + 59999, String(v)] : row.map(String)); }
+        return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(bn ? list.reverse() : { retCode: 0, result: { list } }) }).catch(() => {});
+    };
+
+    await run('bot tab: density strategies are tested on the recorded order book, a rating of all strategies, tick check on Binance', async page => {
+        await tradeSetup(page, { session: null, url: `http://localhost:${port}/` });
+        const now = Math.floor(Date.now() / 60000), since = now - 600, asked = [], ticks = [];
+        await page.route('**/api.bybit.com/v5/market/kline**', r => minuteBars(r, asked));
+        await page.route('**/fapi.binance.com/fapi/v1/klines**', r => minuteBars(r, asked));
+        await page.route('**/fapi.binance.com/fapi/v1/aggTrades**', r => { const q = new URL(r.request().url()).searchParams; ticks.push(q.get('startTime')); return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '[]' }); });
+        await page.route('**/rest/v1/book_history**', r => {
+            const q = new URL(r.request().url()).searchParams, send = b => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(b) });
+            if (q.get('select') === 't') return send([{ t: since }]);
+            const [a, b] = q.getAll('t').map(x => +x.split('.')[1]), list = [];
+            for (let t = Math.max(a, since); t < Math.min(b, now); t++) list.push({ t, x: { p: 100, f: [95, 105], w: t % 60 < 10 ? [[99.8, 5000, 50]] : [], g: t % 60 === 10 ? [[99.8, 0]] : [], s: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1] } });
+            return send(list);
+        });
+        await page.evaluate(() => window.openTab('bot', document.getElementById('nav-bot')));
+        await page.waitForTimeout(300);
+        await page.click('#stGrid [data-id="denBounce"] [data-report]');
+        assert.equal(await page.inputValue('#srPick'), 'denBounce'); assert.equal(await page.isVisible('#srModeWrap'), false);
+        await page.selectOption('#srDays', '7'); await page.fill('#srSyms', 'btc'); await page.click('#srGo');
+        await page.waitForSelector('#srOut .sr-res', { timeout: 15000 });
+        assert.match(await page.textContent('#srOut'), /Стакан записується з .*є 100 % хвилин/);
+        assert.match(await page.textContent('#srOut'), /Відскок від плотності/);
+        assert.equal(await page.locator('#srOut tbody tr').count(), 1);
+        await page.fill('#srSyms', 'near'); await page.click('#srGo');
+        await page.waitForFunction(() => /NEAR \(історію стакана цієї монети Scope не збирає\)/.test(document.getElementById('srMsg').textContent));
+
+        await page.selectOption('#srPick', 'all'); await page.fill('#srSyms', 'btc'); await page.click('#srGo');
+        await page.waitForSelector('#srOut [data-take]', { timeout: 30000 });
+        assert.equal(await page.locator('#srOut tbody tr').count(), 21, '7 стратегій × 3 профілі');
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+        await shotOf(page, '#srOut', 'rank');
+        const take = await page.$eval('#srOut [data-take]', b => b.dataset.take.split('|'));
+        await page.click('#srOut [data-take]');
+        await page.waitForFunction(() => /збережено/.test(document.getElementById('srMsg').textContent));
+        assert.equal(await page.getAttribute(`#stGrid [data-id="${take[0]}"] [data-prof="${take[1]}"]`, 'aria-checked'), 'true');
+
+        await page.selectOption('#srPick', 'impFade'); await page.fill('#srSyms', 'btc'); await page.selectOption('#srMode', 'ticks'); asked.length = 0; await page.click('#srGo');
+        await page.waitForSelector('#srOut .sr-res', { timeout: 60000 });
+        assert.ok(asked.every(x => /^fapi/.test(x)), 'свічки й тики — з однієї біржі');
+        assert.match(await page.textContent('#srOut'), /Перевірка по тиках, останні \d+ угод/); assert.ok(ticks.length > 0);
     }, browser);
 
     await run('bot tab: shows settings and journal, enabling asks for confirmation and saves once via bot_save', async page => {
@@ -2269,6 +2324,11 @@ async function run(name, fn, browser) {
             const body = Array.from({ length: 1000 }, (_, i) => { const t = last - (999 - i) * FIVE, c = 100 + (i > 500 ? (i - 500) * 0.1 : 0); return [t, c - 0.05, c + 0.1, c - 0.1, c, 10, t + FIVE - 1, 1000]; });
             return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
         });
+        await page.route('**/rest/v1/book_history**', r => {
+            const [a, b] = new URL(r.request().url()).searchParams.getAll('t').map(x => +x.split('.')[1]), list = [];
+            for (let t = a; t < b; t++) list.push({ t, x: { p: 100, f: [99, 101], w: [[99.9, 5000, 50]], g: [], s: [1, 1, 1, 1, 2000, 1, 1, 1, 1, 1000] } });
+            return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(list) });
+        });
         await page.evaluate(() => window.openTab('sim', document.getElementById('nav-sim')));
         assert.equal(await page.isDisabled('#smPlay'), true);
         await page.fill('#smSym', 'eth');
@@ -2279,12 +2339,13 @@ async function run(name, fn, browser) {
         assert.ok(t0 > 100 && t0 < 1000, 'майбутнє приховане: ' + t0);
         await page.click('#smStep');
         assert.equal(await total(), t0 + 1);
+        await page.waitForFunction(() => /покупці \$2M .*продавці \$1M .*великих заявок 1/.test(document.getElementById('smBook').textContent));
         await page.fill('#smTp', '1');
         await page.click('#smLong');
         assert.match(await page.textContent('#smPos'), /LONG від/);
         for (let k = 0; k < 70 && !(await page.textContent('#smTrades')).includes('тейк'); k++) await page.click('#smStep10');
         assert.match(await page.textContent('#smTrades'), /тейк.*\+1\.00%/s);
-        assert.match(await page.textContent('#smStats'), /Угод 1/);
+        assert.match(await page.textContent('#smStats'), /Угод 1/); await shotOf(page, '#view-sim', 'sim');
         await page.click('#smBack');
         assert.match(await page.textContent('#smTrades'), /тейк/, 'крок назад не скасовує угоду');
     }, browser);

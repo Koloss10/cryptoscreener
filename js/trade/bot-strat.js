@@ -70,7 +70,6 @@
 
     function badge(x) {
         if (isLive(x.id)) return '<span class="st-badge" data-k="live">Торгує на Bybit Demo</span>';
-        if (x.needs === 'book') return '<span class="st-badge" data-k="book">Лише наживо</span>';
         return `<span class="st-badge" data-k="check">${S.SAVE_IDS.includes(x.id) ? 'Перевірка й торгівля' : 'Перевірка на історії'}</span>`;
     }
 
@@ -98,7 +97,7 @@
         const ex = exitsOf(x.id);
         const facts = [...T.facts(x.id, S.profile(x.id, cfgOf(x.id))), ...(ex ? [T.exitsTxt(ex)] : []), ...(scanOf(x.id) ? [X.summary(scanOf(x.id))] : [])].map(f => `<li>${esc(f)}</li>`).join('');
         const act = (x.needs === 'book'
-            ? '<p class="st-note">На історії не перевірити: історії стакану в Scope немає. Бот дивиться стакан Bybit раз на хвилину — це спрощена версія стратегії.</p>'
+            ? '<p class="st-note">Бот дивиться стакан Bybit раз на хвилину — це спрощена версія стратегії. Так само записується й історія стакана для перевірки.</p><button type="button" class="lv-btn" data-report>Перевірити на історії стакана</button>'
             : `<button type="button" class="lv-btn" data-test>Перевірити на історії</button><button type="button" class="lv-btn" data-report>Звіт за тижні й місяці</button>`) + (S.SAVE_IDS.includes(x.id)
                 ? (isMarket(x.id) ? '' : coinsHtml(x)) + scanHtml(x.id) + (hasExits(x.id) ? exitsHtml(x) : '') + `<label class="st-live"><input type="checkbox" data-live${isLive(x.id) ? ' checked' : ''}> Торгувати на Bybit Demo</label>`
                 : '')

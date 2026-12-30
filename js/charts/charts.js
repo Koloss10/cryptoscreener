@@ -276,6 +276,7 @@
         lvCache.set(vkOf(card), next);
         return next;
     }
+    const wallProviders = new Map();      // назва → () => великі заявки для картки з data-feed (симулятор)
     const providers = new Map();          // назва → () => свічки; картка з data-feed="назва" малює їх
     const usdK = v => (v >= 1e6 ? '$' + (v / 1e6).toFixed(1) + 'M' : '$' + Math.round(v / 1e3) + 'K');
     function draw(card) {
@@ -381,9 +382,10 @@
             ctx.setLineDash([]); ctx.globalAlpha = 1;
         }
         // плотності зі стакану: лінія на ціні заявки, сума й час роз'їдання (стільки хвилин її їстиме середній обсяг)
-        if (opts.walls && window.densFeed && !v.end) {
+        const wallsNow = !opts.walls ? [] : card.dataset.feed ? (wallProviders.get(card.dataset.feed) || (() => []))() : window.densFeed && !v.end ? window.densFeed.forSymbol(sym) : [];
+        if (wallsNow.length) {
             ctx.font = '9px "JetBrains Mono", monospace';
-            for (const wl of window.densFeed.forSymbol(sym)) {
+            for (const wl of wallsNow) {
                 if (!(wl.price >= L.min && wl.price <= L.max)) continue;
                 const y = Math.round(yOf(wl.price)) + 0.5, col = wl.side === 'bid' ? upC : dnC;
                 ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.globalAlpha = 0.9;
@@ -906,7 +908,7 @@
         renderSpaces(); renderControls();
         // Ті самі інтерактивні графіки для інших вкладок («Монети»): картка .ch-card з data-sym і полотном
         window.ScopeCharts = {
-            draw, bindGestures: bindChartGestures, row: sym => rowBy.get(sym), provide: (name, fn) => providers.set(name, fn),
+            draw, bindGestures: bindChartGestures, row: sym => rowBy.get(sym), provide: (name, fn, walls) => { providers.set(name, fn); if (walls) wallProviders.set(name, walls); },
             drawings: { get: drawings.get, undo: drawings.undo, clear: drawings.clear },
             autoScale: card => { viewOf(card).y = null; draw(card); },
             indicators: { get: () => indicators.get(), set: next => indicators.set(next) }

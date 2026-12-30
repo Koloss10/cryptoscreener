@@ -356,8 +356,9 @@
             <select id="smSpeed" class="lv-btn" aria-label="Швидкість"></select>
         </div>
         <p id="smNow" class="lv-note"></p>
+        <p id="smBook" class="lv-note"></p>
         <div id="smChart" class="sm-chart">
-            <article id="smCard" class="ch-card" data-feed="sim" data-sym="BTCUSDT" data-tf="5m" data-vk="sim|init" data-bars="120" data-opts='{"showVol":true,"dayRange":false,"ema":[20],"levels":true,"trends":true,"walls":false,"minTouches":3}'>
+            <article id="smCard" class="ch-card" data-feed="sim" data-sym="BTCUSDT" data-tf="5m" data-vk="sim|init" data-bars="120" data-opts='{"showVol":true,"dayRange":false,"ema":[20],"levels":true,"trends":true,"walls":true,"minTouches":3}'>
                 <canvas class="ch-canvas co-big" role="img" aria-label="Графік симулятора: майбутні свічки приховані"></canvas>
             </article>
         </div>
@@ -371,7 +372,7 @@
         <p id="smPos" class="lv-note"></p>
         <p id="smStats" class="lv-note"></p>
         <div class="lv-wrap"><table class="lv-table"><thead><tr><th>Вхід</th><th>Бік</th><th>Ціна</th><th>Вихід</th><th>Результат</th></tr></thead><tbody id="smTrades"></tbody></table></div>
-        <p class="lv-note">Тренування на історії: оберіть монету й момент у минулому, далі свічки відкриваються по одній, майбутнє приховане. Угоди паперові: вхід і ручний вихід за закриттям поточної свічки, стоп і тейк — за ціною рівня; обидва в одній свічці — стоп. Комісії не враховані. Плотностей тих часів немає: біржі не віддають історію книги ордерів. Нічого не надсилається на біржу.</p>
+        <p class="lv-note">Тренування на історії: оберіть монету й момент у минулому, далі свічки відкриваються по одній, майбутнє приховане. Угоди паперові: вхід і ручний вихід за закриттям поточної свічки, стоп і тейк — за ціною рівня; обидва в одній свічці — стоп. Комісії не враховані. Великі заявки тих часів видно для 12 монет (BTC, ETH, SOL, BNB, XRP, DOGE, HYPE, SUI, ADA, LINK, AVAX, APT) з 30.12.2026: Scope записує їх сам, раз на хвилину, і зберігає 30 днів. Нічого не надсилається на біржу.</p>
     </section>
 
     <section id="view-form" class="tab-view hidden panel p-3.5">
@@ -615,11 +616,12 @@
         </section>
         <section class="sr" aria-labelledby="srTitle">
             <h3 id="srTitle" class="bo-h">Звіт на історії</h3>
-            <p class="lv-note">Рахує стратегію з її поточним профілем і виходами на хвилинних свічках Bybit за вибраний час: скільки днів, тижнів і місяців були в плюсі, чи тримається результат у свіжому періоді (останні 30 % часу) і які монети його дали. 90 днів на 10 монетах — це понад тисяча запитів, краще через Wi-Fi. Минулий результат не обіцяє майбутнього.</p>
+            <p class="lv-note">Рахує стратегію з її поточним профілем і виходами на хвилинних свічках Bybit за вибраний час: скільки днів, тижнів і місяців були в плюсі, чи тримається результат у свіжому періоді (останні 30 % часу) і які монети його дали. Стратегії від плотності рахуються на стакані 12 монет, який Scope записує з 30.12.2026. «Тики» перевіряють за справжніми угодами Binance, що було раніше — стоп чи тейк; це кілька хвилин. 90 днів на 10 монетах — це понад тисяча запитів, краще через Wi-Fi. Минулий результат не обіцяє майбутнього.</p>
             <div class="sr-form">
                 <label>Стратегія<select id="srPick"></select></label>
                 <label>Період<select id="srDays"><option value="7">7 днів</option><option value="30" selected>30 днів</option><option value="90">90 днів</option></select></label>
                 <label>Монети, до 10<input id="srSyms" type="text" autocomplete="off" spellcheck="false" placeholder="BTC, ETH, SOL"></label>
+                <label id="srModeWrap">Точність<select id="srMode"><option value="min">Хвилинні свічки</option><option value="ticks">Тики для останніх 40 угод</option></select></label>
                 <button type="button" id="srGo" class="lv-btn">Скласти звіт</button>
                 <button type="button" id="srStop" class="lv-btn" hidden>Зупинити</button>
             </div>
@@ -857,6 +859,9 @@
     <script src="js/trade/strat-stats.js" defer></script>
     <script src="js/trade/bot-strat.js" defer></script>
     <script src="js/trade/strat-report.js" defer></script>
+    <script src="js/trade/book-history.js" defer></script>
+    <script src="js/trade/den-replay.js" defer></script>
+    <script src="js/trade/tick-check.js" defer></script>
     <script src="js/trade/bot-report.js" defer></script>
     <script src="js/trade/bot-own.js" defer></script>
     <script src="js/trade/bot-bos.js" defer></script>

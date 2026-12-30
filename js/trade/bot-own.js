@@ -52,7 +52,7 @@ ${['in', 'out'].map(s => `<h4 class="oc-h">${SEC[s]}</h4>${s === 'out' && x.exit
 <div class="lv-row"><button type="button" id="ocSave" class="lv-btn lv-on">Зберегти свій варіант</button>
 ${can ? '<button type="button" id="ocTest" class="lv-btn">Перевірити на історії</button>' : ''}
 <button type="button" id="ocReset" class="lv-btn">Повернути до профілю</button></div>
-${can ? '' : '<p class="lv-note">Перевірити на історії не можна: минулих стаканів у Scope немає.</p>'}
+${can ? '' : '<p class="lv-note">Перевірка — у розділі «Звіт на історії»: він бере збережений варіант і записану історію стакана.</p>'}
 <p id="ocMsg" class="lv-note" role="status">${esc(msg)}</p><div id="ocRes">${res ? api().resHtml(res, cfg().own ? 'own' : d.p) : ''}</div>
 <p class="lv-note">Монети, «Де шукати», «Свої виходи» й увімкнення торгівлі — на картці стратегії вище. Відкритих угод зміни не торкаються.</p>`;
     }
