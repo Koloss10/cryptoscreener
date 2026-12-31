@@ -143,6 +143,8 @@
     <span class="ch-logo" style="--h:${hue(base)}" aria-hidden="true">${esc(base.replace(/^1000+/, '').slice(0, 1))}</span>
     <button type="button" class="ch-sym" data-open title="Відкрити повний графік">${esc(base)}<span class="ch-f">.F</span></button>
     <span class="ch-tfs" role="group" aria-label="Таймфрейм картки">${CARD_TFS.map(t => `<button type="button" class="ch-mini${t === tf ? ' ch-on' : ''}" data-ctf="${t}">${t}</button>`).join('')}</span>
+    <span class="ch-num"><span data-h="price"></span> <span data-h="chg"></span></span>
+    <span class="ch-vol" data-h="vol"></span>
     <span class="ch-badge" data-badge hidden></span>
     <span class="ch-acts">
       <button type="button" class="ch-bot" data-assist title="Торговий помічник: сигнал і план угоди" aria-label="Торговий помічник">🤖</button>
@@ -173,6 +175,11 @@
         const tr = r.trades1h;
         set('trades1h', tr === null || tr === undefined ? '—' : tr >= 1e6 ? (tr / 1e6).toFixed(1) + 'M' : tr >= 1e3 ? (tr / 1e3).toFixed(1) + 'K' : String(tr));
         set('corrBtc', r.corrBtc === null || r.corrBtc === undefined ? '—' : Math.round(r.corrBtc) + '%', tone(r.corrBtc));
+        // шапка у виглядах «Термінал», «Стрічка», «Багато графіків»
+        const head = (k, text, cls) => { const el = card.querySelector(`[data-h="${k}"]`); if (el) { el.textContent = text; el.className = cls || ''; } };
+        head('price', price(r.price));
+        head('chg', pct(r.chg24), tone(r.chg24));
+        head('vol', 'обсяг ' + usd(r.vol24), 'ch-vol');
         // легкий вигляд картки поза екраном (поки графік не намальовано): монета, ціна, зміна
         const lp = card.querySelector('[data-lite-price]'), lc = card.querySelector('[data-lite-chg]');
         if (lp) lp.textContent = price(r.price);
@@ -279,6 +286,14 @@
     const wallProviders = new Map();      // назва → () => великі заявки для картки з data-feed (симулятор)
     const providers = new Map();          // назва → () => свічки; картка з data-feed="назва" малює їх
     const usdK = v => (v >= 1e6 ? '$' + (v / 1e6).toFixed(1) + 'M' : '$' + Math.round(v / 1e3) + 'K');
+    // Вигляд на телефоні міняє картку сітки: «Стрічка» — лише лінія ціни, «Багато графіків» — свічки без підписів
+    const miniOf = card => (isPhone() && card.closest('#chGrid') ? document.documentElement.dataset.look : '');
+    function paintSpark(ctx, candles, w, h, col) {
+        const vals = candles.map(c => c.close), lo = Math.min(...vals), span = Math.max(...vals) - lo || 1;
+        ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.beginPath();
+        vals.forEach((v, i) => { const x = i / Math.max(1, vals.length - 1) * w, y = 3 + (1 - (v - lo) / span) * (h - 6); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+        ctx.stroke();
+    }
     function draw(card) {
         const cv = card.querySelector('canvas');
         const sym = card.dataset.sym;
@@ -302,22 +317,30 @@
         if (!ctx) return;
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, w, fullH);
+        const mini = miniOf(card);
+        const labelW = mini === 'grid' ? 0 : LABEL_W;
+        if (mini === 'feed' && candles.length > 1) {
+            const c = getComputedStyle(document.documentElement);
+            const up = candles[candles.length - 1].close >= candles[0].close;
+            paintSpark(ctx, candles, w, fullH, c.getPropertyValue(up ? '--up' : '--dn').trim() || '#34D399');
+            return;
+        }
         // бліда назва монети й таймфрейм посередині, як водяний знак
         ctx.save();
         ctx.globalAlpha = 0.07; ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--tx').trim() || '#E6E9F0';
-        ctx.font = `700 ${Math.max(16, Math.min(44, Math.round(w / 9)))}px Inter, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(`${String(sym || '').replace(/USDT$/, '')} ${tf}`, (w - LABEL_W) / 2, h / 2);
+        ctx.font = `700 ${Math.max(16, Math.min(44, Math.round(w / 9)))}px "IBM Plex Sans", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        if (mini !== 'grid') ctx.fillText(`${String(sym || '').replace(/USDT$/, '')} ${tf}`, (w - labelW) / 2, h / 2);
         ctx.restore();
         const css = getComputedStyle(document.documentElement);
         const upC = css.getPropertyValue('--up').trim() || '#34D399', dnC = css.getPropertyValue('--dn').trim() || '#FB7185';
         const muC = css.getPropertyValue('--mu').trim() || '#8A93A6', acC = css.getPropertyValue('--ac').trim() || '#22D3EE';
-        const plotW = w - LABEL_W;
-        const volH = opts.showVol ? Math.round(h * 0.2) : 0;
+        const plotW = w - labelW;
+        const volH = opts.showVol && mini !== 'grid' ? Math.round(h * 0.2) : 0;
         const L = C.layout(candles, plotW, h, 6, volH, v0.y);
         cv._layout = { L, plotW, count: candles.length, mainH: h };
         cv._candles = candles;
         if (!L.items.length) {
-            ctx.fillStyle = muC; ctx.font = '12px Inter, sans-serif'; ctx.textAlign = 'center';
+            ctx.fillStyle = muC; ctx.font = '12px "IBM Plex Sans", sans-serif'; ctx.textAlign = 'center';
             ctx.fillText(loading ? `Завантажую свічки ${tf}…` : C.isHtf(tf) ? `Свічки ${tf} недоступні` : 'Чекаю свічки…', w / 2, h / 2);
             return;
         }
@@ -357,13 +380,13 @@
                 strokeSeries(ctx, ln.values, first, L.items, yOf);
             }
             ctx.restore(); ctx.setLineDash([]); ctx.globalAlpha = 1; ctx.lineWidth = 1;
-            ctx.font = '9px Inter, sans-serif'; ctx.textAlign = 'left';
+            ctx.font = '9px "IBM Plex Sans", sans-serif'; ctx.textAlign = 'left';
             let lx = 4;
             for (const ov of indRes.overlays) { ctx.fillStyle = IND_C[ov.lines[0].key] || muC; ctx.fillText(ov.label, lx, 11); lx += ctx.measureText(ov.label).width + 8; }
         }
         // автоматичні рівні: опір — колір падіння, підтримка — росту; підпис — кількість дотиків
-        const { levels, lines } = levelsFor(card, all, tf, opts);
-        ctx.font = '9px Inter, sans-serif'; ctx.textAlign = 'left';
+        const { levels, lines } = mini === 'grid' ? { levels: [], lines: [] } : levelsFor(card, all, tf, opts);
+        ctx.font = '9px "IBM Plex Sans", sans-serif'; ctx.textAlign = 'left';
         for (const lv of levels) {
             if (!(lv.price >= L.min && lv.price <= L.max)) continue;
             const y = Math.round(yOf(lv.price)) + 0.5, col = lv.kind === 'resistance' ? dnC : upC;
@@ -382,9 +405,9 @@
             ctx.setLineDash([]); ctx.globalAlpha = 1;
         }
         // плотності зі стакану: лінія на ціні заявки, сума й час роз'їдання (стільки хвилин її їстиме середній обсяг)
-        const wallsNow = !opts.walls ? [] : card.dataset.feed ? (wallProviders.get(card.dataset.feed) || (() => []))() : window.densFeed && !v.end ? window.densFeed.forSymbol(sym) : [];
+        const wallsNow = !opts.walls || mini === 'grid' ? [] : card.dataset.feed ? (wallProviders.get(card.dataset.feed) || (() => []))() : window.densFeed && !v.end ? window.densFeed.forSymbol(sym) : [];
         if (wallsNow.length) {
-            ctx.font = '9px "JetBrains Mono", monospace';
+            ctx.font = '9px "IBM Plex Mono", monospace';
             for (const wl of wallsNow) {
                 if (!(wl.price >= L.min && wl.price <= L.max)) continue;
                 const y = Math.round(yOf(wl.price)) + 0.5, col = wl.side === 'bid' ? upC : dnC;
@@ -397,8 +420,8 @@
         }
         // денні максимум і мінімум (24 год), якщо вони в межах видимих цін
         const row = rowBy.get(sym);
-        if (opts.dayRange && row) {
-            ctx.setLineDash([6, 4]); ctx.font = '9px Inter, sans-serif'; ctx.textAlign = 'left';
+        if (opts.dayRange && row && mini !== 'grid') {
+            ctx.setLineDash([6, 4]); ctx.font = '9px "IBM Plex Sans", sans-serif'; ctx.textAlign = 'left';
             for (const [p, label] of [[row.high24, 'макс 24г'], [row.low24, 'мін 24г']]) {
                 if (typeof p !== 'number' || !(p >= L.min && p <= L.max)) continue;
                 const y = Math.round(yOf(p)) + 0.5;
@@ -414,7 +437,7 @@
         const lastC = v.end ? muC : acC;
         ctx.setLineDash([3, 3]); ctx.strokeStyle = lastC;
         ctx.beginPath(); ctx.moveTo(0, L.lastY); ctx.lineTo(plotW, L.lastY); ctx.stroke(); ctx.setLineDash([]);
-        ctx.font = '10px "JetBrains Mono", monospace'; ctx.textAlign = 'left';
+        ctx.font = '10px "IBM Plex Mono", monospace'; ctx.textAlign = 'left';
         ctx.fillStyle = muC;
         ctx.fillText(price(L.max), plotW + 4, 12);
         ctx.fillText(price(L.min), plotW + 4, h - volH - 4);
@@ -499,7 +522,7 @@
         const rg = window.IndicatorsCore.paneRange(pn, o.first, o.first + o.count);
         ctx.strokeStyle = o.lnC; ctx.lineWidth = 1;
         ctx.beginPath(); ctx.moveTo(0, o.top + 0.5); ctx.lineTo(o.w, o.top + 0.5); ctx.stroke();
-        ctx.font = '9px Inter, sans-serif'; ctx.textAlign = 'left'; ctx.fillStyle = o.muC;
+        ctx.font = '9px "IBM Plex Sans", sans-serif'; ctx.textAlign = 'left'; ctx.fillStyle = o.muC;
         ctx.fillText(pn.label, 4, o.top + 11);
         if (!rg) return;
         const top = o.top + 4, hh = o.height - 8;
@@ -525,7 +548,7 @@
         const lastLine = pn.lines[0].values;
         let last = null;
         for (let i = o.first + o.count - 1; i >= o.first; i--) if (lastLine[i] !== null && lastLine[i] !== undefined) { last = lastLine[i]; break; }
-        ctx.font = '9px "JetBrains Mono", monospace'; ctx.fillStyle = IND_C[pn.lines[0].key] || o.muC;
+        ctx.font = '9px "IBM Plex Mono", monospace'; ctx.fillStyle = IND_C[pn.lines[0].key] || o.muC;
         if (last !== null) ctx.fillText(Math.abs(last) >= 1e4 ? compact(last) : Math.abs(last) >= 100 ? last.toFixed(1) : Math.abs(last) >= 1 ? last.toFixed(2) : last.toPrecision(3), o.plotW + 4, Math.min(o.top + o.height - 4, Math.max(o.top + 12, yOf(last) + 3)));
     }
 
@@ -548,7 +571,7 @@
         const hC = css.getPropertyValue('--warn').trim() || '#FBBF24', tC = css.getPropertyValue('--ac2').trim() || '#8B5CF6';
         ctx.save();
         ctx.beginPath(); ctx.rect(0, 0, plotW, ctx.canvas.height); ctx.clip();
-        ctx.lineWidth = 1.5; ctx.font = '10px "JetBrains Mono", monospace';
+        ctx.lineWidth = 1.5; ctx.font = '10px "IBM Plex Mono", monospace';
         for (const d of drawings.get(sym)) {
             if (d.type === 'h') {
                 const y = Math.round(yOf(d.price)) + 0.5;
@@ -751,6 +774,10 @@
             shown = syms;
             watchCards(grid);
         }
+        // «Стрічка»: заголовок над списком
+        const hello = $('chHello');
+        hello.hidden = document.documentElement.dataset.look !== 'feed' || !isPhone();
+        if (!hello.hidden) $('chHelloSub').textContent = `За добу росте ${rows.filter(r => r.chg24 > 0).length} з ${rows.length} монет`;
         const bySym = new Map(picked.map(r => [r.symbol, r]));
         const marks = C.formationMarks(window.formationSignals ? window.formationSignals() : [], s.formation, now);
         grid.querySelectorAll('.ch-card').forEach(card => {
@@ -890,6 +917,8 @@
             if (t) { cardTf[sym] = t.dataset.ctf; card.querySelectorAll('[data-ctf]').forEach(x => x.classList.toggle('ch-on', x === t)); draw(card); return; }
             if (e.target.closest('[data-assist]') && window.openAssist) { window.openAssist(sym); return; }
             if (e.target.closest('[data-coin]') && window.openCoin) { window.openCoin(sym); return; }
+            // «Стрічка»: увесь рядок списку відкриває монету
+            if (isPhone() && document.documentElement.dataset.look === 'feed' && window.openCoin) { window.openCoin(sym); return; }
             if (e.target.closest('[data-open]') && window.openFuturesChart) window.openFuturesChart(sym);
         });
 

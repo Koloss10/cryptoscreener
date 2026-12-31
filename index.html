@@ -16,7 +16,7 @@
     <meta name="apple-mobile-web-app-title" content="Okavo Scope">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
     <link rel="stylesheet" href="css/styles.css">
     <link rel="stylesheet" href="css/theme.css">
     <link rel="stylesheet" href="css/bot-bos.css">
@@ -27,6 +27,7 @@
     <link rel="stylesheet" href="css/bot-stop.css">
     <link rel="stylesheet" href="css/bot-list.css">
     <link rel="stylesheet" href="css/crowd.css">
+    <link rel="stylesheet" href="css/looks.css">
     <script src="js/i18n/i18n-core.js"></script>
     <script src="js/i18n/i18n.js"></script>
 </head>
@@ -62,6 +63,7 @@
                         <div class="pf-field">Колір аватара<div id="pfColors" class="pf-colors" role="group" aria-label="Колір аватара"></div></div>
                         <label class="pf-field">Стартова вкладка<select id="pfStart"></select></label>
                         <div class="pf-field"><span data-i18n-lang>Мова · Language</span><div id="pfLang" class="pf-lang" role="group" aria-label="Мова інтерфейсу"><button type="button" class="ch-chip" data-lang="uk" aria-pressed="true">Українська</button><button type="button" class="ch-chip" data-lang="en" aria-pressed="false">English</button></div></div>
+                        <div class="pf-field">Вигляд<div id="pfLooks" class="pf-themes" role="group" aria-label="Вигляд інтерфейсу"></div></div>
                         <div class="pf-field">Тема оформлення<div id="pfThemes" class="pf-themes" role="group" aria-label="Тема оформлення"></div></div>
                     </div>
                     <div class="pf-sec" id="pfFavRow">
@@ -121,6 +123,7 @@
                 <div id="coDraw" class="ch-group co-draw" role="toolbar" aria-label="Інструменти графіка"></div>
                 <div id="coInd" class="co-ind panel" role="group" aria-label="Індикатори графіка" hidden></div>
                 <div id="coCharts" class="co-charts"></div>
+                <div id="coBook" class="co-book" aria-label="Стакан" hidden></div>
                 <p id="coSecNote" class="lv-note" role="status" hidden></p>
                 <div id="coOiWrap" class="co-oi">
                     <div class="co-oi-head"><span class="lv-mu">Відкритий інтерес</span><span id="coOiInfo" class="lv-mu"></span></div>
@@ -201,6 +204,7 @@
             <button type="button" id="asGo" class="lv-btn lv-on" disabled>Заповнити ордер у «Торгівлі»</button>
             <p class="lv-note">Помічник нічого не надсилає на біржу: кнопка лише заповнює форму у «Торгівлі» (Bybit Demo / Binance Testnet), ордер ви надсилаєте самі після входу, 2FA і підтвердження. Стоп і тейк ордер Scope на біржу не ставить — їх треба виставити вручну. Сигнал простий (рух 15 хв + сплеск обсягу) і не перевірений на історії.</p>
         </div>
+        <div id="chHello" class="ch-hello" hidden><h3>Що рухається зараз</h3><p id="chHelloSub" class="lv-mu"></p></div>
         <div id="chGrid" class="ch-grid"></div>
         <dialog id="chWiz" class="ch-wiz" aria-labelledby="wzTitle">
             <div class="as-head"><h3 id="wzTitle">Робочий простір</h3><button type="button" id="wzCancel" class="pf-x" aria-label="Закрити без збереження">✕</button></div>
@@ -234,6 +238,7 @@
             <p class="lv-note">Центр — поточна ціна кожної монети. Ближче до центру — ближче до ціни (кільця 1% і 5%). Покупці знизу, продавці зверху, розмір кола — сума заявки, золота обвідка — роз'їдання довше 10 хв. Клік по колу відкриває монету.</p>
         </div>
         <p id="dsDetail" class="lv-note lv-warn" role="status" hidden></p>
+        <div id="dsLook" class="dl" hidden></div>
         <div class="lv-wrap" id="dsTableWrap">
             <table class="lv-table"><thead id="dsHead"></thead><tbody id="dsBody"></tbody></table>
         </div>
@@ -312,6 +317,7 @@
     <section id="view-updates" class="tab-view hidden panel p-3.5">
         <div class="lv-top"><h2>📣 Оновлення</h2></div>
         <ol class="up-list">
+            <li><time>31.12.2026</time><b>Три вигляди.</b> «Термінал», «Стрічка» і «Багато графіків»: перемикач «Вигляд» у меню. Значки замість емодзі, «Плотності» в нижньому меню, «Бот» переїхав у «Меню».</li>
             <li><time>25.12.2026</time><b>Звіт бектесту в «Боті».</b> Стратегія за 7, 30 або 90 днів: скільки днів, тижнів і місяців у плюсі, свіжий період окремо, таблиця монет.</li>
             <li><time>25.12.2026</time><b>Алерт на трендову лінію.</b> Намалюйте тренд у «Монетах» і натисніть «🔔 На лінію», або введіть дві точки в «Алертах».</li>
             <li><time>25.12.2026</time><b>Чорний список монет</b> для «Скринера» й «Плотностей»: один список на обидві вкладки.</li>
@@ -799,15 +805,15 @@
     <nav id="mNav" class="m-nav" aria-label="Навігація">
         <button type="button" data-tab="charts"><span aria-hidden="true">📊</span>Скринер</button>
         <button type="button" data-tab="coins"><span aria-hidden="true">🪙</span>Монети</button>
+        <button type="button" data-tab="dens"><span aria-hidden="true">🧱</span>Плотності</button>
         <button type="button" data-tab="alerts"><span aria-hidden="true">🔔</span>Алерти</button>
-        <button type="button" data-tab="bot" class="m-bot"><span aria-hidden="true">🤖</span>Бот</button>
-        <button type="button" data-more aria-haspopup="dialog" aria-expanded="false" aria-controls="moreSheet"><span aria-hidden="true">•••</span>Ще</button>
+        <button type="button" data-more aria-haspopup="dialog" aria-expanded="false" aria-controls="moreSheet"><span aria-hidden="true">☰</span>Меню</button>
     </nav>
     <div id="moreBg" class="sheet-bg" hidden></div>
-    <div id="moreSheet" class="sheet panel" role="dialog" aria-label="Ще" hidden>
-        <div class="sheet-head"><b>Ще</b><button type="button" class="pf-x" data-close aria-label="Закрити">✕</button></div>
+    <div id="moreSheet" class="sheet panel" role="dialog" aria-label="Меню" hidden>
+        <div class="sheet-head"><b>Меню</b><button type="button" class="pf-x" data-close aria-label="Закрити">✕</button></div>
         <div class="sheet-list">
-            <button type="button" data-tab="dens">🧱 Плотності</button>
+            <button type="button" data-tab="bot">🤖 Бот</button>
             <button type="button" data-tab="cons">🧩 Конструктор</button>
             <button type="button" data-tab="listings">🆕 Лістинги</button>
             <button type="button" data-tab="form">🎯 Формації</button>
@@ -818,6 +824,8 @@
             <button type="button" data-tab="docs">📖 Документація</button>
         </div>
         <p class="pf-cap">Вигляд</p>
+        <div id="moreLooks" class="pf-themes" role="group" aria-label="Вигляд інтерфейсу"></div>
+        <p class="pf-cap">Тема оформлення</p>
         <div id="moreThemes" class="pf-themes" role="group" aria-label="Тема оформлення"></div>
     </div>
     <script src="vendor/sentry.min.js" defer></script>
@@ -836,6 +844,8 @@
     </dialog>
     <script src="js/shell/sentry-core.js" defer></script>
     <script src="js/shell/sentry-init.js" defer></script>
+    <script src="js/shell/looks-core.js" defer></script>
+    <script src="js/shell/icons.js" defer></script>
     <script src="js/shell/shell.js" defer></script>
     <script src="js/shell/metrics.js" defer></script>
     <script src="js/shell/row-extras.js" defer></script>
@@ -878,7 +888,9 @@
     <script src="js/coins/my-trades.js" defer></script>
     <script src="js/ai/ai.js" defer></script>
     <script src="js/coins/coins.js" defer></script>
+    <script src="js/coins/coin-book.js" defer></script>
     <script src="js/trade/assist.js" defer></script>
+    <script src="js/density/dens-looks.js" defer></script>
     <script src="js/density/dens.js" defer></script>
     <script src="js/compare/compare.js" defer></script>
     <script src="js/compare/arb.js" defer></script>

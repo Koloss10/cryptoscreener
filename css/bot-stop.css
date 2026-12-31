@@ -1,6 +1,6 @@
 /* Вкладка «Бот»: «Зупинити й чекати» / «Закрити зараз» (js/trade/bot-stop.js) */
 .bs { margin: 2px 0 26px; padding: 14px 0 16px; border-top: 1px solid var(--ln); border-bottom: 1px solid var(--ln); }
-.bs-head { margin: 0; font: 600 18px/1.35 'Space Grotesk', Inter, sans-serif; }
+.bs-head { margin: 0; font: 600 18px/1.35 'IBM Plex Sans', sans-serif; }
 .bs-head b, .bs-list strong { font-variant-numeric: tabular-nums; }
 .bs .up, .bs-dlg .up { color: var(--up); }
 .bs .dn, .bs-dlg .dn { color: var(--dn); }
@@ -14,7 +14,7 @@
 .bs-card .bs-btns .lv-btn { min-height: 44px; flex-basis: 130px; font-size: 13px; padding: 0 8px; }
 .bs-dlg { width: min(460px, calc(100vw - 24px)); max-height: calc(100vh - 32px); overflow: auto; border: 1px solid var(--ln); border-radius: 16px; background: var(--pan); color: var(--tx); padding: 18px; }
 .bs-dlg::backdrop { background: rgba(0, 0, 0, .6); }
-.bs-dlg h3 { margin: 0; font: 600 19px/1.3 'Space Grotesk', Inter, sans-serif; }
+.bs-dlg h3 { margin: 0; font: 600 19px/1.3 'IBM Plex Sans', sans-serif; }
 .bs-dlg p { margin: 10px 0 0; font-size: 14px; line-height: 1.45; }
 .bs-list { list-style: none; margin: 12px 0 0; padding: 0; border-top: 1px solid var(--ln); }
 .bs-list li { display: grid; grid-template-columns: minmax(3.4rem, auto) minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--ln); font-size: 15px; }

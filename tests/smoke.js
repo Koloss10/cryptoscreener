@@ -666,7 +666,8 @@ async function run(name, fn, browser) {
         if (process.env.SHOTS) { const vp = page.viewportSize(); await page.setViewportSize({ width: 360, height: 800 }); await page.locator('#coInd .co-ind-help').scrollIntoViewIfNeeded(); await page.waitForTimeout(300); await page.screenshot({ path: `${process.env.SHOTS}/formula.png` }); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await page.setViewportSize(vp); await page.waitForTimeout(300); }
         // алерт з графіка: заповнює серверну форму «ціна перетне» для ETH і відкриває «Алерти», нічого не зберігає
         await page.click('#coDraw [data-tool="alert"]');
-        const box2 = await cv.boundingBox();                 // панель індикаторів зсунула й збільшила графік
+        await cv.evaluate(e => e.scrollIntoView({ block: 'start' }));      // на телефоні інструменти під графіком
+        const box2 = await cv.boundingBox();                 // панелі індикаторів збільшили графік
         await page.mouse.click(box2.x + box2.width * 0.4, box2.y + 30);
         assert.equal(await page.$eval('#view-alerts', e => e.classList.contains('hidden')), false);
         assert.equal(await page.inputValue('#saType'), 'price_cross');
@@ -770,7 +771,7 @@ async function run(name, fn, browser) {
         await page.route('**/api/v3/**', r => r.abort());
         await page.goto(PAGE); await page.waitForTimeout(300);
         const bg = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim());
-        assert.equal(await bg(), '#0B0D12');
+        assert.equal(await bg(), '#0E0F11');
         await page.click('#pfBtn');
         assert.equal(await page.locator('#pfThemes [data-theme-id]').count(), 12);
         await page.click('#pfThemes [data-theme-id="light"]');
@@ -782,7 +783,36 @@ async function run(name, fn, browser) {
         await page.click('#pfBtn');
         await page.click('#pfThemes [data-theme-id="dark"]');
         assert.equal(await page.getAttribute('html', 'data-theme'), null);
-        assert.equal(await bg(), '#0B0D12');
+        assert.equal(await bg(), '#0E0F11');
+    }, browser);
+
+    await run('looks: «Вигляд» switches three phone layouts and is remembered; walls, list rows and the small order book follow it', async page => {
+        await densSetup(page);
+        const look = () => page.getAttribute('html', 'data-look');
+        const pick = async id => { await page.click('#mNav [data-more]'); await page.click(`#moreLooks [data-look-id="${id}"]`); await page.waitForLoadState('load'); await page.waitForTimeout(900); };
+        const walls = async () => { await goTab(page, 'dens'); for (let i = 0; i < 3; i++) await page.evaluate(() => window.densFeed.pollOnce()); };
+        const noSideScroll = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+        assert.equal(await look(), 'terminal');
+        await walls();
+        assert.ok(await page.locator('#dsLook .dl-row').count() > 0, 'terminal: ladder');
+        await pick('feed');
+        assert.equal(await look(), 'feed');
+        await walls();
+        assert.ok(await page.locator('#dsLook .dl-wall').count() > 0, 'feed: cards');
+        await goTab(page, 'charts'); await page.waitForTimeout(400);
+        await page.locator('#chGrid .ch-card').first().click({ position: { x: 200, y: 30 } });       // увесь рядок відкриває монету
+        assert.equal(await page.$eval('#view-coins', e => e.classList.contains('hidden')), false);
+        await pick('grid');
+        assert.equal(await look(), 'grid');
+        await goTab(page, 'charts'); await page.waitForTimeout(400);
+        const xs = await page.$$eval('#chGrid .ch-card', c => c.slice(0, 2).map(e => e.getBoundingClientRect().top));
+        assert.equal(xs[0], xs[1], 'grid: two cards in a row');
+        for (const w of [390, 360]) { await page.setViewportSize({ width: w, height: 800 }); await page.waitForTimeout(200); assert.ok(await noSideScroll(), 'scroll at ' + w); }
+        await walls();
+        assert.ok(await page.locator('#dsLook button.dl-heat').count() > 0, 'grid: heat map');
+        await goTab(page, 'coins'); await page.waitForTimeout(400);
+        await page.waitForSelector('#coBook:not([hidden]) > div', { timeout: 8000 });
+        assert.ok(await noSideScroll());
     }, browser);
 
     await run('density: a row click opens that coin on the big chart in «Монети»', async page => {
@@ -961,11 +991,12 @@ async function run(name, fn, browser) {
             window.formationsScan();
         }, [klineMsg(now, 101, 103.6, 100.9, 103.4, 900), klineMsg(now + 60000, 103.4, 103.5, 103.2, 103.3, 400)]);
         await goTab(page, 'form');
-        assert.match(await page.$eval('#fmBody tr[data-sym="BTCUSDT"]', tr => tr.textContent), /✅ \+2\.0R/);
+        assert.match(await page.$eval('#fmBody tr[data-sym="BTCUSDT"]', tr => tr.textContent), /\+2\.0R/);
+        assert.ok(await page.locator('#fmBody tr[data-sym="BTCUSDT"] svg[data-ic="check"]').count() >= 1);      // ✅ показано значком
         assert.match(await page.textContent('#fmStats'), /Пробій рівня\s*1\s*·\s*100%\s*·\s*\+2\.0R/);
         await page.reload(); await page.waitForTimeout(400);
         assert.equal(await page.$eval('#view-form', e => e.classList.contains('hidden')), false);   // вкладка з URL-хешу
-        assert.match(await page.$eval('#fmBody tr[data-sym="BTCUSDT"]', tr => tr.textContent), /✅/);
+        assert.ok(await page.locator('#fmBody tr[data-sym="BTCUSDT"] svg[data-ic="check"]').count() >= 1);
     }, browser);
 
     await run('formations: corrupted saved history is discarded without breaking the page', async page => {
@@ -1258,12 +1289,12 @@ async function run(name, fn, browser) {
 
     await run('bot tab: highlighted button in the top menu and in the phone bottom menu', async page => {
         await tradeSetup(page, { session: null });
-        // телефон: «Бот» у нижньому меню (Плотності переїхали в «Ще»)
-        assert.equal(await page.isVisible('#mNav [data-tab="bot"]'), true);
-        await page.click('#mNav [data-tab="bot"]');
+        // телефон: «Бот» у «Меню» (у нижньому меню його місце зайняли Плотності)
+        await goTab(page, 'bot');
         assert.equal(await page.isVisible('#view-bot'), true);
-        assert.equal(await page.getAttribute('#mNav [data-tab="bot"]', 'aria-current'), 'page');
-        await goTab(page, 'dens');
+        assert.equal(await page.getAttribute('#moreSheet [data-tab="bot"]', 'aria-current'), 'page');
+        assert.equal(await page.$eval('#mNav [data-more]', b => b.classList.contains('is-on')), true);
+        await page.click('#mNav [data-tab="dens"]');
         assert.equal(await page.isVisible('#view-dens'), true);
         // компʼютер: окрема кнопка «Бот» поруч зі «Скринером»
         await page.setViewportSize({ width: 1280, height: 800 }); await page.waitForTimeout(200);

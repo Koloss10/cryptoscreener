@@ -2,7 +2,7 @@
 .bw { margin: 4px 0 26px; }
 .bw .bo-h { font-size: 18px; margin: 6px 0; }
 .bw-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--ln); }
-.bw-tabs button { position: relative; min-height: 46px; padding: 0 12px; border: 0; background: transparent; color: var(--mu); font: 600 15px 'Space Grotesk', Inter, sans-serif; cursor: pointer; }
+.bw-tabs button { position: relative; min-height: 46px; padding: 0 12px; border: 0; background: transparent; color: var(--mu); font: 600 15px 'IBM Plex Sans', sans-serif; cursor: pointer; }
 .bw-tabs button::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 3px; border-radius: 3px 3px 0 0; background: var(--ac); transform: scaleX(0); transition: transform 180ms cubic-bezier(.16, 1, .3, 1); }
 .bw-tabs button:hover, .bw-tabs button[aria-selected="true"] { color: var(--tx); }
 .bw-tabs button[aria-selected="true"]::after { transform: scaleX(1); }

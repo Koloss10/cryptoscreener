@@ -42,7 +42,7 @@
         const at = p => { const i = K.candleTime(g.candles, p.t); return i === null || p.p < g.min || p.p > g.max ? null : { x: (i + 0.5) * g.step, y: g.yOf(p.p) }; };
         ctx.save();
         ctx.beginPath(); ctx.rect(0, 0, g.plotW, ctx.canvas.height); ctx.clip();
-        ctx.font = '10px "JetBrains Mono", monospace'; ctx.lineWidth = 1.5;
+        ctx.font = '10px "IBM Plex Mono", monospace'; ctx.lineWidth = 1.5;
         for (const f of c.fills) {                                              // ручні: кружок, порожній — закриття
             const a = at(f), y = a && a.y + (f.buy ? 12 : -12);
             if (!a) continue;

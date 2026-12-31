@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const P = require('../js/profile/profile-core.js');
 
 test('normalizeProfile repairs broken storage and strips markup from the name', () => {
-    assert.deepEqual(P.normalizeProfile(null), { name: '', color: 'pink', startTab: 'charts', theme: 'dark', v: 2 });
+    assert.deepEqual(P.normalizeProfile(null), { name: '', color: 'pink', startTab: 'charts', theme: 'dark', look: 'terminal', v: 2 });
     const p = P.normalizeProfile({ name: '  <b>Андрій</b>  ', color: 'nope', startTab: 'trade' });
     assert.equal(p.name, 'bАндрій/b');
     assert.equal(p.color, 'pink');
@@ -67,4 +67,11 @@ test('themes: known theme kept, unknown falls back to dark; every theme has a na
 test('every theme except the default has its palette in theme.css', () => {
     const css = require('fs').readFileSync(require('path').join(__dirname, '..', 'css', 'theme.css'), 'utf8');
     for (const k of Object.keys(P.THEMES)) if (k !== 'dark') assert.ok(css.includes(`:root[data-theme="${k}"]`), k);
+});
+
+test('вигляд: типовий «Термінал», відомі значення зберігаються, «Стрічка» світла', () => {
+    assert.equal(P.normalizeProfile({}).look, 'terminal');
+    assert.equal(P.normalizeProfile({ look: 'grid' }).look, 'grid');
+    assert.equal(P.normalizeProfile({ look: 'x' }).look, 'terminal');
+    assert.equal(P.LOOKS.feed.tone, 'light');
 });

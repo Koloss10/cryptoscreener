@@ -28,9 +28,11 @@
     function applyTheme(redraw) {
         const t = P.THEMES[prof.theme] || P.THEMES.dark, root = document.documentElement;
         if (prof.theme === 'dark') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', prof.theme);
-        root.dataset.tone = t.tone;
+        const look = P.LOOKS[prof.look], own = prof.theme === 'dark';     // «Стандартна» тема — кольори вигляду
+        root.dataset.look = prof.look;
+        root.dataset.tone = own ? look.tone : t.tone;
         const m = document.querySelector('meta[name="theme-color"]');
-        if (m) m.setAttribute('content', t.bg);
+        if (m) m.setAttribute('content', own ? look.bg : t.bg);
         if (redraw) { window.dispatchEvent(new CustomEvent('scope:theme', { detail: prof.theme })); window.dispatchEvent(new Event('resize')); }
     }
     applyTheme(false);
@@ -43,6 +45,17 @@
         `<button type="button" class="pf-theme" data-theme-id="${k}" aria-pressed="${k === prof.theme}" style="--sw1:${t.sw[0]};--sw2:${t.sw[1]}"><span class="pf-theme-sw" aria-hidden="true"></span>${t.name}</button>`).join('');
     // Ті самі теми в аркуші «Ще» на телефоні (shell.js викликає перед показом аркуша)
     window.renderMoreThemes = () => { const el = $('moreThemes'); if (el) el.innerHTML = themeButtons(); };
+
+    // Вигляд міняє розкладку карток і списків, тому після вибору сторінка перезавантажується
+    function pickLook(id) {
+        if (id === prof.look) return;
+        prof = P.normalizeProfile({ ...prof, look: id }); save();
+        location.reload();
+    }
+    const lookButtons = () => Object.entries(P.LOOKS).map(([k, l]) =>
+        `<button type="button" class="pf-theme" data-look-id="${k}" aria-pressed="${k === prof.look}">${l.name}</button>`).join('');
+    const renderThemes = window.renderMoreThemes;
+    window.renderMoreThemes = () => { renderThemes(); const el = $('moreLooks'); if (el) el.innerHTML = lookButtons(); };
 
     function paintAvatar() {
         for (const el of [$('pfAvatar'), $('pfMenuAvatar')]) {
@@ -59,6 +72,7 @@
             `<button type="button" class="pf-swatch" data-color="${c}" aria-pressed="${c === prof.color}" aria-label="Колір ${c}"></button>`).join('');
         $('pfStart').innerHTML = Object.entries(P.START_TABS).filter(([k]) => $('nav-' + k)).map(([k, v]) => `<option value="${k}"${k === prof.startTab ? ' selected' : ''}>${v}</option>`).join('');
         $('pfThemes').innerHTML = themeButtons();
+        $('pfLooks').innerHTML = lookButtons();
         $('pfFavRow').hidden = !$('view-charts');      // обране живе у вкладці «Графіки»
         const n = favCount();
         $('pfFavs').textContent = n ? `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'монета' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? 'монети' : 'монет'}` : 'поки порожньо';
@@ -109,6 +123,7 @@
         const lang = window.scopeLang ? window.scopeLang.get() : 'uk';
         $('pfLang').querySelectorAll('[data-lang]').forEach(b => { b.setAttribute('aria-pressed', String(b.dataset.lang === lang)); b.classList.toggle('ch-on', b.dataset.lang === lang); });
         $('pfLang').addEventListener('click', e => { const b = e.target.closest('[data-lang]'); if (b && window.scopeLang && b.dataset.lang !== lang) window.scopeLang.set(b.dataset.lang); });
+        for (const id of ['pfLooks', 'moreLooks']) $(id).addEventListener('click', e => { const b = e.target.closest('[data-look-id]'); if (b) pickLook(b.dataset.lookId); });
         $('pfThemes').addEventListener('click', e => { const b = e.target.closest('[data-theme-id]'); if (b) pickTheme(b.dataset.themeId); });
         if ($('moreThemes')) $('moreThemes').addEventListener('click', e => { const b = e.target.closest('[data-theme-id]'); if (b) pickTheme(b.dataset.themeId); });
         $('pfStart').addEventListener('change', e => { prof = P.normalizeProfile({ ...prof, startTab: e.target.value }); save(); });

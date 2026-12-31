@@ -6,21 +6,21 @@
 .bc-sec[open] { border-color: color-mix(in srgb, var(--ac) 35%, var(--ln)); }
 .bc-sec > summary { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; padding: 12px 14px; cursor: pointer; list-style: none; }
 .bc-sec > summary::-webkit-details-marker { display: none; }
-.bc-sec > summary b { font: 600 14px 'Space Grotesk', Inter, sans-serif; min-width: 4.5rem; }
+.bc-sec > summary b { font: 600 14px 'IBM Plex Sans', sans-serif; min-width: 4.5rem; }
 .bc-sec > summary:focus-visible { outline: 2px solid var(--ac); outline-offset: -2px; border-radius: 14px; }
 .bc-sum { color: var(--mu); font-size: 12px; flex: 1 1 220px; }
 .bc-grp { padding: 4px 14px 12px; border-top: 1px solid color-mix(in srgb, var(--ln) 60%, transparent); }
-.bc-grp h4 { margin: 10px 0 6px; font: 600 13px Inter, sans-serif; }
+.bc-grp h4 { margin: 10px 0 6px; font: 600 13px 'IBM Plex Sans', sans-serif; }
 .bc-row { display: grid; grid-template-columns: 8.5rem 1fr; gap: 6px 12px; align-items: center; padding: 5px 0; }
 .bc-l { color: var(--mu); font-size: 12px; }
 .bc-p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; min-width: 0; }
 .bc-t { color: var(--tx); }
-.bc-num { width: 5.5rem; min-height: 36px; background: var(--pan); border: 1px solid var(--ln); border-radius: 10px; color: var(--tx); padding: 0 8px; font: 500 13px 'JetBrains Mono', monospace; }
+.bc-num { width: 5.5rem; min-height: 36px; background: var(--pan); border: 1px solid var(--ln); border-radius: 10px; color: var(--tx); padding: 0 8px; font: 500 13px 'IBM Plex Mono', monospace; }
 .bc-syms { flex: 1 1 200px; min-height: 36px; background: var(--pan); border: 1px solid var(--ln); border-radius: 10px; color: var(--tx); padding: 0 10px; font-size: 13px; }
 .bc-num:focus, .bc-syms:focus, .bc-flt select:focus { outline: none; border-color: var(--ac); }
 .bc-chk { width: 18px; height: 18px; accent-color: var(--ac); }
 .bc-seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--ln); border-radius: 10px; overflow: hidden; }
-.bc-seg button { min-height: 34px; padding: 0 10px; border: 0; background: transparent; color: var(--mu); font: 500 12px Inter, sans-serif; cursor: pointer; }
+.bc-seg button { min-height: 34px; padding: 0 10px; border: 0; background: transparent; color: var(--mu); font: 500 12px 'IBM Plex Sans', sans-serif; cursor: pointer; }
 .bc-seg button[aria-checked="true"] { background: color-mix(in srgb, var(--ac) 16%, transparent); color: var(--tx); }
 .bc-seg button:hover:not(:disabled) { color: var(--ac); }
 .bc-seg button:disabled { opacity: .4; cursor: not-allowed; }
@@ -47,7 +47,7 @@
 .bc-sched { display: grid; grid-template-columns: 1.6rem repeat(24, minmax(0, 1fr)); gap: 2px; width: 100%; max-width: 30rem; align-items: center; }
 .bc-sched i { display: block; height: 11px; border-radius: 2px; background: color-mix(in srgb, var(--ln) 70%, transparent); }
 .bc-sched i.on { background: linear-gradient(135deg, var(--ac), var(--ac2)); }
-.bc-dd, .bc-hh { font: 500 10px 'JetBrains Mono', monospace; color: var(--mu); }
+.bc-dd, .bc-hh { font: 500 10px 'IBM Plex Mono', monospace; color: var(--mu); }
 .bc-hh { white-space: nowrap; overflow: visible; }
 .bc-live { display: flex; align-items: center; gap: 8px; margin: 12px 0 2px; font-weight: 600; }
 .bc-live input { width: 18px; height: 18px; accent-color: var(--accent, #c06cff); }
@@ -60,7 +60,7 @@
 .bo-ev { display: grid; grid-template-columns: 1.2rem 6.2rem 1fr; gap: 8px; align-items: baseline; padding: 8px 12px; font-size: 13px;
     border-bottom: 1px solid color-mix(in srgb, var(--ln) 60%, transparent); }
 .bo-ev:last-child { border-bottom: 0; }
-.bo-ev time { color: var(--mu); font: 500 12px 'JetBrains Mono', monospace; }
+.bo-ev time { color: var(--mu); font: 500 12px 'IBM Plex Mono', monospace; }
 .bo-ev span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .bo-ev[data-k="pause"], .bo-ev[data-k="error"] { background: color-mix(in srgb, var(--dn) 7%, transparent); }
 .bo-ev[data-k="pause"] .bo-ev-i, .bo-ev[data-k="error"] .bo-ev-i { color: var(--dn); }
@@ -70,6 +70,6 @@
 
 /* Запобіжники бота (вкладка «Бот») — згорнутий блок під основними налаштуваннями */
 .bo-guards { margin: 10px 0; padding: 10px 14px; border: 1px solid var(--line, rgba(127,127,127,.25)); border-radius: 14px; }
-.bo-guards > summary { cursor: pointer; font: 600 14px 'Space Grotesk', Inter, sans-serif; }
+.bo-guards > summary { cursor: pointer; font: 600 14px 'IBM Plex Sans', sans-serif; }
 .bo-guards > summary:focus-visible { outline: 2px solid var(--accent, #c06cf0); outline-offset: 3px; border-radius: 6px; }
 .bo-guards[open] > summary { margin-bottom: 6px; }
