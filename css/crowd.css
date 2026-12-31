@@ -1,5 +1,5 @@
 /* Вкладка «Бот»: «Натовп і великі» (js/trade/crowd.js); рядки монет — .bw-row з bot-watch.css */
-.cw-h { margin: 22px 0 2px; font: 600 15px 'Space Grotesk', Inter, sans-serif; }
+.cw-h { margin: 22px 0 2px; font: 600 15px 'IBM Plex Sans', sans-serif; }
 .cw-line { display: grid; grid-template-columns: 3.9rem minmax(0, 1fr) 3.6rem 6.4rem; align-items: center; gap: 8px; margin-top: 7px; font-size: 13px; }
 .cw-line small { grid-column: 2 / -1; }
 .cw-line > span, .cw-line em, .cw-line small { color: var(--mu); font-size: 12px; font-style: normal; }

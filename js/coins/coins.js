@@ -163,7 +163,7 @@
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
         const css = getComputedStyle(document.documentElement);
         const muC = css.getPropertyValue('--mu').trim() || '#8A93A6', acC = css.getPropertyValue('--ac2').trim() || '#8B5CF6';
-        ctx.font = '11px Inter, sans-serif'; ctx.fillStyle = muC; ctx.textAlign = 'left';
+        ctx.font = '11px "IBM Plex Sans", sans-serif'; ctx.fillStyle = muC; ctx.textAlign = 'left';
         if (!points || !points.length) {
             ctx.fillText(points === null && !failed ? 'Завантажую відкритий інтерес…' : 'Відкритий інтерес недоступний', 8, h / 2);
             $('coOiInfo').textContent = '';
@@ -179,7 +179,7 @@
         ctx.strokeStyle = acC; ctx.lineWidth = 1.5; ctx.stroke();
         ctx.lineTo(x(points.length - 1), h); ctx.lineTo(0, h); ctx.closePath();
         ctx.globalAlpha = 0.12; ctx.fillStyle = acC; ctx.fill(); ctx.globalAlpha = 1;
-        ctx.fillStyle = muC; ctx.font = '10px "JetBrains Mono", monospace';
+        ctx.fillStyle = muC; ctx.font = '10px "IBM Plex Mono", monospace';
         ctx.fillText(usd(max), plotW + 4, 12); ctx.fillText(usd(min), plotW + 4, h - 4);
         const ch = K.oiChange(points);
         $('coOiInfo').textContent = `${usd(points[points.length - 1].value)}${ch === null ? '' : ` · ${ch >= 0 ? '+' : ''}${ch.toFixed(2)}% за показаний період`}${feedSource() === 'bybit' ? ' · Bybit, приблизно' : ''}`;
@@ -349,7 +349,7 @@
         out.height = head + Math.ceil(list.length / perRow) * (ch + gap);
         const ctx = out.getContext('2d'), css = getComputedStyle(document.documentElement);
         ctx.fillStyle = css.getPropertyValue('--bg').trim() || '#0B0F17'; ctx.fillRect(0, 0, out.width, out.height);
-        ctx.fillStyle = css.getPropertyValue('--tx').trim() || '#E6E9F0'; ctx.font = `600 ${Math.round(14 * dpr)}px Inter, sans-serif`; ctx.textBaseline = 'middle';
+        ctx.fillStyle = css.getPropertyValue('--tx').trim() || '#E6E9F0'; ctx.font = `600 ${Math.round(14 * dpr)}px "IBM Plex Sans", sans-serif`; ctx.textBaseline = 'middle';
         ctx.fillText(`${st.sym.replace(/USDT$/, '')}/USDT · ${st.quad ? K.QUAD.join(', ') : st.tf} · ${new Date().toLocaleString('uk-UA', { dateStyle: 'short', timeStyle: 'short' })} · Okavo Scope`, gap, head / 2);
         list.forEach((c, i) => ctx.drawImage(c, gap + (i % perRow) * (cw + gap), head + Math.floor(i / perRow) * (ch + gap)));
         return out;

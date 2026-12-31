@@ -10,7 +10,7 @@
     const START_TABS = { charts: 'Скринер', coins: 'Монети', dens: 'Плотності', alerts: 'Алерти', listings: 'Лістинги', form: 'Формації', cons: 'Конструктор', cmp: 'Арбітраж', psych: 'Психологія', sim: 'Симулятор' };
     // Теми оформлення (палітри — у theme.css, :root[data-theme=…]); tone — світла чи темна, bg — колір рядка браузера
     const THEMES = {
-        dark:     { name: 'Темна',    tone: 'dark',  bg: '#0B0D12', sw: ['#12151D', '#22D3EE'] },
+        dark:     { name: 'Стандартна', tone: 'dark', bg: '#0B0D12', sw: ['#17181B', '#F472B6'] },
         light:    { name: 'Світла',   tone: 'light', bg: '#F5F7FB', sw: ['#FFFFFF', '#0891B2'] },
         midnight: { name: 'Північ',   tone: 'dark',  bg: '#05070D', sw: ['#0B1020', '#6366F1'] },
         ocean:    { name: 'Океан',    tone: 'dark',  bg: '#061420', sw: ['#0B1E2E', '#38BDF8'] },
@@ -23,6 +23,8 @@
         paper:    { name: 'Папір',    tone: 'light', bg: '#FAFAF7', sw: ['#FFFFFF', '#374151'] },
         matrix:   { name: 'Матриця',  tone: 'dark',  bg: '#020803', sw: ['#06120A', '#22C55E'] }
     };
+    // Вигляди інтерфейсу (css/looks.css); тема «Стандартна» бере кольори вибраного вигляду
+    const LOOKS = { terminal: { name: 'Термінал', tone: 'dark', bg: '#0E0F11' }, feed: { name: 'Стрічка', tone: 'light', bg: '#FAFAFA' }, grid: { name: 'Багато графіків', tone: 'dark', bg: '#101216' } };
     const DEFAULT_TAB = 'charts';   // з 16.12.2026 Scope відкривається сіткою графіків (як скрінери графіків); раніше — «Скринер»
 
     // v: 2 — профіль після зміни стартової вкладки за замовчуванням. У старих профілях (без v) «Скринер» стояв лише як
@@ -36,6 +38,7 @@
             color: COLORS.includes(o.color) ? o.color : COLORS[0],
             startTab,
             theme: Object.prototype.hasOwnProperty.call(THEMES, o.theme) ? o.theme : 'dark',
+            look: Object.prototype.hasOwnProperty.call(LOOKS, o.look) ? o.look : 'terminal',
             v: 2
         };
     }
@@ -73,7 +76,7 @@
             : { text: `Увійшли: ${who} · потрібна 2FA`, tone: 'warn', action: '🔐 Підтвердити 2FA' };
     }
 
-    const api = { COLORS, THEMES, START_TABS, DEFAULT_TAB, normalizeProfile, initials, displayName, startTabFor, maskEmail, accountLine };
+    const api = { COLORS, THEMES, LOOKS, START_TABS, DEFAULT_TAB, normalizeProfile, initials, displayName, startTabFor, maskEmail, accountLine };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.ProfileCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

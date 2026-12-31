@@ -107,7 +107,7 @@ ${s.w === 'chart' || s.w === 'grid' ? sel('cn-tf', tfs, s.tf) : ''}${s.w === 'ch
         const walls = (window.densFeed ? window.densFeed.getAll() : []).filter(w => !(window.scopeBlacklist && window.scopeBlacklist.has(w.symbol)));
         const L = window.DensMap.layout(walls, w, h, 3);
         mapItems.set(i, L.items);
-        ctx.strokeStyle = muC; ctx.fillStyle = muC; ctx.font = '10px Inter, sans-serif'; ctx.textAlign = 'center'; ctx.globalAlpha = 0.5;
+        ctx.strokeStyle = muC; ctx.fillStyle = muC; ctx.font = '10px "IBM Plex Sans", sans-serif'; ctx.textAlign = 'center'; ctx.globalAlpha = 0.5;
         for (const ring of L.rings) { ctx.beginPath(); ctx.arc(L.cx, L.cy, ring.r, 0, Math.PI * 2); ctx.stroke(); }
         ctx.globalAlpha = 1;
         if (!L.items.length) ctx.fillText('Збираю книги ордерів…', L.cx, L.cy);

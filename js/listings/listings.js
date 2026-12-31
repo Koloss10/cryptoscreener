@@ -58,7 +58,7 @@
                 g.fillStyle = col[ex]; g.fillRect(i * bw + 1, y - bh, Math.max(1, bw - 2), bh); y -= bh;
             }
         });
-        g.fillStyle = col.mu; g.font = '10px Inter, sans-serif';
+        g.fillStyle = col.mu; g.font = '10px "IBM Plex Sans", sans-serif';
         g.fillText(`макс ${max} за день`, 4, 11);
         const d = t => new Date(t).toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit' });
         g.fillText(d(rows[0].day), 2, h - 3);

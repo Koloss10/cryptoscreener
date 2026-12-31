@@ -15,16 +15,16 @@ body {
                       radial-gradient(800px 400px at 100% 0%, var(--glow2), transparent 60%);
     background-attachment: fixed;
     color: var(--tx);
-    font: 400 15px/1.5 Inter, system-ui, -apple-system, sans-serif;
+    font: 400 15px/1.5 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
     max-width: 1280px; margin: 0 auto;
 }
-h1 { font-family: 'Space Grotesk', Inter, system-ui, sans-serif; letter-spacing: .04em; }
+h1 { font-family: 'IBM Plex Sans', system-ui, sans-serif; letter-spacing: .04em; }
 /* знак Okavo Scope у шапці: око родини Okavo, рожевий акцент продукту Scope */
 .brand-mark { background: var(--pan2); border: 1px solid var(--ln); box-shadow: 0 8px 22px -12px rgba(244, 114, 182, .55); }
 .brand-name { white-space: nowrap; }
 .brand-sub { color: #F472B6; }
-.font-mono, .mono, .num { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace; }
+.font-mono, .mono, .num { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace; }
 
 /* --- компоненти старих вкладок у стилі Okavo --- */
 .panel, .card {
@@ -42,7 +42,7 @@ h1 { font-family: 'Space Grotesk', Inter, system-ui, sans-serif; letter-spacing:
 .bg-\[\#0b0e14\], .bg-\[\#090c10\] { background-color: var(--pan2); }
 .bg-\[\#1a202c\], .bg-\[\#1e2433\] { background-color: color-mix(in srgb, var(--ln) 70%, var(--pan)); }
 .border-\[\#1e2433\] { border-color: var(--ln); }
-input, select, textarea { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+input, select, textarea { font-family: 'IBM Plex Mono', ui-monospace, monospace; }
 
 /* прозорі нижні межі таблиць у темі */
 .divide-slate-800\/60 > :not([hidden]) ~ :not([hidden]) { border-color: var(--ln); }
@@ -56,7 +56,7 @@ button:active { transform: scale(.98); }
 .sc-nav { background: var(--pan); border: 1px solid var(--ln); border-radius: 14px; padding: 6px; }
 .sc-main { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
 .sc-main::-webkit-scrollbar { display: none; }
-.sc-main > button { flex: 0 0 auto; white-space: nowrap; min-height: 36px; padding: 0 12px; border-radius: 8px; font: 600 12px Inter, sans-serif; color: var(--mu); background: transparent; cursor: pointer; }
+.sc-main > button { flex: 0 0 auto; white-space: nowrap; min-height: 36px; padding: 0 12px; border-radius: 8px; font: 600 12px 'IBM Plex Sans', sans-serif; color: var(--mu); background: transparent; cursor: pointer; }
 .sc-main > button.gold-btn { color: var(--actx); background: linear-gradient(135deg, var(--ac), color-mix(in srgb, var(--ac) 70%, var(--ac2))); }
 /* шапка: тонка; інструменти терміналу — лише на вкладках, яким вони потрібні */
 header.panel { padding-top: 10px; padding-bottom: 10px; }
@@ -64,7 +64,7 @@ header.panel { padding-top: 10px; padding-bottom: 10px; }
 
 /* --- вкладка «Скринер» (live) --- */
 .lv-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; }
-.lv-top h2 { margin: 0; font: 600 16px 'Space Grotesk', Inter, sans-serif; }
+.lv-top h2 { margin: 0; font: 600 16px 'IBM Plex Sans', sans-serif; }
 .lv-chip {
     margin-left: auto; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; border-radius: 99px; padding: 4px 10px;
     border: 1px solid color-mix(in srgb, var(--st, var(--mu)) 45%, transparent);
@@ -82,15 +82,15 @@ header.panel { padding-top: 10px; padding-bottom: 10px; }
 .lv-wrap { overflow-x: auto; border: 1px solid var(--ln); border-radius: 14px; background: var(--pan2); -webkit-overflow-scrolling: touch; }
 .lv-table { width: 100%; border-collapse: collapse; font-size: 13px; white-space: nowrap; }
 .lv-table th {
-    position: sticky; top: 0; background: var(--pan); color: var(--mu); font: 600 11px Inter, sans-serif; letter-spacing: .06em;
+    position: sticky; top: 0; background: var(--pan); color: var(--mu); font: 600 11px 'IBM Plex Sans', sans-serif; letter-spacing: .06em;
     text-transform: uppercase; text-align: right; padding: 10px 12px; border-bottom: 1px solid var(--ln); cursor: pointer; user-select: none;
 }
 .lv-table th:first-child, .lv-table td:first-child { text-align: left; position: sticky; left: 0; background: var(--pan); z-index: 1; }
 .lv-table th[aria-sort] { color: var(--ac); }
-.lv-table td { text-align: right; padding: 9px 12px; border-bottom: 1px solid color-mix(in srgb, var(--ln) 60%, transparent); font-family: 'JetBrains Mono', monospace; }
+.lv-table td { text-align: right; padding: 9px 12px; border-bottom: 1px solid color-mix(in srgb, var(--ln) 60%, transparent); font-family: 'IBM Plex Mono', monospace; }
 .lv-table tbody tr { cursor: pointer; transition: background-color .12s; }
 .lv-table tbody tr:hover { background: color-mix(in srgb, var(--ac) 7%, transparent); }
-.lv-table td:first-child { font: 600 13px Inter, sans-serif; color: var(--tx); }
+.lv-table td:first-child { font: 600 13px 'IBM Plex Sans', sans-serif; color: var(--tx); }
 .lv-up { color: var(--up); } .lv-dn { color: var(--dn); } .lv-mu { color: var(--mu); }
 .lv-hot { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); border-radius: 6px; padding: 2px 6px; }
 .lv-note { color: var(--mu); font-size: 12px; margin: 10px 2px 0; }
@@ -100,7 +100,7 @@ header.panel { padding-top: 10px; padding-bottom: 10px; }
 .lv-filters .lv-check { flex-direction: row; align-items: center; gap: 8px; color: var(--tx); min-height: 40px; font-size: 13px; }
 .lv-filters .lv-check input { width: 20px; min-height: 20px; padding: 0; accent-color: var(--ac); }
 .lv-filters select { width: 100%; min-height: 40px; background: var(--pan2); border: 1px solid var(--ln); border-radius: 12px; color: var(--tx); padding: 0 10px; font-size: 14px; }
-.lv-btn { min-height: 40px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--ln); background: rgba(255, 255, 255, .02); color: var(--tx); font: 500 13px Inter, sans-serif; cursor: pointer; }
+.lv-btn { min-height: 40px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--ln); background: rgba(255, 255, 255, .02); color: var(--tx); font: 500 13px 'IBM Plex Sans', sans-serif; cursor: pointer; }
 .lv-btn:hover:not(:disabled) { border-color: var(--ac); color: var(--ac); }
 #fmClear:hover { border-color: var(--dn); color: var(--dn); }
 .lv-stats th, .lv-stats td { white-space: normal; padding: 9px 8px; }
@@ -113,7 +113,7 @@ header.panel { padding-top: 10px; padding-bottom: 10px; }
 #view-trade a { color: var(--ac); }
 .tr-form { margin: 0 0 14px; padding: 12px; border: 1px solid var(--ln); border-radius: 14px; background: color-mix(in srgb, var(--pan2) 70%, transparent); }
 .tr-form[hidden] { display: none; }
-.tr-form h3 { margin: 0 0 8px; font: 600 14px 'Space Grotesk', Inter, sans-serif; }
+.tr-form h3 { margin: 0 0 8px; font: 600 14px 'IBM Plex Sans', sans-serif; }
 #trQr { width: 160px; height: 160px; background: #fff; border-radius: 10px; padding: 6px; margin: 6px 0; }
 #trSecretTxt { word-break: break-all; color: var(--tx); }
 
@@ -121,7 +121,7 @@ header.panel { padding-top: 10px; padding-bottom: 10px; }
 .pf-wrap { position: relative; }
 .pf-btn { border: 1px solid var(--ln); background: var(--pan2); border-radius: 999px; padding: 3px; cursor: pointer; min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
 .pf-btn[aria-expanded="true"] { border-color: #F472B6; }
-.pf-avatar { width: 34px; height: 34px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font: 700 13px 'Space Grotesk', Inter, sans-serif; color: var(--actx); background: #F472B6; }
+.pf-avatar { width: 34px; height: 34px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font: 700 13px 'IBM Plex Sans', sans-serif; color: var(--actx); background: #F472B6; }
 .pf-avatar-lg { width: 44px; height: 44px; font-size: 16px; flex: none; }
 .pf-avatar[data-color="cyan"], .pf-swatch[data-color="cyan"] { background: var(--ac); }
 .pf-avatar[data-color="violet"], .pf-swatch[data-color="violet"] { background: var(--ac2); color: #fff; }
@@ -132,7 +132,7 @@ header.panel { padding-top: 10px; padding-bottom: 10px; }
 .pf-menu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 60; width: min(340px, calc(100vw - 24px)); max-height: calc(100vh - 90px); overflow-y: auto; padding: 12px; background: var(--pan); }
 .pf-head { display: flex; align-items: center; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--ln); }
 .pf-who { display: flex; flex-direction: column; min-width: 0; font-size: 12px; }
-.pf-who b { font: 600 15px Inter, sans-serif; color: var(--tx); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-who b { font: 600 15px 'IBM Plex Sans', sans-serif; color: var(--tx); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-x { margin-left: auto; border: 0; background: none; color: var(--mu); min-width: 40px; min-height: 40px; cursor: pointer; font-size: 15px; }
 .pf-sec { padding: 10px 0; border-bottom: 1px solid color-mix(in srgb, var(--ln) 70%, transparent); display: flex; flex-direction: column; gap: 8px; }
 .pf-sec:last-child { border-bottom: 0; padding-bottom: 0; }
@@ -142,7 +142,7 @@ header.panel { padding-top: 10px; padding-bottom: 10px; }
 .pf-swatch { width: 30px; height: 30px; border-radius: 999px; border: 2px solid transparent; cursor: pointer; }
 .pf-swatch[aria-pressed="true"] { border-color: var(--tx); }
 .pf-cap { margin: 0; font-size: 11px; color: var(--mu); text-transform: uppercase; letter-spacing: .06em; }
-.pf-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 42px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--ln); background: var(--pan2); color: var(--tx); font: 500 13px Inter, sans-serif; text-decoration: none; cursor: pointer; text-align: left; }
+.pf-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 42px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--ln); background: var(--pan2); color: var(--tx); font: 500 13px 'IBM Plex Sans', sans-serif; text-decoration: none; cursor: pointer; text-align: left; }
 .pf-row:hover { border-color: #F472B6; }
 .pf-danger { color: var(--dn); }
 .pf-note { margin: 2px 2px 0; }
@@ -156,7 +156,7 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 .pf-menu[hidden], .pf-menu [hidden] { display: none !important; }
 /* --- вкладка «Графіки»: сітка міні-графіків (charts.js) --- */
 .ch-spaces { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-.ch-space { min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--ln); background: var(--pan2); color: var(--mu); font: 500 13px Inter, sans-serif; cursor: pointer; }
+.ch-space { min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--ln); background: var(--pan2); color: var(--mu); font: 500 13px 'IBM Plex Sans', sans-serif; cursor: pointer; }
 .ch-space.ch-on { color: var(--actx); border-color: transparent; background: linear-gradient(135deg, #F472B6, var(--ac2)); }
 .ch-space.ch-add { width: 36px; padding: 0; font-size: 18px; }
 .ch-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 12px; font-size: 12px; }
@@ -164,11 +164,11 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 .ch-inline { display: inline-flex; align-items: center; gap: 6px; }
 .ch-inline select { min-height: 36px; background: var(--pan2); border: 1px solid var(--ln); border-radius: 12px; color: var(--tx); padding: 0 10px; font-size: 13px; }
 .ch-more { margin-bottom: 12px; }
-.ch-more > summary { display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--ln); background: var(--pan2); color: var(--mu); font: 500 13px Inter, sans-serif; cursor: pointer; list-style: none; }
+.ch-more > summary { display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--ln); background: var(--pan2); color: var(--mu); font: 500 13px 'IBM Plex Sans', sans-serif; cursor: pointer; list-style: none; }
 .ch-more > summary::-webkit-details-marker { display: none; }
 .ch-more[open] > summary { color: var(--tx); margin-bottom: 10px; }
 .ch-group { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--ln); border-radius: 12px; background: var(--pan2); }
-.ch-chip, .ch-mini { border: 0; background: transparent; color: var(--mu); border-radius: 9px; cursor: pointer; font: 600 12px 'JetBrains Mono', monospace; }
+.ch-chip, .ch-mini { border: 0; background: transparent; color: var(--mu); border-radius: 9px; cursor: pointer; font: 600 12px 'IBM Plex Mono', monospace; }
 .ch-chip { min-width: 34px; min-height: 30px; padding: 0 8px; }
 .ch-chip.ch-on, .ch-mini.ch-on { background: color-mix(in srgb, #F472B6 22%, transparent); color: #F9A8D4; }
 .ch-check { display: inline-flex; align-items: center; gap: 6px; color: var(--tx); min-height: 36px; }
@@ -178,10 +178,10 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 @media (min-width: 1000px) { .ch-grid { grid-template-columns: repeat(var(--ch-cols, 3), minmax(0, 1fr)); } }
 .ch-card { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--ln); border-radius: 14px; background: var(--pan2); overflow: hidden; }
 .ch-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 6px 8px; border-bottom: 1px solid color-mix(in srgb, var(--ln) 70%, transparent); }
-.ch-rank { color: var(--mu); font: 500 11px 'JetBrains Mono', monospace; min-width: 16px; }
-.ch-sym { border: 0; background: none; color: var(--tx); font: 700 14px 'Space Grotesk', Inter, sans-serif; cursor: pointer; padding: 4px 2px; }
+.ch-rank { color: var(--mu); font: 500 11px 'IBM Plex Mono', monospace; min-width: 16px; }
+.ch-sym { border: 0; background: none; color: var(--tx); font: 700 14px 'IBM Plex Sans', sans-serif; cursor: pointer; padding: 4px 2px; }
 .ch-sym:hover { color: #F9A8D4; }
-.ch-sym .lv-mu { font: 500 11px Inter, sans-serif; margin-left: 1px; }
+.ch-sym .lv-mu { font: 500 11px 'IBM Plex Sans', sans-serif; margin-left: 1px; }
 .ch-tfs { margin-left: auto; display: inline-flex; gap: 1px; }
 .ch-mini { min-height: 28px; padding: 0 6px; font-size: 11px; }
 .ch-fav { border: 0; background: none; color: var(--mu); font-size: 17px; line-height: 1; min-width: 32px; min-height: 32px; cursor: pointer; }
@@ -189,7 +189,7 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 .ch-stats { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0; padding: 5px 10px; font-size: 11px; }
 .ch-stats div { display: inline-flex; gap: 4px; min-width: 0; }
 .ch-stats dt { color: var(--mu); }
-.ch-stats dd { margin: 0; font-family: 'JetBrains Mono', monospace; color: var(--tx); white-space: nowrap; }
+.ch-stats dd { margin: 0; font-family: 'IBM Plex Mono', monospace; color: var(--tx); white-space: nowrap; }
 .ch-stats dd.lv-up { color: var(--up); } .ch-stats dd.lv-dn { color: var(--dn); }
 .ch-canvas { display: block; width: 100%; height: 200px; cursor: crosshair; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .ch-card.ch-grab .ch-canvas { cursor: grabbing; }
@@ -201,22 +201,22 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 .ch-bot:hover { filter: none; }
 .as-panel { border: 1px solid color-mix(in srgb, #F472B6 45%, var(--ln)); border-radius: 14px; background: var(--pan2); padding: 12px; margin-bottom: 12px; }
 .as-head { display: flex; align-items: center; justify-content: space-between; }
-.as-head h3 { margin: 0; font: 600 15px 'Space Grotesk', Inter, sans-serif; }
+.as-head h3 { margin: 0; font: 600 15px 'IBM Plex Sans', sans-serif; }
 .as-reasons { margin: 6px 0 10px; padding-left: 18px; font-size: 12px; color: var(--mu); }
 .as-set { margin-bottom: 8px; }
 .as-plan { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 4px 12px; margin: 0 0 8px; font-size: 13px; }
 .as-plan div { display: flex; justify-content: space-between; gap: 6px; }
-.as-plan dt { color: var(--mu); } .as-plan dd { margin: 0; font-family: 'JetBrains Mono', monospace; }
+.as-plan dt { color: var(--mu); } .as-plan dd { margin: 0; font-family: 'IBM Plex Mono', monospace; }
 /* вкладка «Бот» (bot.js) */
 #view-bot [hidden] { display: none !important; }
-.bo-h { margin: 14px 0 8px; font: 600 14px 'Space Grotesk', Inter, sans-serif; }
+.bo-h { margin: 14px 0 8px; font: 600 14px 'IBM Plex Sans', sans-serif; }
 
 /* Майстер робочого простору (charts-wizard.js) і підсвітка формацій на картках */
 .ch-tool { min-height: 34px; padding: 0 10px; font-size: 12px; }
 .ch-wiz { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 32px); border: 1px solid var(--ln); border-radius: 16px; background: var(--pan2, #121826); color: var(--tx); padding: 14px; }
 .ch-wiz::backdrop { background: rgba(0, 0, 0, .6); }
 .wz-steps { display: flex; flex-wrap: wrap; gap: 4px; list-style: none; margin: 8px 0 12px; padding: 0; }
-.wz-steps button { border: 1px solid var(--ln); background: transparent; color: var(--mu); border-radius: 10px; padding: 4px 8px; font: 500 12px Inter, sans-serif; cursor: pointer; }
+.wz-steps button { border: 1px solid var(--ln); background: transparent; color: var(--mu); border-radius: 10px; padding: 4px 8px; font: 500 12px 'IBM Plex Sans', sans-serif; cursor: pointer; }
 .wz-steps .ch-on button { color: var(--tx); border-color: var(--ac); }
 .wz-body { display: flex; flex-direction: column; gap: 10px; min-height: 160px; }
 .wz-body label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--mu); }
@@ -226,7 +226,7 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 .wz-filter input, .wz-filter select, .wz-body input[type="text"], .wz-body select { min-height: 34px; border-radius: 10px; border: 1px solid var(--ln); background: rgba(255, 255, 255, .03); color: var(--tx); padding: 0 8px; }
 .wz-nav { justify-content: flex-end; margin-top: 12px; }
 .ch-card.ch-form { border-color: var(--warn); box-shadow: 0 0 0 1px var(--warn) inset; }
-.ch-badge { font: 600 10px Inter, sans-serif; color: #0B0F17; background: var(--warn); border-radius: 8px; padding: 2px 6px; }
+.ch-badge { font: 600 10px 'IBM Plex Sans', sans-serif; color: #0B0F17; background: var(--warn); border-radius: 8px; padding: 2px 6px; }
 @media (max-width: 480px) { .wz-filter { grid-template-columns: 1fr 1fr; } .wz-filter select { grid-column: 1 / -1; } }
 
 /* Вкладка «Монети» (coins.js) */
@@ -247,7 +247,7 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 .co-ind-p { display: inline-flex; align-items: center; gap: 4px; color: var(--mu); font-size: 12px; }
 .co-ind-p input { width: 64px; background: var(--pan2); border: 1px solid var(--ln); border-radius: 8px; color: var(--tx); padding: 2px 6px; }
 .co-ind-row select, .co-ind-f { max-width: 100%; background: var(--pan2); border: 1px solid var(--ln); border-radius: 8px; color: var(--tx); padding: 4px 6px; }
-.co-ind-f { flex: 1 1 190px; min-width: 0; font: 13px "JetBrains Mono", monospace; }
+.co-ind-f { flex: 1 1 190px; min-width: 0; font: 13px "IBM Plex Mono", monospace; }
 .co-ind-err { flex-basis: 100%; color: var(--dn); font-size: 12px; }
 .co-ind-help { font-size: 12px; color: var(--mu); }
 .co-ind-help p { margin: 4px 0 0; }
@@ -332,7 +332,7 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 .cn-scroll { flex: 1; overflow: auto; max-height: 520px; }
 .cn-t td, .cn-t th { padding: 4px 6px; font-size: 12px; }
 .cn-t tr[data-pick] { cursor: pointer; }
-.cn-book { font: 12px "JetBrains Mono", monospace; padding: 4px; }
+.cn-book { font: 12px "IBM Plex Mono", monospace; padding: 4px; }
 .cn-lv { position: relative; display: flex; justify-content: space-between; padding: 1px 4px; }
 .cn-lv i { position: absolute; top: 0; bottom: 0; right: 0; opacity: .18; }
 .cn-ask i { background: var(--dn); } .cn-ask span:first-of-type { color: var(--dn); }
@@ -340,7 +340,7 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 .cn-lv span { position: relative; }
 .cn-mid { text-align: center; padding: 3px; color: var(--tx); font-weight: 600; border-top: 1px solid var(--ln); border-bottom: 1px solid var(--ln); }
 .cn-io { margin-top: 10px; }
-.cn-json { width: 100%; margin-top: 8px; background: var(--pan2); border: 1px solid var(--ln); border-radius: 10px; color: var(--tx); font: 11px "JetBrains Mono", monospace; padding: 8px; }
+.cn-json { width: 100%; margin-top: 8px; background: var(--pan2); border: 1px solid var(--ln); border-radius: 10px; color: var(--tx); font: 11px "IBM Plex Mono", monospace; padding: 8px; }
 @media (max-width: 760px) { .cn-grid { grid-template-columns: 1fr !important; grid-template-rows: none !important; } .cn-slot { grid-column: auto !important; grid-row: auto !important; } }
 .sm-ctl { margin: 6px 0; }
 .sm-chart { margin: 6px 0 10px; }
@@ -409,18 +409,18 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 :root[data-tone="light"] .panel, :root[data-tone="light"] .card { box-shadow: 0 1px 0 rgba(255, 255, 255, .6) inset, 0 8px 24px -18px rgba(20, 24, 33, .35); }
 :root[data-tone="light"] .lv-btn { background: var(--pan); }
 .pf-themes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-.pf-theme { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--ln); background: var(--pan2); color: var(--tx); font: 500 13px Inter, sans-serif; cursor: pointer; text-align: left; }
+.pf-theme { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--ln); background: var(--pan2); color: var(--tx); font: 500 13px 'IBM Plex Sans', sans-serif; cursor: pointer; text-align: left; }
 .pf-theme[aria-pressed="true"] { border-color: var(--ac); box-shadow: 0 0 0 1px var(--ac) inset; }
 .pf-theme-sw { flex: 0 0 auto; width: 18px; height: 18px; border-radius: 999px; border: 1px solid var(--ln); background: linear-gradient(135deg, var(--sw1) 50%, var(--sw2) 50%); }
 
 /* ===== 17.12.2026: розкладка як у Digash — меню «Ще», нижнє меню телефона, панель скринера, шапки карток ===== */
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .sc-more { position: relative; flex: 0 0 auto; }
-.sc-more > #navMore { white-space: nowrap; min-height: 36px; padding: 0 12px; border-radius: 8px; font: 600 12px Inter, sans-serif; color: var(--mu); background: transparent; cursor: pointer; border: 0; }
+.sc-more > #navMore { white-space: nowrap; min-height: 36px; padding: 0 12px; border-radius: 8px; font: 600 12px 'IBM Plex Sans', sans-serif; color: var(--mu); background: transparent; cursor: pointer; border: 0; }
 .sc-more > #navMore.gold-btn { color: var(--actx); background: linear-gradient(135deg, var(--ac), color-mix(in srgb, var(--ac) 70%, var(--ac2))); }
 .sc-more-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 50; min-width: 200px; padding: 6px; display: grid; gap: 2px; }
 .sc-more-menu[hidden] { display: none; }
-.sc-more-menu button, .sheet-list button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; color: var(--tx); font: 500 14px Inter, sans-serif; text-align: left; cursor: pointer; }
+.sc-more-menu button, .sheet-list button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; color: var(--tx); font: 500 14px 'IBM Plex Sans', sans-serif; text-align: left; cursor: pointer; }
 .sc-more-menu button:hover, .sheet-list button:hover, .sc-more-menu button.is-on, .sheet-list button.is-on { background: color-mix(in srgb, var(--ac) 14%, transparent); color: var(--ac); }
 @media (min-width: 640px) { .sc-main { overflow: visible; flex-wrap: wrap; } }
 .m-nav { display: none; }
@@ -438,7 +438,7 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 /* панель над сіткою: пошук і кнопки-фільтри */
 .ch-top { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; }
 .ch-find { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px; border: 1px solid var(--ln); border-radius: 12px; background: var(--pan2); color: var(--mu); }
-.ch-find input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--tx); font: 400 14px Inter, sans-serif; outline: none; }
+.ch-find input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--tx); font: 400 14px 'IBM Plex Sans', sans-serif; outline: none; }
 .ch-ico { flex: 0 0 auto; width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--ln); background: var(--pan2); color: var(--tx); font-size: 15px; cursor: pointer; }
 .ch-ico.ch-on { border-color: var(--ac); background: color-mix(in srgb, var(--ac) 16%, var(--pan2)); color: var(--ac); }
 .ch-count { margin-left: 4px; font-size: 12px; white-space: nowrap; }
@@ -448,7 +448,7 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 .ch-spaces { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
 .ch-sp-item { display: inline-flex; align-items: center; gap: 2px; border-radius: 12px; }
 .ch-sp-item.is-on { background: color-mix(in srgb, var(--ac) 10%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ac) 45%, transparent) inset; }
-.ch-sp-sub { display: block; font: 500 10px Inter, sans-serif; opacity: .75; }
+.ch-sp-sub { display: block; font: 500 10px 'IBM Plex Sans', sans-serif; opacity: .75; }
 .ch-sp-acts { display: inline-flex; gap: 1px; padding-right: 4px; }
 .ch-sp-act { border: 0; background: transparent; color: var(--mu); min-width: 28px; min-height: 28px; border-radius: 8px; cursor: pointer; font-size: 13px; }
 .ch-sp-act:hover { color: var(--ac); background: color-mix(in srgb, var(--ac) 12%, transparent); }
@@ -457,9 +457,9 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 /* картка: шапка в один рядок, метрики поверх графіка, бліда легка версія поза екраном */
 #chGrid .ch-card { position: relative; }
 #chGrid .ch-head { flex-wrap: nowrap; gap: 4px; padding: 4px 6px; background: color-mix(in srgb, var(--pan) 85%, transparent); }
-.ch-logo { flex: 0 0 auto; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: hsl(var(--h, 200) 55% 45%); color: #fff; font: 700 10px Inter, sans-serif; }
+.ch-logo { flex: 0 0 auto; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: hsl(var(--h, 200) 55% 45%); color: #fff; font: 700 10px 'IBM Plex Sans', sans-serif; }
 #chGrid .ch-sym { padding: 2px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.ch-f { color: var(--mu); font: 500 10px Inter, sans-serif; }
+.ch-f { color: var(--mu); font: 500 10px 'IBM Plex Sans', sans-serif; }
 #chGrid .ch-tfs { margin-left: 4px; flex: 0 0 auto; }
 #chGrid .ch-mini { min-height: 24px; padding: 0 5px; }
 .ch-acts { margin-left: auto; display: inline-flex; align-items: center; flex: 0 0 auto; }
@@ -469,7 +469,7 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 #chGrid .ch-stats { position: absolute; top: 4px; left: 6px; z-index: 2; pointer-events: none; flex-direction: column; gap: 0; padding: 3px 6px; border-radius: 6px; background: color-mix(in srgb, var(--pan2) 75%, transparent); font-size: 10.5px; line-height: 1.45; }
 #chGrid .ch-stats[hidden] { display: none; }
 #chGrid .ch-canvas { height: 230px; }
-.ch-lite { display: none; position: absolute; inset: 0; margin: 0; align-items: center; justify-content: center; gap: 8px; font: 500 13px 'JetBrains Mono', monospace; color: var(--mu); pointer-events: none; }
+.ch-lite { display: none; position: absolute; inset: 0; margin: 0; align-items: center; justify-content: center; gap: 8px; font: 500 13px 'IBM Plex Mono', monospace; color: var(--mu); pointer-events: none; }
 #chGrid .ch-card[data-stale] .ch-lite { display: flex; }
 /* компʼютер: шапка картки з'являється при наведенні, якщо не ввімкнено «☰ шапки завжди» */
 @media (min-width: 640px) and (hover: hover) {
@@ -480,7 +480,7 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
 /* сторінки «Оновлення» і «Документація» */
 .up-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .up-list li { padding: 10px 12px; border: 1px solid var(--ln); border-radius: 12px; background: var(--pan2); font-size: 14px; }
-.up-list time { display: block; color: var(--mu); font: 500 12px 'JetBrains Mono', monospace; margin-bottom: 2px; }
+.up-list time { display: block; color: var(--mu); font: 500 12px 'IBM Plex Mono', monospace; margin-bottom: 2px; }
 .dc-list { display: grid; gap: 8px; }
 .dc-list details { border: 1px solid var(--ln); border-radius: 12px; background: var(--pan2); padding: 0 12px; }
 .dc-list summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
@@ -491,7 +491,7 @@ header.panel > div:first-child > div:first-child { min-width: 0; }
     .sc-nav { display: none; }
     body { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
     .m-nav { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); background: var(--pan); border-top: 1px solid var(--ln); }
-    .m-nav button { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 52px; border: 0; background: transparent; color: var(--mu); font: 500 11px Inter, sans-serif; cursor: pointer; }
+    .m-nav button { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 52px; border: 0; background: transparent; color: var(--mu); font: 500 11px 'IBM Plex Sans', sans-serif; cursor: pointer; }
     .m-nav button span { font-size: 18px; line-height: 1; filter: grayscale(.6); }
     .m-nav button.is-on { color: var(--ac); }
     .m-nav button.is-on span { filter: none; }

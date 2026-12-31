@@ -1,0 +1,138 @@
+/* Вигляди Scope: «Термінал» (типовий), «Стрічка», «Багато графіків» + спільне прибирання оздоблення.
+   data-look і data-theme ставить js/profile/profile.js. Тема «Стандартна» (без data-theme) бере кольори вигляду. */
+
+/* --- кольори вигляду --- */
+:root:not([data-theme]) {
+    --bg: #0E0F11; --pan: #17181B; --pan2: #121316; --ln: #282A2F; --tx: #ECEDEF; --mu: #8C9099;
+    --ac: #F472B6; --ac2: #F472B6; --up: #4CC38A; --dn: #F07584; --actx: #1A0A12;
+}
+:root[data-look="grid"]:not([data-theme]) { --bg: #101216; --pan: #191C22; --pan2: #14161B; --ln: #272B34; }
+:root[data-look="feed"]:not([data-theme]) {
+    --bg: #FAFAFA; --pan: #FFFFFF; --pan2: #FFFFFF; --ln: #E6E6E8; --tx: #171717; --mu: #6B6B72;
+    --ac: #BE2A72; --ac2: #BE2A72; --up: #127A48; --dn: #C0344A; --warn: #9A6700; --actx: #FFFFFF; color-scheme: light;
+}
+
+/* --- спільне: рівні поверхні, один акцент, без світіння, переливів і «КАПСУ» --- */
+body { background-image: none; font-family: 'IBM Plex Sans', system-ui, sans-serif; }
+h1 { letter-spacing: 0; }
+.ic { display: inline-block; width: 1.15em; height: 1.15em; vertical-align: -.2em; flex: 0 0 auto; }
+.brand-mark { box-shadow: none; }
+.brand-sub { color: var(--ac); }
+.panel, .card, :root[data-tone="light"] .panel, :root[data-tone="light"] .card { background: var(--pan); box-shadow: none; }
+.gold-btn, .sc-main > button.gold-btn, .sc-more > #navMore.gold-btn, .sc-main > button.nav-bot.gold-btn { background: var(--ac); box-shadow: none; }
+.sc-main > button.nav-bot { background: transparent; border-color: var(--ln); }
+.ch-space.ch-on { background: var(--ac); }
+.ch-chip.ch-on, .ch-mini.ch-on { background: color-mix(in srgb, var(--ac) 18%, transparent); color: var(--ac); }
+.ch-sym:hover { color: var(--ac); }
+.ch-check input { accent-color: var(--ac); }
+.lv-chip, .lv-table th, .pf-cap, .co-ind-cap, .st-fam { text-transform: none; letter-spacing: 0; }
+.ch-bot { filter: grayscale(1); }
+.ch-logo { background: var(--ln); color: var(--tx); }
+#pfLooks, #moreLooks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#pfLooks .pf-theme, #moreLooks .pf-theme { justify-content: center; text-align: center; line-height: 1.25; padding: 4px 6px; }
+.ch-num, .ch-vol, .ch-hello, .co-book, .dl { display: none; }
+
+@media (max-width: 639px) {
+    /* менше «картки в картці»: вкладка лежить прямо на фоні */
+    .tab-view.panel { background: transparent; border: 0; border-radius: 0; padding-left: 2px; padding-right: 2px; }
+    .ch-space-btn, .ch-dock .ch-group { box-shadow: none; }
+    .m-nav button span { filter: none; font-size: 20px; }
+    .m-nav button.m-bot { font-weight: 500; }
+    .co-main > p.lv-note:not([role]) { display: none; }   /* підказки про клавіатуру на телефоні не потрібні */
+
+    /* ===== «Термінал»: графіки на всю ширину, шапка одним рядком ===== */
+    :root[data-look="terminal"] #chGrid { gap: 0; margin: 0 -2px; }
+    :root[data-look="terminal"] #chGrid .ch-card { border: 0; border-top: 1px solid var(--ln); border-radius: 0; background: transparent; }
+    :root[data-look="terminal"] #chGrid .ch-head { background: transparent; border-bottom: 0; }
+    :root[data-look="terminal"] #chGrid .ch-rank, :root[data-look="terminal"] #chGrid .ch-logo { display: none; }
+    :root[data-look="terminal"] #chGrid .ch-num { display: inline; font: 500 12px 'IBM Plex Mono', monospace; white-space: nowrap; }
+    :root[data-look="terminal"] #chGrid .ch-mini { padding: 0 3px; }
+    :root[data-look="terminal"] #chGrid .ch-stats { font-size: 10px; padding-top: 0; }
+    :root[data-look="terminal"] #chGrid .ch-canvas { height: 180px; }
+
+    /* ===== «Багато графіків»: по два в ряд, одразу видно шість і більше ===== */
+    :root[data-look="grid"] #chGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+    :root[data-look="grid"] #chGrid .ch-card { border-radius: 10px; background: var(--pan); }
+    :root[data-look="grid"] #chGrid .ch-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 4px; padding: 5px 8px 0; background: transparent; border-bottom: 0; }
+    :root[data-look="grid"] #chGrid :is(.ch-rank, .ch-logo, .ch-tfs, .ch-acts, .ch-stats, [data-h="price"]) { display: none; }
+    :root[data-look="grid"] #chGrid .ch-sym { grid-column: 1; grid-row: 1; justify-self: start; }
+    :root[data-look="grid"] #chGrid .ch-num { display: block; grid-column: 2; grid-row: 1; align-self: center; font: 500 12px 'IBM Plex Mono', monospace; }
+    :root[data-look="grid"] #chGrid .ch-vol { display: block; grid-column: 1 / -1; font-size: 10px; color: var(--mu); }
+    :root[data-look="grid"] #chGrid .ch-badge { grid-column: 1 / -1; justify-self: start; }
+    :root[data-look="grid"] #chGrid .ch-canvas { height: 96px; }
+
+    /* ===== «Стрічка»: список монет з лінією ціни ===== */
+    :root[data-look="feed"] .ch-hello:not([hidden]) { display: block; padding: 4px 2px 8px; }
+    :root[data-look="feed"] .ch-hello h3 { margin: 0; font-size: 22px; font-weight: 600; }
+    :root[data-look="feed"] .ch-hello p { margin: 2px 0 0; font-size: 13px; }
+    :root[data-look="feed"] #chGrid { gap: 0; }
+    :root[data-look="feed"] #chGrid .ch-card { display: grid; grid-template-columns: minmax(0, 1fr) 92px 86px; grid-template-rows: auto auto; align-items: center; gap: 0 8px; min-height: 62px; border: 0; border-top: 1px solid var(--ln); border-radius: 0; background: transparent; cursor: pointer; }
+    :root[data-look="feed"] #chGrid .ch-head { display: contents; }
+    :root[data-look="feed"] #chGrid :is(.ch-rank, .ch-logo, .ch-tfs, .ch-acts, .ch-stats) { display: none; }
+    :root[data-look="feed"] #chGrid .ch-sym { grid-column: 1; grid-row: 1; justify-self: start; align-self: end; font-size: 16px; }
+    :root[data-look="feed"] #chGrid .ch-vol { display: block; grid-column: 1; grid-row: 2; align-self: start; font-size: 12px; color: var(--mu); }
+    :root[data-look="feed"] #chGrid .ch-badge { grid-column: 1; grid-row: 3; justify-self: start; margin-bottom: 6px; }
+    :root[data-look="feed"] #chGrid .ch-body { grid-column: 2; grid-row: 1 / span 2; }
+    :root[data-look="feed"] #chGrid .ch-canvas { height: 40px; }
+    :root[data-look="feed"] #chGrid .ch-num { display: flex; flex-direction: column; align-items: flex-end; grid-column: 3; grid-row: 1 / span 2; font: 500 14px 'IBM Plex Mono', monospace; }
+
+    /* ===== Екран монети ===== */
+    :root[data-look] .co-main { display: flex; flex-direction: column; }
+    :root[data-look] .co-main > * { order: 9; }
+    :root[data-look] .co-main > .lv-top { order: 1; }
+    :root[data-look] .co-tfs { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; align-self: flex-start; }
+    :root[data-look] #coTf { order: 3; } :root[data-look] #coCharts { order: 4; }
+    :root[data-look] #coDraw { order: 5; } :root[data-look] #coInd { order: 6; } :root[data-look] #coOiWrap { order: 7; }
+    :root[data-look="terminal"] #coStats { order: 2; flex-wrap: nowrap; overflow-x: auto; }
+    :root[data-look="terminal"] #coStats > * { flex: 0 0 auto; flex-direction: column; gap: 0; }
+    :root[data-look="terminal"] .co-big { height: 340px; }
+
+    :root[data-look="feed"] #coSym { font-size: 26px; }
+    :root[data-look="feed"] #coCharts { background: var(--pan); border-radius: 14px; }
+    :root[data-look="feed"] #coStats { order: 5; display: grid; gap: 0; }
+    :root[data-look="feed"] #coStats > * { justify-content: space-between; padding: 9px 2px; border-bottom: 1px solid var(--ln); font-size: 14px; }
+    :root[data-look="feed"] .co-big { height: 260px; }
+
+    :root[data-look="grid"] .co-main { display: grid; grid-template-columns: minmax(0, 1fr) 104px; column-gap: 6px; align-content: start; }
+    :root[data-look="grid"] .co-main > * { grid-column: 1 / -1; min-width: 0; }
+    :root[data-look="grid"] #coStats { order: 2; }
+    :root[data-look="grid"] #coCharts { grid-column: 1; }
+    :root[data-look="grid"] .co-main:has(#coBook[hidden]) #coCharts { grid-column: 1 / -1; }
+    :root[data-look="grid"] #coBook:not([hidden]) { display: flex; flex-direction: column; justify-content: center; grid-column: 2; order: 4; font: 500 10px 'IBM Plex Mono', monospace; }
+    :root[data-look="grid"] .co-big { height: 300px; }
+    :root[data-look="grid"] .co-quad { grid-template-columns: minmax(0, 1fr); }
+    :root[data-look] .co-big.co-has-panes { height: 500px; }      /* з панелями індикаторів графік вищий */
+    .co-book > div { position: relative; display: flex; justify-content: space-between; gap: 4px; padding: 2px 3px; }
+    .co-book > div > i { position: absolute; top: 1px; bottom: 1px; right: 0; opacity: .18; }
+    .co-book > div > span { position: relative; }
+    .co-book i.up { background: var(--up); } .co-book i.dn { background: var(--dn); }
+    .co-book span.up { color: var(--up); } .co-book span.dn { color: var(--dn); }
+    .co-book p { margin: 0; padding: 5px 3px; text-align: center; font-size: 12px; border-block: 1px solid var(--ln); }
+
+    /* ===== Плотності ===== */
+    /* на телефоні спершу самі заявки, фільтри під ними */
+    #view-dens:not(.hidden):has(#dsLook:not([hidden])) { display: flex; flex-direction: column; }
+    #view-dens:has(#dsLook:not([hidden])) > * { order: 2; }
+    #view-dens:has(#dsLook:not([hidden])) > :is(.lv-top, #dsDetail, #dsLook) { order: 1; }
+    .dl:not([hidden]) { display: block; margin: 8px 0 16px; }
+    .dl button { border: 0; background: transparent; color: var(--tx); text-align: left; cursor: pointer; font: inherit; width: 100%; }
+    .dl .up { color: var(--up); } .dl .dn { color: var(--dn); }
+    .dl small { display: block; font-size: 11px; color: var(--mu); }
+    .dl-cap { margin: 4px 0; font-size: 12px; }
+    .dl-mid { margin: 6px 0; padding: 4px 0; text-align: center; font-size: 12px; color: var(--mu); border-block: 1px dashed var(--ln); }
+    .dl-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) 80px; align-items: center; gap: 8px; min-height: 40px; padding: 0; }
+    .dl-track { display: block; height: 14px; }
+    .dl-track > i { display: block; height: 100%; border-radius: 3px; opacity: .75; }
+    .dl-track > i.up { background: var(--up); } .dl-track > i.dn { background: var(--dn); }
+    .dl-num { text-align: right; font: 500 13px 'IBM Plex Mono', monospace; }
+    .dl-wall { display: block; padding: 10px 2px; border-top: 1px solid var(--ln) !important; }
+    .dl-line { display: flex; justify-content: space-between; align-items: baseline; }
+    .dl-wall .dl-track { height: 6px; margin-top: 6px; }
+    .dl-note { margin: 6px 0; font-size: 12px; color: var(--mu); }
+    .dl-heat { display: grid; grid-template-columns: 62px repeat(4, minmax(0, 1fr)); gap: 3px; align-items: center; margin-bottom: 3px; padding: 0; }
+    .dl-head { font-size: 11px; color: var(--mu); text-align: center; }
+    .dl-cell { display: flex; align-items: center; justify-content: center; min-height: 34px; border-radius: 5px; background: var(--pan); font: 500 11px 'IBM Plex Mono', monospace; }
+    .dl-cell.up { background: color-mix(in srgb, var(--up) var(--a), var(--pan)); color: var(--tx); }
+    .dl-cell.dn { background: color-mix(in srgb, var(--dn) var(--a), var(--pan)); color: var(--tx); }
+    .dl .dl-cell.up, .dl .dl-cell.dn { color: var(--tx); }
+}
